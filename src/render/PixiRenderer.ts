@@ -17,8 +17,10 @@ const SEA_COLOR = 0x070b10;
  * is to draw a Readonly<GameState> — it does NOT run the simulation (the
  * fixed-timestep loop in game/loop.ts owns that) and it NEVER mutates state.
  *
- * Layer draw order (back -> front): Terrain, Grid, Shadow, Ship, Light, Ui.
- * The Light layer composites additively (see LightLayer).
+ * Layer draw order (back -> front): Terrain, Grid, Light, Shadow, Ship, Ui.
+ * The Light layer composites additively (see LightLayer); the Shadow layer draws
+ * sea-dark occlusion polygons ON TOP of it to carve hard shadow edges (cosmetic,
+ * consistent with the lit-test's line-of-sight clause).
  */
 export class PixiRenderer {
   readonly app = new Application();
@@ -55,9 +57,9 @@ export class PixiRenderer {
     const stage = this.app.stage as Container;
     stage.addChild(this.terrainLayer.container);
     stage.addChild(this.gridLayer.container);
+    stage.addChild(this.lightLayer.container);
     stage.addChild(this.shadowLayer.container);
     stage.addChild(this.shipLayer.container);
-    stage.addChild(this.lightLayer.container);
     stage.addChild(this.uiLayer.container);
 
     this.recomputeTransform();
@@ -77,17 +79,18 @@ export class PixiRenderer {
   }
 
   /**
-   * Draw the latest state. Read-only; never mutates `state`. `_dt` is the real
-   * frame delta (for visual interpolation in later phases).
+   * Draw the latest state. Read-only; never mutates `state`. `alpha` in [0,1) is
+   * the fractional progress toward the next fixed sim step; layers lerp each
+   * entity's prev->current state by it for smoothness between fixed steps.
    */
-  draw(state: Readonly<GameState>, _dt: number): void {
+  draw(state: Readonly<GameState>, alpha: number): void {
     const t = this.transform;
     this.terrainLayer.draw(state, t);
     this.gridLayer.draw(state, t);
-    this.shadowLayer.draw(state, t);
-    this.shipLayer.draw(state, t);
-    this.lightLayer.draw(state, t);
-    this.uiLayer.draw(state, t);
+    this.lightLayer.draw(state, t, alpha);
+    this.shadowLayer.draw(state, t, alpha);
+    this.shipLayer.draw(state, t, alpha);
+    this.uiLayer.draw(state, t, alpha);
   }
 
   destroy(): void {

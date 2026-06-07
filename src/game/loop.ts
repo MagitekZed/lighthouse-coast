@@ -16,8 +16,12 @@ const MAX_FRAME_TIME = 0.25;
 export interface LoopCallbacks<TState> {
   /** Advance the simulation by exactly `dt` seconds (the fixed step). */
   update: (state: TState, dt: number) => void;
-  /** Draw the latest state. `frameDt` is the real frame delta, for visual lerp later. */
-  draw: (state: TState, frameDt: number) => void;
+  /**
+   * Draw the latest state. `alpha` in [0,1) is the fractional progress through the
+   * next fixed step (leftover accumulator / FIXED_DT); the renderer lerps each
+   * entity's prev->current sim state by it for smoothness between fixed steps.
+   */
+  draw: (state: TState, alpha: number) => void;
 }
 
 export interface GameLoop {
@@ -48,7 +52,9 @@ export function createGameLoop<TState>(
       accumulator -= FIXED_DT;
     }
 
-    cb.draw(state, frameTime);
+    // Fractional progress toward the next fixed step, for render interpolation.
+    const alpha = accumulator / FIXED_DT;
+    cb.draw(state, alpha);
     rafId = requestAnimationFrame(frame);
   }
 
