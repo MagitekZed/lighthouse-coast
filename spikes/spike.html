@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Lighthouse Coast — spike</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #0a0e14; overflow: hidden; }
+  canvas { display: block; }
+  #ui {
+    position: fixed; top: 10px; left: 10px;
+    background: rgba(10,14,20,0.72);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font: 12px/1.4 ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+    color: #cbd5e1;
+    user-select: none;
+    width: 230px;
+  }
+  #ui h1 { font-size: 12px; margin: 0 0 8px; color: #f1e9c9; letter-spacing: .5px; }
+  #ui label { display: block; margin: 7px 0 2px; color: #9fb0c3; }
+  #ui .val { color: #f1e9c9; }
+  #ui input[type=range] { width: 100%; }
+  #ui .hint { margin-top: 10px; color: #6b7a8d; font-size: 11px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <h1>LIGHTHOUSE COAST — spike</h1>
+  <label>sweepSpeed <span class="val" id="v_sweep"></span> rad/s</label>
+  <input type="range" id="s_sweep" min="0" max="3" step="0.01">
+  <label>coneHalfArc <span class="val" id="v_arc"></span> deg</label>
+  <input type="range" id="s_arc" min="5" max="90" step="1">
+  <label>coneRange <span class="val" id="v_range"></span> px</label>
+  <input type="range" id="s_range" min="150" max="1200" step="10">
+  <label>shipSpeed <span class="val" id="v_ship"></span> px/s</label>
+  <input type="range" id="s_ship" min="20" max="400" step="5">
+  <label>crashThreshold <span class="val" id="v_crash"></span> s</label>
+  <input type="range" id="s_crash" min="0.3" max="6" step="0.1">
+  <div class="hint">Drag the lighthouse (white) or the rock (grey). Ships die if dark too long.</div>
+</div>
+<script>
+"use strict";
+
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+
+// Offscreen canvas for the light layer (so we can punch shadows out of it).
+const lightCanvas = document.createElement("canvas");
+const lctx = lightCanvas.getContext("2d");
+
+let W = 0, H = 0;
+function resize() {
+  W = canvas.width = lightCanvas.width = window.innerWidth;
+  H = canvas.height = lightCanvas.height = window.innerHeight;
+}
+window.addEventListener("resize", resize);
+resize();
+
+// ---- Tunables (live-edited via sliders) ----
+const tune = {
+  sweepSpeed: 0.6,     // rad/s
+  coneHalfArc: 28,     // degrees (converted to rad on use)
+  coneRange: 520,      // px
+  shipSpeed: 120,      // px/s
+  crashThreshold: 2.0, // s
+};
+
+// ---- World entities ----
+const lighthouse = { x: W * 0.5, y: H * 0.5, r: 9 };
+let bearing = 0; // current cone bearing, radians
+
+// Harbor: target the ships seek toward.
+const harbor = { x: W * 0.5, y: H * 0.5 };
+function placeHarbor() {
+  // opposite-ish corner from lighthouse for some travel distance
+  harbor.x = lighthouse.x > W * 0.5 ? W * 0.18 : W * 0.82;
+  harbor.y = lighthouse.y > H * 0.5 ? H * 0.20 : H * 0.80;
+}
+placeHarbor();
+
+// Rock: a draggable convex-ish polygon. Stored as local offsets around (rock.x, rock.y).
+const rock = {
+  x: W * 0.5 + 160,
+  y: H * 0.5 + 40,
+  verts: [
+    { x: -34, y: -20 },
+    { x: 10,  y: -40 },
+    { x: 44,  y: -8 },
+    { x: 36,  y: 30 },
+    { x: -6,  y: 42 },
+    { x: -42, y: 14 },
+  ],
+};
+function rockWorldVerts() {
+  return rock.verts.map(v => ({ x: rock.x + v.x, y: rock.y + v.y }));
+}
+
+// ---- Ships ----
+function spawnShip() {
+  // spawn at a random window edge with a velocity roughly toward harbor
+  const side = Math.floor(Math.random() * 4);
+  let x, y;
+  if (side === 0) { x = Math.random() * W; y = -20; }
+  else if (side === 1) { x = W + 20; y = Math.random() * H; }
+  else if (side === 2) { x = Math.random() * W; y = H + 20; }
+  else { x = -20; y = Math.random() * H; }
+  return {
+    x, y,
+    vx: 0, vy: 0,
+    speed: 1, // wander factor not used; using tune.shipSpeed directly
+    darkTime: 0,
+    lit: false,
+    crashTimer: 0, // >0 means showing crash FX
+    crashX: 0, crashY: 0,
+  };
+}
+const ships = [spawnShip(), spawnShip(), spawnShip()];
+
+// ---- Geometry helpers ----
+function angDiff(a, b) {
+  // smallest signed difference a - b, wrapped to [-PI, PI]
+  let d = a - b;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+// segment p1->p2 intersects segment p3->p4 ?
+function segIntersect(p1, p2, p3, p4) {
+  const d1x = p2.x - p1.x, d1y = p2.y - p1.y;
+  const d2x = p4.x - p3.x, d2y = p4.y - p3.y;
+  const denom = d1x * d2y - d1y * d2x;
+  if (Math.abs(denom) < 1e-9) return false; // parallel
+  const t = ((p3.x - p1.x) * d2y - (p3.y - p1.y) * d2x) / denom;
+  const u = ((p3.x - p1.x) * d1y - (p3.y - p1.y) * d1x) / denom;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+}
+
+// LOAD-BEARING: is the ship lit by the cone right now?
+function isShipLit(ship, lh, cone, rockVerts) {
+  const dx = ship.x - lh.x, dy = ship.y - lh.y;
+  const dist = Math.hypot(dx, dy);
+  // (b) within range
+  if (dist > cone.range) return false;
+  // (a) within angular arc (wrap-aware)
+  const ang = Math.atan2(dy, dx);
+  if (Math.abs(angDiff(ang, cone.bearing)) > cone.halfArc) return false;
+  // (c) clear line-of-sight: lighthouse->ship must not cross any rock edge
+  const n = rockVerts.length;
+  for (let i = 0; i < n; i++) {
+    const a = rockVerts[i];
+    const b = rockVerts[(i + 1) % n];
+    if (segIntersect(lh, ship, a, b)) return false;
+  }
+  return true;
+}
+
+// Build the shadow polygon cast by the rock (silhouette projected away from light).
+function buildShadow(lh, rockVerts, projectDist) {
+  const n = rockVerts.length;
+  // Find silhouette: edges whose outward normal faces away from light are the
+  // far side; the boundary vertices between front/back are the silhouette points.
+  // Simpler robust approach: project ALL vertices and build a hull-ish band.
+  // We compute, for each vertex, the angle from the light, then take min/max
+  // angular extent vertices as the silhouette boundary.
+  let minIdx = 0, maxIdx = 0;
+  let minRel = Infinity, maxRel = -Infinity;
+  const base = Math.atan2(rockVerts[0].y - lh.y, rockVerts[0].x - lh.x);
+  for (let i = 0; i < n; i++) {
+    const a = Math.atan2(rockVerts[i].y - lh.y, rockVerts[i].x - lh.x);
+    const rel = angDiff(a, base);
+    if (rel < minRel) { minRel = rel; minIdx = i; }
+    if (rel > maxRel) { maxRel = rel; maxIdx = i; }
+  }
+  const v1 = rockVerts[minIdx];
+  const v2 = rockVerts[maxIdx];
+  function project(p) {
+    const a = Math.atan2(p.y - lh.y, p.x - lh.x);
+    return { x: lh.x + Math.cos(a) * projectDist, y: lh.y + Math.sin(a) * projectDist };
+  }
+  const p1 = project(v1);
+  const p2 = project(v2);
+  // shadow quad: silhouette edge near + far projection
+  return [v1, v2, p2, p1];
+}
+
+// ---- Drawing ----
+function drawLightLayer() {
+  lctx.clearRect(0, 0, W, H);
+
+  const range = tune.coneRange;
+  const halfArc = tune.coneHalfArc * Math.PI / 180;
+
+  // radial gradient: bright at center, fade to nothing at range edge
+  const grad = lctx.createRadialGradient(lighthouse.x, lighthouse.y, 0, lighthouse.x, lighthouse.y, range);
+  grad.addColorStop(0.0, "rgba(255,236,170,0.95)");
+  grad.addColorStop(0.45, "rgba(255,224,150,0.45)");
+  grad.addColorStop(1.0, "rgba(255,210,120,0.0)");
+
+  function wedge(extraArc, alphaScale) {
+    lctx.beginPath();
+    lctx.moveTo(lighthouse.x, lighthouse.y);
+    lctx.arc(lighthouse.x, lighthouse.y, range, bearing - halfArc - extraArc, bearing + halfArc + extraArc);
+    lctx.closePath();
+    lctx.globalAlpha = alphaScale;
+    lctx.fillStyle = grad;
+    lctx.fill();
+  }
+
+  // bloom pass (larger, fainter) then main cone
+  lctx.save();
+  wedge(0.10, 0.5); // bloom
+  wedge(0.0, 1.0);  // core
+  lctx.restore();
+  lctx.globalAlpha = 1;
+
+  // Punch out the rock's shadow from the light layer.
+  const rv = rockWorldVerts();
+  const shadow = buildShadow(lighthouse, rv, range * 1.6);
+  lctx.globalCompositeOperation = "destination-out";
+  lctx.beginPath();
+  lctx.moveTo(shadow[0].x, shadow[0].y);
+  for (let i = 1; i < shadow.length; i++) lctx.lineTo(shadow[i].x, shadow[i].y);
+  lctx.closePath();
+  lctx.fill();
+  // also remove light from inside the rock itself
+  lctx.beginPath();
+  lctx.moveTo(rv[0].x, rv[0].y);
+  for (let i = 1; i < rv.length; i++) lctx.lineTo(rv[i].x, rv[i].y);
+  lctx.closePath();
+  lctx.fill();
+  lctx.globalCompositeOperation = "source-over";
+}
+
+function drawRock() {
+  const rv = rockWorldVerts();
+  ctx.beginPath();
+  ctx.moveTo(rv[0].x, rv[0].y);
+  for (let i = 1; i < rv.length; i++) ctx.lineTo(rv[i].x, rv[i].y);
+  ctx.closePath();
+  ctx.fillStyle = "#3a414c";
+  ctx.fill();
+  ctx.strokeStyle = "#5a626e";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+function drawLighthouse() {
+  ctx.beginPath();
+  ctx.arc(lighthouse.x, lighthouse.y, lighthouse.r, 0, Math.PI * 2);
+  ctx.fillStyle = "#fdf6e3";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,236,170,0.8)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // tiny glow dot
+  ctx.beginPath();
+  ctx.arc(lighthouse.x, lighthouse.y, 3, 0, Math.PI * 2);
+  ctx.fillStyle = "#fff3c4";
+  ctx.fill();
+}
+
+let pulse = 0;
+function drawHarbor(dt) {
+  pulse += dt * 2.2;
+  const r = 9 + Math.sin(pulse) * 3;
+  ctx.beginPath();
+  ctx.arc(harbor.x, harbor.y, r, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(120,220,180,0.85)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(harbor.x, harbor.y, 2.5, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(120,220,180,0.95)";
+  ctx.fill();
+}
+
+function drawShip(s) {
+  if (s.crashTimer > 0) {
+    // expanding ring + X crash marker
+    const t = 1 - (s.crashTimer / 0.8); // 0..1 over 0.8s
+    const rr = 6 + t * 34;
+    ctx.beginPath();
+    ctx.arc(s.crashX, s.crashY, rr, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(255,90,70," + (1 - t) + ")";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    const k = 7;
+    ctx.beginPath();
+    ctx.moveTo(s.crashX - k, s.crashY - k); ctx.lineTo(s.crashX + k, s.crashY + k);
+    ctx.moveTo(s.crashX + k, s.crashY - k); ctx.lineTo(s.crashX - k, s.crashY + k);
+    ctx.strokeStyle = "rgba(255,120,90," + (1 - t) + ")";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    return;
+  }
+
+  const ang = Math.atan2(s.vy, s.vx);
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.rotate(ang);
+  ctx.beginPath();
+  ctx.moveTo(10, 0);
+  ctx.lineTo(-7, -6);
+  ctx.lineTo(-7, 6);
+  ctx.closePath();
+
+  let fill, stroke;
+  if (s.lit) {
+    fill = "#f3f7ff";
+    stroke = "rgba(255,255,255,0.9)";
+  } else {
+    // dim, trending red the longer it stays dark
+    const danger = Math.min(1, s.darkTime / tune.crashThreshold);
+    const g = Math.round(90 - danger * 70);
+    const b = Math.round(110 - danger * 90);
+    fill = "rgb(" + (90 + Math.round(danger * 140)) + "," + g + "," + b + ")";
+    stroke = "rgba(255,120,90," + (0.3 + danger * 0.6) + ")";
+  }
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ---- Update ----
+function updateShip(s, dt) {
+  if (s.crashTimer > 0) {
+    s.crashTimer -= dt;
+    if (s.crashTimer <= 0) {
+      Object.assign(s, spawnShip());
+    }
+    return;
+  }
+
+  // seek steering toward harbor
+  const tx = harbor.x - s.x, ty = harbor.y - s.y;
+  const tdist = Math.hypot(tx, ty) || 1;
+  const desiredX = (tx / tdist) * tune.shipSpeed;
+  const desiredY = (ty / tdist) * tune.shipSpeed;
+  // steering force = desired - current velocity (limited)
+  const steerX = desiredX - s.vx;
+  const steerY = desiredY - s.vy;
+  const maxSteer = tune.shipSpeed * 3; // responsiveness
+  const sm = Math.hypot(steerX, steerY) || 1;
+  const k = Math.min(1, (maxSteer * dt) / sm);
+  s.vx += steerX * k;
+  s.vy += steerY * k;
+  // clamp speed
+  const sp = Math.hypot(s.vx, s.vy) || 1;
+  if (sp > tune.shipSpeed) {
+    s.vx = (s.vx / sp) * tune.shipSpeed;
+    s.vy = (s.vy / sp) * tune.shipSpeed;
+  }
+  s.x += s.vx * dt;
+  s.y += s.vy * dt;
+
+  // reached harbor?
+  if (tdist < 16) {
+    Object.assign(s, spawnShip());
+    return;
+  }
+
+  // lit detection
+  const cone = { bearing, halfArc: tune.coneHalfArc * Math.PI / 180, range: tune.coneRange };
+  s.lit = isShipLit(s, lighthouse, cone, rockWorldVerts());
+  if (s.lit) {
+    s.darkTime = 0;
+  } else {
+    s.darkTime += dt;
+    if (s.darkTime >= tune.crashThreshold) {
+      s.crashTimer = 0.8;
+      s.crashX = s.x;
+      s.crashY = s.y;
+    }
+  }
+}
+
+// ---- Main loop ----
+let last = performance.now();
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (dt > 0.05) dt = 0.05; // clamp big tab-switch gaps
+
+  bearing += tune.sweepSpeed * dt;
+  if (bearing > Math.PI * 2) bearing -= Math.PI * 2;
+
+  // update
+  for (const s of ships) updateShip(s, dt);
+
+  // ---- render ----
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#0a0e14";
+  ctx.fillRect(0, 0, W, H);
+
+  // light layer (additive over sea)
+  drawLightLayer();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.drawImage(lightCanvas, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
+
+  drawRock();
+  drawHarbor(dt);
+  drawLighthouse();
+  for (const s of ships) drawShip(s);
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---- Dragging (lighthouse + rock) ----
+let drag = null; // "lh" | "rock" | null
+let dragOff = { x: 0, y: 0 };
+
+function pointInPoly(px, py, verts) {
+  let inside = false;
+  for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+    const xi = verts[i].x, yi = verts[i].y;
+    const xj = verts[j].x, yj = verts[j].y;
+    const hit = ((yi > py) !== (yj > py)) &&
+      (px < (xj - xi) * (py - yi) / (yj - yi) + xi);
+    if (hit) inside = !inside;
+  }
+  return inside;
+}
+
+canvas.addEventListener("mousedown", e => {
+  const mx = e.clientX, my = e.clientY;
+  if (Math.hypot(mx - lighthouse.x, my - lighthouse.y) < 22) {
+    drag = "lh";
+    dragOff.x = mx - lighthouse.x; dragOff.y = my - lighthouse.y;
+  } else if (pointInPoly(mx, my, rockWorldVerts())) {
+    drag = "rock";
+    dragOff.x = mx - rock.x; dragOff.y = my - rock.y;
+  }
+});
+window.addEventListener("mousemove", e => {
+  if (!drag) return;
+  const mx = e.clientX, my = e.clientY;
+  if (drag === "lh") {
+    lighthouse.x = mx - dragOff.x;
+    lighthouse.y = my - dragOff.y;
+    placeHarbor();
+  } else if (drag === "rock") {
+    rock.x = mx - dragOff.x;
+    rock.y = my - dragOff.y;
+  }
+});
+window.addEventListener("mouseup", () => { drag = null; });
+
+// ---- Slider wiring ----
+function bind(id, key, fmt, scale) {
+  const el = document.getElementById("s_" + id);
+  const out = document.getElementById("v_" + id);
+  el.value = scale ? scale.toView(tune[key]) : tune[key];
+  function refresh() {
+    const raw = parseFloat(el.value);
+    tune[key] = scale ? scale.toModel(raw) : raw;
+    out.textContent = fmt(tune[key]);
+  }
+  el.addEventListener("input", refresh);
+  refresh();
+}
+bind("sweep", "sweepSpeed", v => v.toFixed(2));
+bind("arc", "coneHalfArc", v => v.toFixed(0));
+bind("range", "coneRange", v => v.toFixed(0));
+bind("ship", "shipSpeed", v => v.toFixed(0));
+bind("crash", "crashThreshold", v => v.toFixed(1));
+</script>
+</body>
+</html>

@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Lighthouse Coast — gameplay spike</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #070b10; overflow: hidden;
+    font: 12px/1.4 ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; color: #cbd5e1; }
+  #wrap { position: relative; width: 1280px; height: 800px; margin: 0 auto; }
+  canvas { display: block; position: absolute; top: 0; left: 0; }
+  #ui {
+    position: fixed; top: 10px; left: 10px;
+    background: rgba(8,12,18,0.82);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 8px;
+    padding: 10px 12px;
+    width: 232px;
+    user-select: none;
+    z-index: 10;
+  }
+  #ui h1 { font-size: 12px; margin: 0 0 6px; color: #f1e9c9; letter-spacing: .5px; }
+  #ui h2 { font-size: 11px; margin: 10px 0 4px; color: #9fb0c3; font-weight: 600; letter-spacing: .5px; }
+  #ui label { display: block; margin: 6px 0 2px; color: #9fb0c3; }
+  #ui .val { color: #f1e9c9; }
+  #ui input[type=range] { width: 100%; }
+  #ui .row { display: flex; gap: 6px; margin-top: 8px; }
+  #ui button {
+    flex: 1; cursor: pointer; padding: 6px 4px;
+    background: #16202c; color: #dfe7f0; border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 5px; font: inherit;
+  }
+  #ui button:hover { background: #1e2c3c; }
+  #ui button.primary { background: #284a3a; border-color: rgba(120,220,180,0.4); color: #d6f5e6; }
+  #ui button.primary:hover { background: #316048; }
+  #ui button.sel { outline: 2px solid #f1e9c9; }
+  #ui .hint { margin-top: 10px; color: #6b7a8d; font-size: 11px; }
+  #ui .stat { color: #f1e9c9; font-size: 13px; }
+  #scenName { color:#f1e9c9; }
+  #scenDesc { margin-top:4px; color:#8aa0b5; font-size:11px; min-height: 28px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c" width="1280" height="800"></canvas>
+</div>
+<div id="ui">
+  <h1>LIGHTHOUSE COAST — gameplay spike</h1>
+  <div><span id="scenName"></span></div>
+  <div id="scenDesc"></div>
+  <div class="row">
+    <button id="sc1">1</button>
+    <button id="sc2">2</button>
+    <button id="sc3">3</button>
+  </div>
+
+  <h2>STATUS</h2>
+  <div class="stat" id="phaseLine"></div>
+  <div class="stat" id="budgetLine"></div>
+  <div class="stat" id="resultLine"></div>
+
+  <div class="row">
+    <button id="btnStart" class="primary">Start Night</button>
+  </div>
+  <div class="row">
+    <button id="btnBack">Back to Build</button>
+    <button id="btnRetry">Retry</button>
+  </div>
+
+  <h2>FEEL (global)</h2>
+  <label>sweepSpeed <span class="val" id="v_sweep"></span> rad/s</label>
+  <input type="range" id="s_sweep" min="0.1" max="2" step="0.01">
+  <label>crashThreshold <span class="val" id="v_crash"></span> s</label>
+  <input type="range" id="s_crash" min="0.3" max="6" step="0.1">
+  <label>coneHalfArc <span class="val" id="v_arc"></span> deg</label>
+  <input type="range" id="s_arc" min="8" max="70" step="1">
+  <label>coneRange <span class="val" id="v_range"></span> px</label>
+  <input type="range" id="s_range" min="200" max="1000" step="10">
+
+  <div class="hint" id="helpHint"></div>
+</div>
+
+<script>
+"use strict";
+
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const W = 1280, H = 800;
+
+// Offscreen canvas for the light layer (so we can punch shadows out of it).
+const lightCanvas = document.createElement("canvas");
+lightCanvas.width = W; lightCanvas.height = H;
+const lctx = lightCanvas.getContext("2d");
+
+// ---------------------------------------------------------------------------
+// Global feel tunables (live-edited via sliders). coneHalfArc/coneRange start
+// from the active scenario but can be overridden here for tuning.
+// ---------------------------------------------------------------------------
+// Beam is DOUBLE-ENDED: a lighthouse lamp throws a beam forward AND backward
+// (two opposed cones, 180 apart). This halves the dark gap a point sees per
+// rotation, which is what makes a single sweeping light able to keep moving
+// ships alive — and is what makes the placement/phase puzzle solvable.
+const tune = {
+  sweepSpeed: 0.9,      // rad/s — SAME for every light (locked design rule)
+  crashThreshold: 2.8,  // s of continuous darkness before a ship crashes
+  coneHalfArc: 26,      // degrees (set per scenario, overridable)
+  coneRange: 560,       // px (set per scenario, overridable)
+};
+
+// ===========================================================================
+// REUSED VERIFIED MATH (from spike.html)
+// ===========================================================================
+
+function angDiff(a, b) {
+  let d = a - b;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+// segment p1->p2 intersects segment p3->p4 ?
+function segIntersect(p1, p2, p3, p4) {
+  const d1x = p2.x - p1.x, d1y = p2.y - p1.y;
+  const d2x = p4.x - p3.x, d2y = p4.y - p3.y;
+  const denom = d1x * d2y - d1y * d2x;
+  if (Math.abs(denom) < 1e-9) return false;
+  const t = ((p3.x - p1.x) * d2y - (p3.y - p1.y) * d2x) / denom;
+  const u = ((p3.x - p1.x) * d1y - (p3.y - p1.y) * d1x) / denom;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+}
+
+function pointInPoly(px, py, verts) {
+  let inside = false;
+  for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+    const xi = verts[i].x, yi = verts[i].y;
+    const xj = verts[j].x, yj = verts[j].y;
+    const hit = ((yi > py) !== (yj > py)) &&
+      (px < (xj - xi) * (py - yi) / (yj - yi) + xi);
+    if (hit) inside = !inside;
+  }
+  return inside;
+}
+
+// LOAD-BEARING: is a point lit by ONE cone right now? Generalized line-of-sight
+// over MANY occluder polygons (each = array of world verts).
+function isLitByCone(p, lh, cone, occluders) {
+  const dx = p.x - lh.x, dy = p.y - lh.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > cone.range) return false;                       // (b) range
+  const ang = Math.atan2(dy, dx);
+  // (a) within arc of EITHER the forward beam or the opposed (back) beam
+  const inFwd = Math.abs(angDiff(ang, cone.bearing)) <= cone.halfArc;
+  const inBack = Math.abs(angDiff(ang, cone.bearing + Math.PI)) <= cone.halfArc;
+  if (!inFwd && !inBack) return false;
+  // (c) clear line-of-sight: lh->p must not cross ANY edge of ANY occluder
+  for (const poly of occluders) {
+    const n = poly.length;
+    for (let i = 0; i < n; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % n];
+      if (segIntersect(lh, p, a, b)) return false;
+    }
+  }
+  return true;
+}
+
+// A ship is lit if ANY placed light covers it.
+function isPointLitByAny(p, lights, occluders) {
+  for (const L of lights) {
+    const cone = { bearing: L.bearing, halfArc: tune.coneHalfArc * Math.PI / 180, range: tune.coneRange };
+    if (isLitByCone(p, L, cone, occluders)) return true;
+  }
+  return false;
+}
+
+// Build the shadow polygon cast by ONE occluder (silhouette projected away).
+function buildShadow(lh, verts, projectDist) {
+  const n = verts.length;
+  let minIdx = 0, maxIdx = 0;
+  let minRel = Infinity, maxRel = -Infinity;
+  const base = Math.atan2(verts[0].y - lh.y, verts[0].x - lh.x);
+  for (let i = 0; i < n; i++) {
+    const a = Math.atan2(verts[i].y - lh.y, verts[i].x - lh.x);
+    const rel = angDiff(a, base);
+    if (rel < minRel) { minRel = rel; minIdx = i; }
+    if (rel > maxRel) { maxRel = rel; maxIdx = i; }
+  }
+  const v1 = verts[minIdx];
+  const v2 = verts[maxIdx];
+  function project(pt) {
+    const a = Math.atan2(pt.y - lh.y, pt.x - lh.x);
+    return { x: lh.x + Math.cos(a) * projectDist, y: lh.y + Math.sin(a) * projectDist };
+  }
+  return [v1, v2, project(v2), project(v1)];
+}
+
+// ===========================================================================
+// SCENARIO DATA
+// Coordinates authored on a 1280x800 board. Terrain polys are world-space.
+// Each lane: { path:[...points], count, speed(px/s), interval(s), start(s) }.
+// ===========================================================================
+
+const SCENARIOS = [
+  {
+    name: "1 — The Convergence",
+    desc: "Isolates SWEEP RHYTHM. One light near the funnel, phased to catch each lane as the beam swings between them.",
+    terrain: [],
+    harbors: [{ x: 1000, y: 400 }],
+    lanes: [
+      // upper lane, left -> converge -> harbor
+      { path: [{x:120,y:250},{x:520,y:330},{x:1000,y:400}],
+        count: 5, speed: 90, interval: 1.6, start: 0.0 },
+      // lower lane, left -> converge -> harbor (spawns offset so a single
+      // well-phased sweep can alternate between the two)
+      { path: [{x:120,y:550},{x:520,y:470},{x:1000,y:400}],
+        count: 5, speed: 90, interval: 1.6, start: 1.0 },
+    ],
+    budget: 1,
+    winThreshold: 8,   // of 10
+    coneRange: 560,
+    coneHalfArc: 26,
+  },
+  {
+    name: "2 — The Headland",
+    desc: "Isolates OCCLUSION. A central light below the lane is blocked by the headland; the hidden mid-stretch needs a seaward light.",
+    // Headland: a peninsula jutting UP from the bottom coast into mid-sea.
+    terrain: [
+      [ {x:560,y:760},{x:560,y:430},{x:640,y:360},{x:740,y:380},
+        {x:760,y:470},{x:720,y:560},{x:700,y:760} ],
+    ],
+    harbors: [{ x: 1080, y: 300 }],
+    lanes: [
+      // lane runs up-and-across, passing on the SEAWARD (upper) side of the
+      // headland tip, then to the harbor. The stretch just left of the tip
+      // (around 567,391) is hidden from any light placed low/right of it.
+      { path: [{x:360,y:560},{x:520,y:430},{x:640,y:330},
+               {x:780,y:320},{x:920,y:300},{x:1080,y:300}],
+        count: 10, speed: 95, interval: 1.5, start: 0.0 },
+    ],
+    budget: 1,
+    winThreshold: 8,   // of 10
+    coneRange: 640,
+    coneHalfArc: 34,
+  },
+  {
+    name: "3 — Crosscurrents",
+    desc: "BUDGET + MIXED TIMING. One fast lane, two slow lanes, rocks throwing shadows. Short range — allocate one light per corridor and exploit phase.",
+    // Rock cluster mid-map (forces LOS detours, blocks a central cheat-spot).
+    terrain: [
+      [ {x:560,y:330},{x:650,y:315},{x:690,y:385},{x:620,y:435},{x:545,y:405} ],
+      [ {x:720,y:470},{x:800,y:455},{x:835,y:530},{x:760,y:570},{x:700,y:520} ],
+    ],
+    harbors: [{ x: 1180, y: 140 }, { x: 1180, y: 680 }],
+    lanes: [
+      // FAST lane across the top toward the upper harbor (short transit ~5s).
+      { path: [{x:120,y:120},{x:500,y:130},{x:900,y:135},{x:1180,y:140}],
+        count: 5, speed: 210, interval: 1.2, start: 0.0 },
+      // SLOW lane low toward the lower harbor.
+      { path: [{x:120,y:740},{x:400,y:745},{x:820,y:735},{x:1180,y:680}],
+        count: 5, speed: 78, interval: 1.8, start: 0.6 },
+      // SLOW lane middle, threads the rock gap, down to the lower harbor.
+      { path: [{x:120,y:430},{x:340,y:435},{x:520,y:440},{x:680,y:430},
+               {x:900,y:500},{x:1180,y:680}],
+        count: 5, speed: 82, interval: 1.8, start: 1.2 },
+    ],
+    budget: 3,
+    winThreshold: 12,  // of 15  (2 lights cap ~10; 3 needed)
+    coneRange: 340,
+    coneHalfArc: 30,
+  },
+];
+
+// ===========================================================================
+// RUNTIME STATE
+// ===========================================================================
+
+const PHASE = { BUILD: "build", NIGHT: "night", RESULT: "result" };
+
+let scenario = null;        // active scenario object
+let phase = PHASE.BUILD;
+let lights = [];            // [{ x, y, bearing }]  bearing = chosen initial phase
+let ships = [];             // active + crashing ships
+let bearing0 = 0;           // global swept phase; each light = bearing0 + light.phaseOffset
+
+// build-phase placement gesture
+let placing = null;         // { x, y } while dragging to set facing
+
+// deterministic night clock
+let nightTime = 0;
+let spawnPlan = [];         // [{ laneIdx, t, shipIdx }] sorted by t
+let spawnedCount = 0;
+let totalShips = 0;
+let survived = 0, lost = 0;
+
+// lane diagnostics: per-lane, per-segment lit/dark tallies during the night
+let laneDiag = [];          // laneDiag[laneIdx] = [{lit, dark}, ...] per segment
+
+// ===========================================================================
+// SCENARIO LOADING
+// ===========================================================================
+
+function occluders() {
+  // terrain polys are static world-space arrays already
+  return scenario.terrain;
+}
+
+function loadScenario(idx) {
+  scenario = SCENARIOS[idx];
+  activeIdx = idx;
+  tune.coneRange = scenario.coneRange;
+  tune.coneHalfArc = scenario.coneHalfArc;
+  // reflect into sliders
+  document.getElementById("s_range").value = tune.coneRange;
+  document.getElementById("s_arc").value = tune.coneHalfArc;
+  refreshSliderLabels();
+
+  lights = [];
+  resetToBuild();
+  updateScenarioButtons();
+}
+
+let activeIdx = 0;
+
+function resetToBuild() {
+  phase = PHASE.BUILD;
+  ships = [];
+  placing = null;
+  survived = 0; lost = 0;
+  laneDiag = [];
+  syncUI();
+}
+
+// total ships across all lanes
+function countTotalShips() {
+  let n = 0;
+  for (const lane of scenario.lanes) n += lane.count;
+  return n;
+}
+
+// Build the deterministic spawn schedule.
+function buildSpawnPlan() {
+  spawnPlan = [];
+  scenario.lanes.forEach((lane, laneIdx) => {
+    for (let i = 0; i < lane.count; i++) {
+      spawnPlan.push({ laneIdx, t: lane.start + i * lane.interval });
+    }
+  });
+  spawnPlan.sort((a, b) => a.t - b.t);
+  spawnedCount = 0;
+}
+
+// ===========================================================================
+// SHIP CREATION + SET-PATH MOVEMENT
+// ===========================================================================
+
+function makeShip(laneIdx) {
+  const lane = scenario.lanes[laneIdx];
+  const p0 = lane.path[0];
+  return {
+    laneIdx,
+    seg: 0,            // current path segment index
+    t: 0,              // progress along current segment [0,1)
+    x: p0.x, y: p0.y,
+    dirAng: 0,
+    speed: lane.speed,
+    darkTime: 0,
+    lit: false,
+    done: false,       // arrived at harbor
+    crashTimer: 0,     // >0 -> playing crash FX, then removed
+    crashX: 0, crashY: 0,
+  };
+}
+
+// advance a ship along its lane polyline by speed*dt
+function advanceShip(s, dt) {
+  const path = scenario.lanes[s.laneIdx].path;
+  let remaining = s.speed * dt;
+  while (remaining > 0 && s.seg < path.length - 1) {
+    const a = path[s.seg], b = path[s.seg + 1];
+    const segLen = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const distLeft = (1 - s.t) * segLen;
+    s.dirAng = Math.atan2(b.y - a.y, b.x - a.x);
+    if (remaining < distLeft) {
+      s.t += remaining / segLen;
+      remaining = 0;
+    } else {
+      remaining -= distLeft;
+      s.seg++;
+      s.t = 0;
+    }
+  }
+  if (s.seg >= path.length - 1) {
+    const end = path[path.length - 1];
+    s.x = end.x; s.y = end.y;
+    s.done = true;
+    return;
+  }
+  const a = path[s.seg], b = path[s.seg + 1];
+  s.x = a.x + (b.x - a.x) * s.t;
+  s.y = a.y + (b.y - a.y) * s.t;
+}
+
+// which lane segment index a ship is currently on (for diagnostics)
+function shipSegIndex(s) { return s.seg; }
+
+// ===========================================================================
+// PER-LIGHT BEARING
+// Each light stores phaseOffset (its initial facing relative to bearing0 at
+// placement time). Live bearing = bearing0 + phaseOffset. Because all lights
+// share sweepSpeed, the offset between any two is stable forever.
+// ===========================================================================
+
+function liveBearing(L) {
+  return L.phaseOffset + bearing0;
+}
+
+// helper: snapshot lights as {x,y,bearing} for lit tests / rendering
+function activeLights() {
+  return lights.map(L => ({ x: L.x, y: L.y, bearing: liveBearing(L) }));
+}
+
+// ===========================================================================
+// DRAWING
+// ===========================================================================
+
+function drawSea() {
+  ctx.fillStyle = "#070b10";
+  ctx.fillRect(0, 0, W, H);
+  // subtle vertical gradient for depth
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "rgba(20,34,52,0.30)");
+  g.addColorStop(1, "rgba(6,10,16,0.0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawLightLayer(lightsSnap) {
+  lctx.clearRect(0, 0, W, H);
+  const range = tune.coneRange;
+  const halfArc = tune.coneHalfArc * Math.PI / 180;
+
+  // draw each light's cone additively into the layer
+  for (const L of lightsSnap) {
+    const grad = lctx.createRadialGradient(L.x, L.y, 0, L.x, L.y, range);
+    grad.addColorStop(0.0, "rgba(255,236,170,0.95)");
+    grad.addColorStop(0.45, "rgba(255,224,150,0.42)");
+    grad.addColorStop(1.0, "rgba(255,210,120,0.0)");
+    const wedge = (center, extra, alpha) => {
+      lctx.beginPath();
+      lctx.moveTo(L.x, L.y);
+      lctx.arc(L.x, L.y, range, center - halfArc - extra, center + halfArc + extra);
+      lctx.closePath();
+      lctx.globalAlpha = alpha;
+      lctx.fillStyle = grad;
+      lctx.fill();
+    };
+    // forward beam
+    wedge(L.bearing, 0.10, 0.5);
+    wedge(L.bearing, 0.0, 1.0);
+    // opposed back beam (double-ended lamp)
+    wedge(L.bearing + Math.PI, 0.10, 0.5);
+    wedge(L.bearing + Math.PI, 0.0, 1.0);
+    lctx.globalAlpha = 1;
+  }
+
+  // punch out shadows: for EACH light, for EACH terrain occluder.
+  lctx.globalCompositeOperation = "destination-out";
+  for (const L of lightsSnap) {
+    for (const poly of occluders()) {
+      const shadow = buildShadow(L, poly, range * 1.8);
+      lctx.beginPath();
+      lctx.moveTo(shadow[0].x, shadow[0].y);
+      for (let i = 1; i < shadow.length; i++) lctx.lineTo(shadow[i].x, shadow[i].y);
+      lctx.closePath();
+      lctx.fill();
+    }
+  }
+  // also remove light from inside every occluder
+  for (const poly of occluders()) {
+    lctx.beginPath();
+    lctx.moveTo(poly[0].x, poly[0].y);
+    for (let i = 1; i < poly.length; i++) lctx.lineTo(poly[i].x, poly[i].y);
+    lctx.closePath();
+    lctx.fill();
+  }
+  lctx.globalCompositeOperation = "source-over";
+}
+
+function drawTerrain() {
+  for (const poly of occluders()) {
+    ctx.beginPath();
+    ctx.moveTo(poly[0].x, poly[0].y);
+    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+    ctx.closePath();
+    ctx.fillStyle = "#2a313b";
+    ctx.fill();
+    ctx.strokeStyle = "#4a525e";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+}
+
+function drawLanes() {
+  scenario.lanes.forEach((lane, laneIdx) => {
+    const path = lane.path;
+    // diagnostic tint if we have data from a completed night
+    const diag = laneDiag[laneIdx];
+    for (let i = 0; i < path.length - 1; i++) {
+      const a = path[i], b = path[i + 1];
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      if (diag && diag[i] && (diag[i].lit + diag[i].dark) > 0) {
+        const frac = diag[i].lit / (diag[i].lit + diag[i].dark);
+        const r = Math.round(220 * (1 - frac));
+        const g = Math.round(200 * frac);
+        ctx.strokeStyle = "rgba(" + r + "," + g + ",90,0.85)";
+        ctx.lineWidth = 5;
+        ctx.setLineDash([]);
+      } else {
+        ctx.strokeStyle = "rgba(120,150,180,0.30)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 8]);
+      }
+      ctx.stroke();
+    }
+  });
+  ctx.setLineDash([]);
+}
+
+function drawHarbors(dt) {
+  pulse += dt * 2.2;
+  for (const hb of scenario.harbors) {
+    const r = 10 + Math.sin(pulse) * 3;
+    ctx.beginPath();
+    ctx.arc(hb.x, hb.y, r, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(120,220,180,0.85)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(hb.x, hb.y, 3, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(120,220,180,0.95)";
+    ctx.fill();
+  }
+}
+let pulse = 0;
+
+function drawLight(L, snapBearing) {
+  ctx.beginPath();
+  ctx.arc(L.x, L.y, 8, 0, Math.PI * 2);
+  ctx.fillStyle = "#fdf6e3";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,236,170,0.8)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // facing tick (double-ended: shows both beam directions)
+  ctx.beginPath();
+  ctx.moveTo(L.x - Math.cos(snapBearing) * 16, L.y - Math.sin(snapBearing) * 16);
+  ctx.lineTo(L.x + Math.cos(snapBearing) * 16, L.y + Math.sin(snapBearing) * 16);
+  ctx.strokeStyle = "rgba(255,243,196,0.9)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+function drawShipGhost(p) {
+  // static build-phase ghost at lane spawn point
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(160,185,210,0.35)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(190,210,230,0.5)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+function drawShip(s) {
+  if (s.crashTimer > 0) {
+    const t = 1 - (s.crashTimer / 0.8);
+    const rr = 6 + t * 38;
+    ctx.beginPath();
+    ctx.arc(s.crashX, s.crashY, rr, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(255,90,70," + (1 - t) + ")";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    const k = 8;
+    ctx.beginPath();
+    ctx.moveTo(s.crashX - k, s.crashY - k); ctx.lineTo(s.crashX + k, s.crashY + k);
+    ctx.moveTo(s.crashX + k, s.crashY - k); ctx.lineTo(s.crashX - k, s.crashY + k);
+    ctx.strokeStyle = "rgba(255,120,90," + (1 - t) + ")";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    return;
+  }
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.rotate(s.dirAng);
+  ctx.beginPath();
+  ctx.moveTo(11, 0);
+  ctx.lineTo(-7, -6);
+  ctx.lineTo(-7, 6);
+  ctx.closePath();
+  let fill, stroke;
+  if (s.lit) {
+    fill = "#f3f7ff";
+    stroke = "rgba(255,255,255,0.9)";
+  } else {
+    const danger = Math.min(1, s.darkTime / tune.crashThreshold);
+    const g = Math.round(90 - danger * 70);
+    const b = Math.round(110 - danger * 90);
+    fill = "rgb(" + (90 + Math.round(danger * 140)) + "," + g + "," + b + ")";
+    stroke = "rgba(255,120,90," + (0.3 + danger * 0.6) + ")";
+  }
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ===========================================================================
+// NIGHT SIMULATION (deterministic fixed timestep)
+// ===========================================================================
+
+const FIXED_DT = 1 / 60;
+
+function startNight() {
+  if (lights.length === 0) return;
+  phase = PHASE.NIGHT;
+  nightTime = 0;
+  bearing0 = 0;             // reset global phase so runs are identical
+  ships = [];
+  survived = 0; lost = 0;
+  totalShips = countTotalShips();
+  buildSpawnPlan();
+  // init lane diagnostics
+  laneDiag = scenario.lanes.map(lane => {
+    const segs = lane.path.length - 1;
+    return Array.from({ length: segs }, () => ({ lit: 0, dark: 0 }));
+  });
+  syncUI();
+}
+
+function stepNight(dt) {
+  nightTime += dt;
+  bearing0 += tune.sweepSpeed * dt;
+  if (bearing0 > Math.PI * 2) bearing0 -= Math.PI * 2;
+
+  // deterministic spawns
+  while (spawnedCount < spawnPlan.length && spawnPlan[spawnedCount].t <= nightTime) {
+    ships.push(makeShip(spawnPlan[spawnedCount].laneIdx));
+    spawnedCount++;
+  }
+
+  const occ = occluders();
+  const snap = activeLights();
+
+  for (const s of ships) {
+    if (s.crashTimer > 0) {
+      s.crashTimer -= dt;
+      if (s.crashTimer <= 0) s.remove = true;
+      continue;
+    }
+    if (s.done) continue;
+
+    advanceShip(s, dt);
+
+    // arrived at harbor this frame -> safe (no further dark/crash check)
+    if (s.done) {
+      survived++;
+      s.remove = true;
+      continue;
+    }
+
+    s.lit = isPointLitByAny(s, snap, occ);
+
+    // lane diagnostics: tally this frame on the ship's current segment
+    const diag = laneDiag[s.laneIdx];
+    const segI = Math.min(shipSegIndex(s), diag.length - 1);
+    if (s.lit) diag[segI].lit++; else diag[segI].dark++;
+
+    if (s.lit) {
+      s.darkTime = 0;
+    } else {
+      s.darkTime += dt;
+      if (s.darkTime >= tune.crashThreshold) {
+        s.crashTimer = 0.8;
+        s.crashX = s.x; s.crashY = s.y;
+        lost++;
+      }
+    }
+  }
+
+  // remove resolved ships (keep crashing ones until FX done)
+  ships = ships.filter(s => !(s.remove && s.crashTimer <= 0));
+
+  // end condition: everything spawned, nothing left alive (non-crashing)
+  const allSpawned = spawnedCount >= spawnPlan.length;
+  const anyAlive = ships.some(s => !s.done && s.crashTimer <= 0);
+  const anyFx = ships.some(s => s.crashTimer > 0);
+  if (allSpawned && !anyAlive && !anyFx) {
+    phase = PHASE.RESULT;
+    syncUI();
+  }
+}
+
+// ===========================================================================
+// MAIN LOOP
+// ===========================================================================
+
+let last = performance.now();
+let acc = 0;
+
+function frame(now) {
+  let dt = (now - last) / 1000;
+  last = now;
+  if (dt > 0.25) dt = 0.25;
+
+  if (phase === PHASE.BUILD) {
+    // animate sweep for preview (not deterministic — purely visual)
+    bearing0 += tune.sweepSpeed * dt;
+    if (bearing0 > Math.PI * 2) bearing0 -= Math.PI * 2;
+  } else if (phase === PHASE.NIGHT) {
+    // fixed-timestep accumulator for deterministic sim
+    acc += dt;
+    let steps = 0;
+    while (acc >= FIXED_DT && steps < 8) {
+      stepNight(FIXED_DT);
+      acc -= FIXED_DT;
+      steps++;
+      if (phase !== PHASE.NIGHT) break;
+    }
+  } else {
+    // RESULT: keep beams gently sweeping for ambience
+    bearing0 += tune.sweepSpeed * dt;
+    if (bearing0 > Math.PI * 2) bearing0 -= Math.PI * 2;
+  }
+
+  render(dt);
+  requestAnimationFrame(frame);
+}
+
+function render(dt) {
+  drawSea();
+
+  // light layer (additive) — includes placement preview light if any
+  const snap = activeLights();
+  if (placing) {
+    const pb = Math.atan2(placing.cy - placing.y, placing.cx - placing.x);
+    snap.push({ x: placing.x, y: placing.y, bearing: pb });
+  }
+  drawLightLayer(snap);
+  ctx.globalCompositeOperation = "lighter";
+  ctx.drawImage(lightCanvas, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
+
+  drawTerrain();
+  drawLanes();
+  drawHarbors(dt);
+
+  // lights
+  for (const L of lights) drawLight(L, liveBearing(L));
+  if (placing) {
+    const pb = Math.atan2(placing.cy - placing.y, placing.cx - placing.x);
+    drawLight({ x: placing.x, y: placing.y }, pb);
+  }
+
+  // ships / ghosts
+  if (phase === PHASE.BUILD) {
+    // static ghost markers at each lane spawn point
+    for (const lane of scenario.lanes) drawShipGhost(lane.path[0]);
+  } else {
+    for (const s of ships) drawShip(s);
+  }
+}
+
+// ===========================================================================
+// INPUT — placement gesture (position + facing in one), removal, etc.
+// ===========================================================================
+
+function canvasPos(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+function pointInAnyTerrain(x, y) {
+  for (const poly of occluders()) if (pointInPoly(x, y, poly)) return true;
+  return false;
+}
+
+function lightAt(x, y) {
+  for (let i = 0; i < lights.length; i++) {
+    if (Math.hypot(x - lights[i].x, y - lights[i].y) < 14) return i;
+  }
+  return -1;
+}
+
+canvas.addEventListener("mousedown", e => {
+  if (phase !== PHASE.BUILD) return;
+  const p = canvasPos(e);
+
+  // clicking an existing light removes it
+  const hit = lightAt(p.x, p.y);
+  if (hit >= 0) {
+    lights.splice(hit, 1);
+    laneDiag = []; // placement changed; old diagnostics no longer valid
+    syncUI();
+    return;
+  }
+
+  // can't place on terrain or off-board, or beyond budget
+  if (lights.length >= scenario.budget) return;
+  if (pointInAnyTerrain(p.x, p.y)) return;
+  if (p.x < 0 || p.x > W || p.y < 0 || p.y > H) return;
+
+  placing = { x: p.x, y: p.y, cx: p.x + 1, cy: p.y };
+});
+
+window.addEventListener("mousemove", e => {
+  if (!placing) return;
+  const p = canvasPos(e);
+  placing.cx = p.x;
+  placing.cy = p.y;
+});
+
+window.addEventListener("mouseup", () => {
+  if (!placing) return;
+  // lock facing -> phaseOffset relative to current bearing0
+  const facing = Math.atan2(placing.cy - placing.y, placing.cx - placing.x);
+  lights.push({ x: placing.x, y: placing.y, phaseOffset: facing - bearing0 });
+  placing = null;
+  laneDiag = [];
+  syncUI();
+});
+
+// ===========================================================================
+// UI WIRING
+// ===========================================================================
+
+function syncUI() {
+  document.getElementById("scenName").textContent = scenario.name;
+  document.getElementById("scenDesc").textContent = scenario.desc;
+
+  const phaseTxt = phase === PHASE.BUILD ? "BUILD — place your lights"
+    : phase === PHASE.NIGHT ? "NIGHT — running…"
+    : "RESULT";
+  document.getElementById("phaseLine").textContent = phaseTxt;
+  document.getElementById("budgetLine").textContent =
+    "Lights: " + lights.length + " / " + scenario.budget;
+
+  const rl = document.getElementById("resultLine");
+  if (phase === PHASE.RESULT) {
+    const ok = survived >= scenario.winThreshold;
+    rl.textContent = survived + " / " + countTotalShips() + " safe — target "
+      + scenario.winThreshold + (ok ? "  ✓ WIN" : "  ✗ short");
+    rl.style.color = ok ? "#9ff5c6" : "#ff9b86";
+  } else if (phase === PHASE.NIGHT) {
+    rl.textContent = "safe " + survived + " · lost " + lost
+      + " · target " + scenario.winThreshold;
+    rl.style.color = "#cbd5e1";
+  } else {
+    rl.textContent = "target " + scenario.winThreshold + " / " + countTotalShips() + " safe";
+    rl.style.color = "#cbd5e1";
+  }
+
+  document.getElementById("btnStart").disabled = (phase !== PHASE.BUILD || lights.length === 0);
+  document.getElementById("btnBack").disabled = (phase === PHASE.BUILD);
+  document.getElementById("btnRetry").disabled = (phase === PHASE.BUILD);
+
+  document.getElementById("helpHint").innerHTML =
+    "PLACE: press on sea + drag to aim + release.<br>" +
+    "REMOVE: click a light.<br>" +
+    "SWITCH: buttons or keys 1 / 2 / 3.<br>" +
+    "All lights sweep at the same speed; your chosen facing is a permanent phase offset.";
+}
+
+function updateScenarioButtons() {
+  for (let i = 0; i < 3; i++) {
+    const b = document.getElementById("sc" + (i + 1));
+    b.classList.toggle("sel", i === activeIdx);
+  }
+}
+
+document.getElementById("btnStart").addEventListener("click", startNight);
+document.getElementById("btnBack").addEventListener("click", () => {
+  // keep placement, return to build (preserve diagnostics for inspection)
+  phase = PHASE.BUILD;
+  ships = [];
+  placing = null;
+  syncUI();
+});
+document.getElementById("btnRetry").addEventListener("click", () => {
+  // identical challenge against current placement
+  startNight();
+});
+
+document.getElementById("sc1").addEventListener("click", () => loadScenario(0));
+document.getElementById("sc2").addEventListener("click", () => loadScenario(1));
+document.getElementById("sc3").addEventListener("click", () => loadScenario(2));
+
+window.addEventListener("keydown", e => {
+  if (e.key === "1") loadScenario(0);
+  else if (e.key === "2") loadScenario(1);
+  else if (e.key === "3") loadScenario(2);
+});
+
+// sliders
+function bindSlider(id, key, fmt) {
+  const el = document.getElementById("s_" + id);
+  const out = document.getElementById("v_" + id);
+  el.value = tune[key];
+  function refresh() {
+    tune[key] = parseFloat(el.value);
+    out.textContent = fmt(tune[key]);
+  }
+  el.addEventListener("input", refresh);
+  refresh();
+}
+function refreshSliderLabels() {
+  document.getElementById("v_sweep").textContent = tune.sweepSpeed.toFixed(2);
+  document.getElementById("v_crash").textContent = tune.crashThreshold.toFixed(1);
+  document.getElementById("v_arc").textContent = tune.coneHalfArc.toFixed(0);
+  document.getElementById("v_range").textContent = tune.coneRange.toFixed(0);
+}
+bindSlider("sweep", "sweepSpeed", v => v.toFixed(2));
+bindSlider("crash", "crashThreshold", v => v.toFixed(1));
+bindSlider("arc", "coneHalfArc", v => v.toFixed(0));
+bindSlider("range", "coneRange", v => v.toFixed(0));
+
+// ===========================================================================
+// BOOT
+// ===========================================================================
+loadScenario(0);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
