@@ -6,13 +6,20 @@ const LAMP = { x: 1262, y: 236 };
 const pathOf = (loops: readonly (readonly [number, number])[][]): string =>
   loops.map((l) => `M${l.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}Z`).join('');
 
+/** The beam leaves the lamp through a gap this far above and below it, and meets the left edge of the sheet this far. */
+const BEAM = { from: LAMP.x - 30, up: 26, down: 34, farUp: 232, farDown: 420 };
+const beamEnd = (wide: number): number => -60 - wide;
+
 /** The title is cut into a beam: every letter shrinks toward the lantern it is lit from. */
 function billing(wide: number): string {
   const left = 34 - wide;
   const right = 1092;
   const apex = LAMP.x + 120;
-  // Top and bottom of each line, as heights above and below the lamp where the beam leaves the sheet.
-  const lines = [['LIGHTHOUSE', -186, 78], ['COAST', 102, 372]] as const;
+  // The feet of the lower word run along the beam's own edge, with room for their shadow.
+  const slope = (BEAM.farDown - BEAM.down) / (BEAM.from - beamEnd(wide));
+  const foot = (x: number): number => BEAM.down + slope * (BEAM.from - x) - 18;
+  // Where each line starts and ends, as shares of the way from the heads of the upper word to those feet.
+  const lines = [['LIGHTHOUSE', 0, 0.473], ['COAST', 0.516, 1]] as const;
   return lines.map(([word, top, base]) => {
     const set = letters(word);
     const run = set.reduce((n, g) => n + g.width, 0);
@@ -22,8 +29,9 @@ function billing(wide: number): string {
     return set.map((g) => {
       const p = pathOf(g.loops.map((l) => l.map(([x, y]) => {
         const far = (apex - left) * Math.exp(-k * (at + x));
-        const s = far / (apex - left);
-        return [apex - far, LAMP.y + s * (base + ((top - base) * y) / 14)] as [number, number];
+        const head = (-186 * far) / (apex - left);
+        const down = base + ((top - base) * y) / 14;
+        return [apex - far, LAMP.y + head + (foot(apex - far) - head) * down] as [number, number];
       })));
       at += g.width;
       return p;
@@ -43,7 +51,7 @@ const cutAt = (a: number, r0: number, r1: number, w: number, ox = LAMP.x, oy = L
 export function poster(wide: number): string {
   const { x, y } = LAMP;
   const reach = 1 + wide / 1440;
-  const wedge = (grow: number): string => `M${x - 30} ${y - 26 - grow}L${-60 - wide} ${y - 232 - grow}L${-60 - wide} ${y + 420 + grow}L${x - 30} ${y + 34 + grow}Z`;
+  const wedge = (grow: number): string => `M${BEAM.from} ${y - BEAM.up - grow}L${beamEnd(wide)} ${y - BEAM.farUp - grow}L${beamEnd(wide)} ${y + BEAM.farDown + grow}L${BEAM.from} ${y + BEAM.down + grow}Z`;
   const halo = (seed: number): string => Array.from({ length: 74 }, (_, i) => {
     const a = (i / 74) * Math.PI * 2 + 0.02;
     // Nothing in the way of the beam itself, and shorter toward the sea.
