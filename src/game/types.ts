@@ -3,6 +3,8 @@
 //
 // World space is continuous, y-down, 1600 x 1000 units. Buildings snap to 40u cells.
 
+import type { Rules } from './rules';
+
 export interface Vec2 {
   readonly x: number;
   readonly y: number;
@@ -96,7 +98,7 @@ export interface Reef {
   readonly y: number;
   readonly r: number;
 }
-/** A reef the sea has thrown up during a Long Watch. */
+/** A reef the sea has thrown up during a watch on an endless coast. */
 export interface Shoal extends Reef {
   /** Night index it first appeared. */
   readonly from: number;
@@ -177,10 +179,14 @@ export interface MapDef {
   readonly steadyLamps: number;
   readonly labels: readonly MapLabel[];
   readonly hints: readonly HintDef[];
-  /** Share of the usual pay ships bring on this coast (default 1). */
-  readonly pay?: number;
+  /** Where this coast departs from the usual rules. */
+  readonly rules?: Partial<Omit<Rules, 'stipend'>>;
   /** Endless coast: nights beyond the list are generated. */
   readonly endless?: boolean;
+  /** Set on a coast of a run: which leg it is, from 0, and the campaign coast it was made from. */
+  readonly run?: { readonly leg: number; readonly from: string };
+  /** Oil that fields on coasts already left send each dawn (default 0). */
+  readonly sent?: number;
 }
 
 // ── Light ────────────────────────────────────────────────────────────────────

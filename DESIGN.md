@@ -84,13 +84,48 @@ which moves the danger to the other side of the lane.
 The last night of every coast changes something (a new lane, a stronger or shifted current), so
 the chart that held yesterday has to be looked at again.
 
-**The Long Watch** is endless: lanes open, traffic grows, and from the fourth night **new shoals
+**Watch Island** is endless: lanes open, traffic grows, and from the fourth night **new shoals
 rise overnight**, so a coast that was solved yesterday has a new weak point today and no two
 watches share a chart. Every third dawn
 offers one of two gifts. A flawless night relights a lantern. From the sixth night the crews tire:
 ships keep their course a little less long each night, so every watch ends. Fifteen nights earns *Keeper*.
 
 Every coast must pass the headless solver before it ships (`npm run solve`).
+
+## The Long Watch: a run up four coasts
+Four coasts in a fixed order, three nights each: Two Clocks, Yellow Fields, The Blind Side, The
+Equinox. About 35 minutes. Every run is its own year: tides, traffic and arrivals are drawn from its
+seed before it sets out, so nothing can be drawn again.
+
+- **The charts are the campaign's**, with every tool to hand from the first day, no notes and no lamp
+  standing. The first leg has one lane until its last night, when a single ship tries the other. On the
+  second a new lane opens every night. Later legs have more ships, stronger water, gales and fog. A year
+  also decides in what order a chart's lanes open. Each first night is the gentlest, and the last night of
+  the run is the hardest of all.
+- **The tide moves every night**, so a coast built for today alone is caught out tomorrow. One line by
+  day says what tomorrow brings: ships, tide, weather and any lane that opens. Bells sit still and
+  cannot be aimed afresh, but fog does not trouble them; on a run they cost 26.
+- **Lighthouses do not travel.** Leaving a coast, the harbour pays a **commission**: 35 for keeping it,
+  1 for each ship home without a scrape, 5 for each lantern still lit. All that the last dawn brings in
+  sails on too, and up to 20 oil that was kept back the night before, so nothing earned is thrown away and
+  hoarding buys little. Nothing is sold. The fixed part keeps one bad coast from sinking the next; the
+  rest makes a fine stay clearly better than a poor one.
+- **Five fresh lanterns on every coast.** Lose all five and the run is over.
+- **Money starts tight** and eases for whoever keeps their coasts well. A run starts with 60 oil, ships
+  pay under half of what they do in the campaign, and the harbour sends 5 a dawn. For now each
+  ship brings 1 more and each dawn 3 more, while the run is being learned (`RUN.ease`). Holding a lamp burns twice
+  what it does there, so oil kept back for the night is worth as much thought as what is built by day.
+- **Fields outlast the stay.** A field pays 4 a dawn while you are there and 2 a dawn after you leave,
+  to the end of the run. From the fourth on a coast it is 3 and 1, and neighbours add nothing. With
+  track a field costs 13 or 14, so planting pays up to the first day of the third coast. A field
+  of an earlier day cannot be sold back. The run's own last dawn comes too late for anything it brings.
+- **No second tries.** A run is saved as it stands, in the middle of a night too, and goes on from
+  that very moment, paused. Opened in two tabs, the one that moved last has the run.
+- **Leaving is a farewell.** The last dawn leads to a sheet that shows the coast by night with your own
+  lamps still turning on it, then counts out what sails on, piece by piece, and what stays. It can be
+  skipped. The last night of all gets its dawn report like any other, and then the end: the last coast by
+  night, the run's ships and oil, and the four coasts side by side. A run has its own slot and earns
+  nothing in the campaign; the three best that kept a coast are remembered.
 
 ## Art direction: two prints of one coast
 Every picture in the game follows one idea: the coast is **printed, on two plates**, one for day

@@ -10,7 +10,7 @@ import { Graph, type Voice } from './Graph';
 import { Music, type Mood } from './Music';
 import { paletteFor, type Ease } from './phrases';
 import {
-  BEAT, GRID, handPassed, holdNotes, homeNotes, lampNote, panAt, quantise,
+  BEAT, GRID, handPassed, holdNotes, homeNotes, lampNote, panAt, pentatonic, quantise,
 } from './theory';
 import {
   buoyBell, click, glass, holdTone, horn, knell, knock, mellow, pulse, wash, type HoldTone,
@@ -216,7 +216,7 @@ export class CoastAudio implements IAudio {
   }
 
   private mood(session: Readonly<Session>, playing: boolean, now: number): Mood {
-    const palette = paletteFor(session.map.id, session.nightIndex);
+    const palette = paletteFor(session.map.run?.from ?? session.map.id, session.nightIndex);
     if (playing && session.phase !== 'night') {
       const wrecked = (session.reports.at(-1)?.lost ?? 0) > 0;
       const settled = session.phase === 'day' ? session.forecast.trouble < 0.1 : !wrecked;
@@ -314,7 +314,7 @@ export class CoastAudio implements IAudio {
   }
 
   // ── Interface ──────────────────────────────────────────────────────────────
-  play(sound: UiSound): void {
+  play(sound: UiSound, step = 0): void {
     const g = this.live();
     if (!g) return;
     const now = g.ctx.currentTime;
@@ -330,6 +330,9 @@ export class CoastAudio implements IAudio {
       case 'place': knock(g, now, 210, 0.18); knock(g, now + 0.09, 260, 0.1); break;
       case 'remove': knock(g, now, 240, 0.14); knock(g, now + 0.1, 170, 0.14); break;
       case 'refuse': knock(g, now, 125, 0.16); knock(g, now + 0.13, 115, 0.12); break;
+      case 'coin': click(g, now, 1100 + 30 * Math.min(step, 24), 0.05); break;
+      case 'lantern': glass(g, now, pentatonic(step + 2), 0, 0.13); break;
+      case 'cask': knock(g, now, 170, 0.18); mellow(g, now + 0.05, pentatonic(step), 0, 0.09, 1.6, 'effects', true); break;
       case 'solved': chime(0, 72, 0.08, 1.2); chime(GRID * 3, 74, 0.11, 2.6); break;
       case 'dusk': case 'dawn': this.herald = sound; break;
       case 'won': [62, 67, 69, 71, 74, 81].forEach((n, i) => chime(i * GRID * 3, n, 0.1, 3.2)); break;

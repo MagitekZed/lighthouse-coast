@@ -1,13 +1,13 @@
 // One night: lamps turning, ships sailing, and the keeper's one pair of hands.
 import type { Building, Emitter, NightDef, Ship, ShipKind, SimEvent, Vec2 } from './types';
-import {
-  BUOY_RADIUS, FIX_TIME, GALE_CURRENT, HAND_OIL, OMEGA, SHIP, SLEW, TAU,
-} from './tuning';
+import { GALE_CURRENT, OMEGA, SHIP, SLEW, TAU } from './tuning';
 import { angleDiff, lineOfSight } from './geometry';
-import { clockBearing, litBy, makeEmitters, packBeams, updateMirrors } from './light';
+import { clockBearing, makeEmitters } from './light';
 import { makeShip, stepShip, type Sea } from './ships';
 import type { World } from './world';
 import { rng } from './rng';
+import { RULES, type Rules } from './rules';
+import { buoysOf, signalsNow, tell } from './signals';
 
 export interface Arrival {
   readonly t: number;
@@ -27,8 +27,7 @@ export interface Night {
   t: number;
   /** Oil in hand; only spent while holding a lamp. */
   oil: number;
-  readonly handOil: number;
-  readonly pay: number;
+  readonly rules: Rules;
   hold: { readonly emitter: number; target: Vec2 } | null;
   held: number;
   home: number;
@@ -42,9 +41,9 @@ export interface Night {
   readonly contact: Set<number>;
 }
 
-export function seaOf(def: NightDef, fixTime = FIX_TIME): Sea {
+export function seaOf(def: NightDef, rules: Rules = RULES): Sea {
   const v = def.currentSpeed * (def.weather === 'gale' ? GALE_CURRENT : 1);
-  return { currentX: Math.cos(def.currentDir) * v, currentY: Math.sin(def.currentDir) * v, fixTime };
+  return { currentX: Math.cos(def.currentDir) * v, currentY: Math.sin(def.currentDir) * v, fixTime: rules.fixTime };
 }
 
 /**
@@ -66,17 +65,32 @@ export function schedule(def: NightDef, seed: number): Arrival[] {
 export function makeNight(
   buildings: readonly Building[],
   def: NightDef,
-  opts: { seed: number; oil: number; fixTime?: number; handOil?: number; pay?: number },
+  opts: { seed: number; oil: number; rules?: Rules },
 ): Night {
+  const rules = opts.rules ?? RULES;
   return {
     def,
-    sea: seaOf(def, opts.fixTime),
+    sea: seaOf(def, rules),
     emitters: makeEmitters(buildings, def),
-    buoys: buildings.filter((b) => b.kind === 'buoy').map((b) => ({ x: b.x, y: b.y })),
+    buoys: buoysOf(buildings),
     arrivals: schedule(def, opts.seed),
-    entered: 0, ships: [], t: 0, oil: opts.oil, handOil: opts.handOil ?? HAND_OIL, pay: opts.pay ?? 1, hold: null, held: 0,
+    entered: 0, ships: [], t: 0, oil: opts.oil, rules, hold: null, held: 0,
     home: 0, scraped: 0, lost: 0, earned: 0, wrecks: [], events: [], nextShip: 1, contact: new Set(),
   };
+}
+
+/** A night as it stands, as plain JSON. What the day already settles is left out. */
+export type SavedNight = Omit<Night, 'def' | 'sea' | 'buoys' | 'rules' | 'contact'> & { readonly contact: readonly number[] };
+
+export function saveNight(n: Night): SavedNight {
+  const { def: _def, sea: _sea, buoys: _buoys, rules: _rules, contact, ...rest } = n;
+  return structuredClone({ ...rest, contact: [...contact] });
+}
+
+/** Take a night up again at the very step it was saved. */
+export function resumeNight(saved: SavedNight, buildings: readonly Building[], def: NightDef, rules: Rules): Night {
+  const { contact, ...rest } = structuredClone(saved);
+  return { ...rest, def, sea: seaOf(def, rules), buoys: buoysOf(buildings), rules, contact: new Set(contact) };
 }
 
 /** Shortest signed turn from `bearing` that puts any one of the emitter's beams on `want`. */
@@ -148,7 +162,7 @@ export function stepNight(w: World, n: Night, buildings: readonly Building[], dt
   }
 
   if (n.hold) {
-    n.oil = Math.max(0, n.oil - n.handOil * dt);
+    n.oil = Math.max(0, n.oil - n.rules.handOil * dt);
     n.held += dt;
     if (n.oil === 0) {
       releaseLight(n);
@@ -170,8 +184,7 @@ export function stepNight(w: World, n: Night, buildings: readonly Building[], dt
       e.bearing += OMEGA * dt + Math.max(-SLEW * dt, Math.min(SLEW * dt, lag));
     }
   }
-  updateMirrors(n.emitters, w.occluders, dt);
-  const beams = n.emitters.map((e) => packBeams([e], () => w.occluders));
+  const now = signalsNow(w, n.emitters, n.buoys, dt);
 
   for (const ship of n.ships) {
     if (ship.state === 'home' || ship.state === 'foundered') {
@@ -182,19 +195,18 @@ export function stepNight(w: World, n: Night, buildings: readonly Building[], dt
       continue;
     }
     const wasLost = ship.lostFor > 0;
-    ship.lit = false;
-    beams.forEach((beam, i) => {
+    const by: number[] = [];
+    tell(now, ship, by);
+    n.emitters.forEach((e, i) => {
       const pair = ship.id * 1024 + i;
-      if (!litBy(beam, ship.x, ship.y)) {
+      if (!by.includes(i)) {
         n.contact.delete(pair);
         return;
       }
-      ship.lit = true;
       if (n.contact.has(pair)) return;
       n.contact.add(pair);
-      n.events.push({ type: 'flash', emitter: n.emitters[i]!.id, ship: ship.id, x: ship.x, y: ship.y });
+      n.events.push({ type: 'flash', emitter: e.id, ship: ship.id, x: ship.x, y: ship.y });
     });
-    ship.heard = n.buoys.some((b) => Math.hypot(b.x - ship.x, b.y - ship.y) <= BUOY_RADIUS);
 
     const before = ship.state;
     stepShip(w, n.sea, ship, dt);
@@ -207,7 +219,7 @@ export function stepNight(w: World, n: Night, buildings: readonly Building[], dt
     } else if (ship.state === 'sailing') {
       n.events.push({ type: 'refloat', ...at });
     } else if (ship.state === 'home') {
-      const pay = Math.ceil(SHIP[ship.kind].pay * n.pay * (ship.scraped ? 0.5 : 1));
+      const pay = Math.ceil(SHIP[ship.kind].pay * n.rules.pay * (ship.scraped ? 0.5 : 1)) + n.rules.bonus;
       n.home++;
       if (ship.scraped) n.scraped++;
       n.earned += pay;

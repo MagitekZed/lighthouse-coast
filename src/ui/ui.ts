@@ -1,7 +1,7 @@
 // The interface over the chart. Reads the session and view, asks through Actions, and
 // never changes either. Lettered, ruled and placed like the furniture on a sea chart.
 import './ui.css';
-import type { Actions, IUi, Panel, ScreenPoint } from '../app/view';
+import { runInPlay, type Actions, type IUi, type Panel, type ScreenPoint } from '../app/view';
 import type { Vec2 } from '../game/types';
 import { attr, differ, h, show } from './dom';
 import { wear } from './dress';
@@ -9,6 +9,7 @@ import { createHud } from './hud';
 import { createPrints } from './prints';
 import { createFloats } from './floats';
 import { createReport } from './report';
+import { createLandfall, createWatch } from './watch';
 import { createCharts, createPause, createSettings, createTitle } from './screens';
 
 export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2) => ScreenPoint): IUi {
@@ -24,15 +25,17 @@ export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2
   const hud = createHud(actions);
   const floats = createFloats(root, hud, actions, toScreen);
   const report = createReport(actions, openPrints);
-  const play = h('main', { class: 'play' }, hud.el, floats.el, report.el);
+  const landfall = createLandfall();
+  const play = h('main', { class: 'play' }, hud.el, floats.el, landfall.el, report.el);
   const title = createTitle(actions, openPrints, openSettings);
   const charts = createCharts(actions);
+  const watch = createWatch(actions);
   const pause = createPause(actions, openSettings, covered);
   const settings = createSettings(actions, openPrints, closeSettings, () => settingsOpen);
   const prints = createPrints(actions, closePrints, () => printsOpen);
   root.classList.add('lc-ui');
   root.dataset['plate'] = 'night'; // the title opens at night: no pale flash while it loads
-  root.append(play, title.el, charts.el, pause.el, settings.el, prints.el);
+  root.append(play, title.el, charts.el, watch.el, pause.el, settings.el, prints.el);
 
   // While one of our own dialogs is open its keys must not reach the game as well.
   window.addEventListener('keydown', (e) => {
@@ -47,7 +50,8 @@ export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2
   const plate = attr(root, 'data-plate');
   const calm = attr(root, 'data-calm');
   const showPlay = show(play);
-  const block = differ<boolean>((v) => { for (const el of [play, title.el, charts.el]) el.toggleAttribute('inert', v); });
+  const stage = attr(play, 'data-stage');
+  const block = differ<boolean>((v) => { for (const el of [play, title.el, charts.el, watch.el]) el.toggleAttribute('inert', v); });
   const blockSettings = differ<boolean>((v) => settings.el.toggleAttribute('inert', v));
 
   // Measured once for each coast and window, so a figure growing longer moves no name on the chart.
@@ -71,12 +75,14 @@ export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2
       calm(String(view.settings.reducedMotion));
       const paused = view.screen === 'play' && view.paused;
       showPlay(view.screen === 'play');
+      stage(runInPlay(session, view)?.stage ?? 'coast');
       if (view.screen === 'play') {
         hud.update(session, view, progress);
         floats.update(session, view, progress);
+        landfall.update(session, view, progress);
       }
       measure(view.screen !== 'play' ? '' : `${session.map.id} ${root.dataset['theme']} ${window.innerWidth} ${window.innerHeight}`);
-      for (const part of [report, title, charts]) part.update(session, view, progress);
+      for (const part of [report, title, charts, watch]) part.update(session, view, progress);
       // A closing dialog hands focus back, so the page must stop being inert first.
       const modal = covered() || paused;
       if (!modal) block(false);

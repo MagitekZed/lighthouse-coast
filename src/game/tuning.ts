@@ -84,13 +84,36 @@ export const MAX_LAMPS = 10;
 /** A tower's lantern shines from this many cells above the one its foot stands in. */
 export const LANTERN_UP = 1;
 export const MAX_BUOYS = 6;
-/** The Long Watch: from this night index crews tire, losing this much fix a day. */
+/** Watch Island: from this night index crews tire, losing this much fix a day. */
 export const TIRING_FROM = 5;
 export const TIRING = 0.3;
-/** The Long Watch: first night index with a new shoal, and with two a night. */
+/** Watch Island: first night index with a new shoal, and with two a night. */
 export const SHOALS_FROM = 3;
 export const SHOALS_DOUBLE = 9;
 export const MAX_SHOALS = 28;
+
+/** The Long Watch, a run up four coasts. The coasts themselves are tuned in maps/run.ts. */
+export const RUN = {
+  startOil: 60,
+  lanterns: 5,
+  stipend: 5,
+  /** Share of campaign pay. Pay rounds up, so a sloop brings 2, a packet 3 and a freighter 4. */
+  pay: 0.4,
+  /** Extra oil for each ship home and each dawn while the run is being learned. The balance was struck with both at 0. */
+  ease: { ship: 1, dawn: 3 },
+  /** Oil per second while holding a lamp: twice the campaign's, or a quick hand would do the work of a whole coast for nothing. */
+  handOil: 1,
+  /** Where prices differ from the campaign's. At 20 a row of bells would be the answer to every coast. */
+  cost: { buoy: 26 },
+  /** What the last dawn brings all sails on. This is the most that does of the oil kept back before it. */
+  carry: 20,
+  /** Paid on leaving: for keeping the coast at all, for each ship home without a scrape, for each lantern lit. */
+  commission: { kept: 35, clean: 1, lantern: 5 },
+  /** Oil a dawn from the first `full` fields on a coast and from the rest: while there, and once left behind. */
+  field: { full: 3, here: { first: 4, rest: 3 }, left: { first: 2, rest: 1 } },
+  /** How far each night's tide may swing either side of what the coast asks for, degrees. */
+  swing: 12,
+} as const;
 
 /** Transition lengths, seconds. */
 export const DUSK_TIME = 3.4;

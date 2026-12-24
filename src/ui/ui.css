@@ -53,7 +53,7 @@
   pointer-events: auto;
 }
 .lc-ui[data-calm='false'] button { transition: background-color 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out; }
-.lc-ui button:hover:not(:disabled) { background: var(--press); }
+.lc-ui button:hover:not(:disabled, [aria-pressed='true']) { background: var(--press); }
 .lc-ui button:disabled { cursor: default; color: var(--soft); }
 .lc-ui :focus-visible { outline: 3px solid var(--magenta); outline-offset: 2px; }
 .lc-ui h2:focus { outline: none; }
@@ -130,6 +130,7 @@
   gap: 8px;
   white-space: nowrap;
 }
+.lc-ui .conditions .tomorrow { display: block; white-space: normal; color: var(--soft); line-height: 1.2; }
 .lc-ui .ships { flex-wrap: wrap; }
 .lc-ui .ships span {
   display: inline-flex;
@@ -394,10 +395,9 @@
 .lc-ui dt { color: var(--soft); }
 .lc-ui .ships-tally > div { display: flex; flex-direction: column-reverse; }
 .lc-ui .takings > div { display: flex; justify-content: space-between; }
-.lc-ui[data-calm='false'] .takings > div { transition: opacity 160ms ease-out; }
-.lc-ui :is([data-counted='0'] .takings > div, [data-counted='1'] .takings > :nth-child(n + 2), [data-counted='2'] .takings > :nth-child(3)) {
-  opacity: 0.25;
-}
+/* Not counted yet. */
+.lc-ui[data-calm='false'] .report :is(.takings > div, .behind, .ahead) { transition: opacity 160ms ease-out; }
+.lc-ui .report .due { opacity: 0.25; }
 .lc-ui .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .lc-ui .gifts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .lc-ui .gifts h3 { grid-column: 1 / -1; font-weight: 800; }
@@ -425,6 +425,91 @@
 .lc-ui .marks-won em { font-weight: 500; }
 .lc-ui .marks-won .earned { color: var(--ink); }
 .lc-ui .marks-won .earned :is(.icon, em) { color: var(--magenta); }
+
+/* The Long Watch: a run up four coasts */
+.lc-ui .index.voyage { gap: 20px; }
+.lc-ui .terms { display: grid; gap: 4px; font-size: 19px; line-height: 1.3; }
+.lc-ui .coasts { flex: 1; display: grid; max-height: 560px; }
+.lc-ui .sheets.route { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.lc-ui .route .lanterns { margin: 4px 0 0; gap: 1px; }
+.lc-ui .route .lantern { width: 13px; height: 18px; }
+.lc-ui .route .words { min-width: 0; }
+.lc-ui .route [data-state='unseen'] { opacity: 0.45; }
+.lc-ui .route [data-state='here'] .words span { color: var(--magenta); font-weight: 800; }
+.lc-ui .route [data-state='lost'] .words span { color: var(--danger); font-weight: 800; }
+.lc-ui .index footer { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 40px; }
+.lc-ui .index footer .go { display: grid; gap: 8px; width: min(340px, 100%); }
+.lc-ui .index footer h2 { font-weight: 800; }
+.lc-ui .watches { counter-reset: watch; }
+.lc-ui .watches li::before { counter-increment: watch; content: counter(watch) '. '; color: var(--soft); }
+.lc-ui .lesson { align-self: center; color: var(--soft); }
+
+.lc-ui .landfall {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  translate: -50% -50%;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  line-height: 1.2;
+  opacity: 0;
+}
+.lc-ui .landfall[data-shown='true'] { opacity: 1; }
+.lc-ui .landfall[data-shown] { animation: none; transition: opacity 0.35s ease-out; }
+.lc-ui .landfall strong { font-weight: 800; }
+
+/* Leaving a coast, and the end of a run. The chart's own furniture has nothing more to say. */
+.lc-ui .play:is([data-stage='leaving'], [data-stage='over']) .hud { visibility: hidden; }
+.lc-ui .play:is([data-stage='leaving'], [data-stage='over']) .report-wrap {
+  inset: 0;
+  padding: 10px;
+  /* These are long sheets: on a small window they are read by scrolling, and their top stays in reach. */
+  place-items: safe center;
+  overflow: auto;
+  pointer-events: auto;
+}
+.lc-ui .report:is([data-kind='leaving'], [data-kind='over']) { max-height: none; overflow: visible; }
+.lc-ui .report[data-kind='leaving'] {
+  width: min(820px, 100%);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px 26px;
+}
+.lc-ui .report[data-kind='leaving'] > :is(h2, .onward) { grid-column: 1 / -1; }
+.lc-ui :is(.farewell, .books) { display: grid; gap: 10px; align-content: start; }
+.lc-ui .farewell .frame { aspect-ratio: 16 / 10; padding: 0; background: none; }
+.lc-ui .keepsake { display: block; width: 100%; height: 100%; }
+.lc-ui .keepsake .lane { display: none; }
+.lc-ui .keepsake .mark { color: var(--ink); }
+/* Once a turn like every lamp on the coast, whoever is there to see it. */
+.lc-ui[data-calm='false'] .keepsake .turning { animation: lc-turn 8s linear infinite; }
+@keyframes lc-turn { to { rotate: 360deg; } }
+.lc-ui .behind { display: grid; gap: 4px; }
+.lc-ui .books h3 { font-weight: 800; }
+.lc-ui .books .takings dt { display: flex; align-items: center; gap: 8px; }
+.lc-ui .books .pay > div { align-items: center; min-height: 34px; }
+.lc-ui .books .lanterns { margin: 0; gap: 1px; }
+.lc-ui .books .lantern { width: 16px; height: 22px; }
+.lc-ui .aboard { display: flex; align-items: center; gap: 10px; line-height: 1.15; }
+.lc-ui .aboard strong { font-weight: 800; }
+.lc-ui .onward { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 26px; align-items: center; }
+.lc-ui .onward .go { display: grid; gap: 8px; }
+/* Skipping the count and sailing on are one button: it must not grow under the pointer. */
+.lc-ui .onward .go > :first-child { min-height: 52px; }
+.lc-ui .ahead { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.lc-ui .ahead .sketch { flex: none; width: 128px; height: 80px; }
+.lc-ui .ahead .words { display: grid; line-height: 1.2; }
+.lc-ui .ahead strong { font-weight: 800; }
+.lc-ui .report[data-kind='over'] {
+  width: min(860px, 100%);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px 24px;
+}
+.lc-ui .report[data-kind='over'] > :not(.farewell, .sum) { grid-column: 1 / -1; }
+.lc-ui .sum { display: grid; gap: 10px; align-content: space-between; }
+.lc-ui .report .sheets { grid-auto-rows: auto; gap: 12px; }
+.lc-ui .report .route .sketch { height: auto; aspect-ratio: 16 / 10; }
+.lc-ui .dialog button small { display: block; font-size: 15px; line-height: 1.2; }
 
 /* Prints: framed pictures on a wall. No veil, so the coast behind shows a new choice at once. */
 .lc-ui .veil[inert] { visibility: hidden; }
@@ -494,7 +579,7 @@
   40%, 45% { --aim: 44deg; --half: 6deg; }
   100% { --aim: 44deg; --half: 180deg; }
 }
-.lc-ui .menu .news { margin-left: 0.5em; color: var(--magenta); font-size: 0.8em; }
+.lc-ui .menu .news { white-space: nowrap; margin-left: 0.5em; color: var(--magenta); font-size: 0.8em; }
 .lc-ui .print-news {
   display: flex;
   align-items: center;
@@ -514,6 +599,10 @@
   .lc-ui .index { padding: 12px 18px; gap: 10px; }
   .lc-ui .sheets { gap: 10px; grid-auto-rows: minmax(168px, 1fr); }
 }
+@media (max-height: 560px) {
+  .lc-ui .farewell .frame { aspect-ratio: 16 / 7; }
+  .lc-ui .books .pay > div { min-height: 24px; }
+}
 @media (max-height: 560px) and (min-width: 700px) {
   .lc-ui .menu { grid-template-columns: none; }
   .lc-ui .menu button:not(.half) { grid-column: auto; }
@@ -531,6 +620,25 @@
   .lc-ui .tray { margin-right: auto; }
   .lc-ui .item { font-size: 14px; }
   .lc-ui .play:has(.speed:not([hidden])) .dial { width: 124px; height: 124px; }
-  .lc-ui .sheets { grid-template-columns: 1fr; }
+  .lc-ui .sheets, .lc-ui .sheets.route { grid-template-columns: 1fr; }
+  /* A stop on the way takes one line: its picture, its name and how it stands. */
+  .lc-ui .sheets.route { grid-auto-rows: auto; gap: 8px; }
+  .lc-ui .coasts { flex: none; max-height: none; }
+  .lc-ui .index.voyage { gap: 14px; }
+  .lc-ui .route .sheet { grid-template: auto / 118px 1fr; }
+  .lc-ui .route .sheet .sketch, .lc-ui .report .route .sketch { height: 100%; min-height: 74px; aspect-ratio: auto; border-bottom: 0; }
+  .lc-ui .report:is([data-kind='leaving'], [data-kind='over']), .lc-ui .onward { grid-template-columns: minmax(0, 1fr); }
+  .lc-ui .report[data-kind='leaving'], .lc-ui :is(.farewell, .books) { gap: 6px; }
+  .lc-ui .farewell .frame { aspect-ratio: 16 / 6; }
+  .lc-ui .behind { gap: 1px; line-height: 1.2; }
+  .lc-ui .books .takings:not(.pay) { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
+  .lc-ui .books .pay > div { min-height: 28px; }
+  /* The button says where to. */
+  .lc-ui .ahead { display: none; }
+  .lc-ui .report[data-kind='over'] .pair { grid-template-columns: 1fr; }
+  /* Four coasts and the sum of them are enough for one screen. */
+  .lc-ui .report[data-kind='over'] .farewell { display: none; }
+  .lc-ui .report .sheets.route .sketch { min-height: 58px; }
+  .lc-ui .report .route .legend-block { padding-block: 4px; }
   .lc-ui .sheet.legend-block { flex-wrap: wrap; }
 }

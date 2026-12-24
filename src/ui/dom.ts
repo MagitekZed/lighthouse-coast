@@ -37,6 +37,27 @@ export function button(cls: string, press: () => void, ...children: (Node | stri
   return b;
 }
 
+/** A button that has to be pressed twice: the first press only asks. A double click is still one press. */
+export function sureButton(label: string, asks: string, press: () => void): { el: HTMLButtonElement; reset: () => void } {
+  const el = h('button', { type: 'button', class: 'plain' });
+  let sure = false;
+  const ask = differ<boolean>((v) => {
+    sure = v;
+    el.textContent = v ? asks : label;
+    el.classList.toggle('warn', v);
+  });
+  const reset = (): void => ask(false);
+  reset();
+  el.addEventListener('click', (e) => {
+    if (e.detail > 1) return;
+    if (sure) press();
+    else ask(true);
+  });
+  el.addEventListener('blur', () => { if (!el.matches(':hover')) reset(); });
+  el.addEventListener('pointerleave', reset);
+  return { el, reset };
+}
+
 /** Runs `apply` only when the value differs from last time. */
 export function differ<T>(apply: (v: T) => void): (v: T) => void {
   let last: T | undefined;

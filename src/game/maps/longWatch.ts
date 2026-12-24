@@ -1,9 +1,10 @@
+// Watch Island, the endless coast. Its id is older than its name.
 import type { MapDef } from '../types';
 import { night, pts, sail } from './draw';
 
 export const longWatch: MapDef = {
   id: 'long-watch',
-  name: 'The Long Watch',
+  name: 'Watch Island',
   blurb: 'Nights without end.',
   land: [
     pts(560, 380, 640, 280, 780, 240, 920, 250, 1040, 330, 1090, 440, 1050, 550, 960, 590, 900, 530, 860, 450, 780, 450, 740, 540, 680, 600, 590, 570, 540, 480),
@@ -55,5 +56,5 @@ export const longWatch: MapDef = {
     { night: 5, when: 'day', text: 'The crews are tiring. Each night from now, ships lose their course a little sooner.' },
   ],
   endless: true,
-  pay: 0.45,
+  rules: { pay: 0.45 },
 };

@@ -3,9 +3,8 @@
 import type { View } from '../app/view';
 import { BUCKET, type Forecast, type LaneForecast } from '../game/forecast';
 import { siteRefusal } from '../game/build';
-import { clockBearing, rangeFactor } from '../game/light';
+import { clockBearing, shineOf, type Shine } from '../game/light';
 import { reachedByLamp, type Session } from '../game/session';
-import { LENS, MIRROR } from '../game/tuning';
 import type { BuildKind, LensKind } from '../game/types';
 import { cellCentre, LANE_STEP, type LanePath, type World } from '../game/world';
 import { beamAngles, visibility } from './beams';
@@ -84,12 +83,6 @@ export const lanePlans = (w: World, f: Field, forecast: Forecast): LanePlan[] =>
   };
 });
 
-export interface Lens { readonly beams: number; readonly halfArc: number; readonly range: number }
-const specOf = (kind: BuildKind, lens: LensKind, factor: number): Lens => {
-  const s = kind === 'mirror' ? { beams: 1, ...MIRROR } : LENS[lens];
-  return { beams: s.beams, halfArc: s.halfArc, range: s.range * factor };
-};
-
 /** Outlines are only re-traced when the lamp, its lens or the weather changes. */
 export class ReachCache {
   private key = '';
@@ -105,7 +98,7 @@ export class ReachCache {
 }
 
 /** The light in hand, or the one selected. */
-export interface PlannedLight extends Lens {
+export interface PlannedLight extends Shine {
   readonly x: number;
   readonly y: number;
   readonly bearings: readonly number[];
@@ -121,7 +114,7 @@ export function planInHand(s: Readonly<Session>, view: Readonly<View>, cache: Re
   if (it.kind === 'buoy') return { kind: 'buoy', x: it.x, y: it.y };
   // A mirror no lamp can strike will never throw the light it seems to promise.
   if (it.kind === 'mirror' && !reachedByLamp(s, it.x, it.y)) return null;
-  const spec = specOf(it.kind, it.lens, rangeFactor(s.def));
+  const spec = shineOf(it.kind, it.lens, s.def);
   return {
     kind: 'light',
     light: {
@@ -133,9 +126,8 @@ export function planInHand(s: Readonly<Session>, view: Readonly<View>, cache: Re
 
 /** Every lamp turning as it will tonight, so lamps in step can be seen to be in step. */
 export function rehearsal(s: Readonly<Session>): { x: number; y: number; angle: number; far: number }[] {
-  const fog = rangeFactor(s.def);
   return s.buildings.filter((b) => b.kind === 'lamp').flatMap((b) => {
-    const spec = specOf('lamp', b.lens, fog);
+    const spec = shineOf('lamp', b.lens, s.def);
     return beamAngles(clockBearing(b.facing, s.clock), spec.beams).map((angle) => ({ x: b.x, y: b.y, angle, far: spec.range * 0.62 }));
   });
 }

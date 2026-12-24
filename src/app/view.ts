@@ -7,12 +7,14 @@ import type { Quote } from '../game/build';
 import type { Forecast } from '../game/forecast';
 import type { Reach } from '../game/night';
 import type { Marks, Session } from '../game/session';
+import type { Run } from '../game/run';
 import type { BoonId } from '../game/endless';
 import type { LensKind } from '../game/types';
 import type { PrintId } from '../themes/prints';
 import type { Theme } from '../themes/theme';
+import type { Watch } from './watches';
 
-export type Screen = 'title' | 'charts' | 'play';
+export type Screen = 'title' | 'charts' | 'watch' | 'play';
 
 export interface Ghost {
   readonly kind: BuildKind;
@@ -57,6 +59,21 @@ export interface View {
   settings: Settings;
   /** The print in use, or on its way: not the one chosen in `settings` if that could not be fetched. */
   print?: PrintId;
+  /** The Long Watch in progress, in play or waiting; null when there is none. */
+  run: Run | null;
+  /** Seconds of the count on leaving a coast that have been shown: see leaving.ts. */
+  count: number;
+  /** The browser refused the last save, so a run lasts only as long as the page is open. */
+  unsaved: boolean;
+}
+
+/** The run the coast on screen belongs to, if it does. */
+export const runInPlay = (session: Readonly<Session>, view: Readonly<View>): Run | null =>
+  (view.run?.session === session ? view.run : null);
+/** What Continue goes back to: whatever was played last, or failing that whatever there is. */
+export function nextUp(progress: Readonly<Progress>, run: Readonly<Run> | null): 'run' | 'coast' | null {
+  if (run && (progress.last === 'run' || !progress.resume)) return 'run';
+  return progress.resume ? 'coast' : null;
 }
 
 /** Progress kept between visits. */
@@ -70,6 +87,12 @@ export interface Progress {
   underway: Record<string, number>;
   /** The coast played most recently, if it is still in progress. */
   resume: { mapId: string; name: string; night: number } | null;
+  /** Which was played most recently, a coast of its own or a run. */
+  last: 'coast' | 'run';
+  /** The best runs so far, best first. */
+  watches: Watch[];
+  /** Notes about a run that have been read: each is given only once. */
+  told: string[];
   /** Earned prints the player has been shown. */
   printsSeen?: PrintId[];
 }
@@ -78,6 +101,8 @@ export interface Progress {
 export interface Actions {
   openCharts(): void;
   openTitle(): void;
+  /** The Long Watch: what it is, or where the one in progress stands. */
+  openWatch(): void;
   playMap(map: MapDef): void;
   resume(): void;
   chooseTool(kind: BuildKind | null): void;
@@ -90,6 +115,19 @@ export interface Actions {
   takeBoon(id: BoonId): void;
   retryNight(): void;
   restartCoast(): void;
+  /** Take up the run in progress, or set out on a first one. */
+  playRun(): void;
+  /** Set out afresh. Any run in progress is lost. */
+  newRun(): void;
+  giveUpRun(): void;
+  /** After a coast's last dawn: close its books and count them out. */
+  leaveCoast(): void;
+  /** Show the whole count at once. */
+  skipCount(): void;
+  /** Once it is all counted: on to the next coast. */
+  sailOn(): void;
+  /** A note about the run has been read. */
+  tell(note: string): void;
   setPaused(paused: boolean): void;
   setSpeed(speed: 1 | 2 | 3): void;
   setSettings(next: Partial<Settings>): void;
@@ -131,13 +169,15 @@ export interface IUi {
   /** Where the panels lie, in css pixels. The same list until the coast, the print or the window changes. */
   readonly panels: readonly Panel[];
 }
-export type UiSound = 'hover' | 'press' | 'place' | 'refuse' | 'remove' | 'tick' | 'solved' | 'dusk' | 'dawn' | 'won' | 'lost';
+export type UiSound = 'hover' | 'press' | 'place' | 'refuse' | 'remove' | 'tick' | 'solved' | 'dusk' | 'dawn' | 'won' | 'lost'
+  | 'coin' | 'lantern' | 'cask';
 export interface IAudio {
   /** Must be called from a user gesture. Safe to call repeatedly. */
   unlock(): void;
   events(events: readonly SimEvent[], session: Readonly<Session>): void;
   update(session: Readonly<Session>, view: Readonly<View>, dt: number): void;
-  play(sound: UiSound): void;
+  /** `step`: how far along a count this one is. Later ones sound higher. */
+  play(sound: UiSound, step?: number): void;
 }
 
 // ── Shared pointer geometry ──────────────────────────────────────────────────

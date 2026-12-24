@@ -25,7 +25,7 @@ export function attractSession(map: MapDef): Session {
         id: -1, kind: 'lamp' as const, cell, ...worksAt('lamp', cell), facing, lens: 'standard' as const,
         path: [], jetty: false, paid: 0, builtOn: 0, fuelled: true,
       };
-      const f = forecastNight(s.world, [...s.buildings, trial], s.def, s.mods.fixTime, 3);
+      const f = forecastNight(s.world, [...s.buildings, trial], s.def, s.rules, 3);
       const known = f.lanes.reduce((a, l) => a + l.buckets.reduce((x, b) => x + b.known, 0), 0);
       const score = known - f.trouble * 10;
       if (!best || score > best.score) best = { ...cell, facing, score };

@@ -1,15 +1,16 @@
 // A sitting at one coast: day -> dusk -> night -> dawn, and what carries over.
 // The app sends commands in; renderer, UI and audio only read.
 import type { BuildKind, Building, Cell, HintDef, LensKind, MapDef, NightDef, Shoal, Unlock, Vec2 } from './types';
-import { COST, DAWN_TIME, DUSK_TIME, FIX_TIME, HAND_OIL, LENS, PERIOD, TAU, TIRING, TIRING_FROM, TRACK_COST } from './tuning';
+import { DAWN_TIME, DUSK_TIME, LENS, PERIOD, TAU, TRACK_COST } from './tuning';
 import { buildWorld, cellIndex, worksAt, type World } from './world';
 import { harvest, quote, upkeep, type Quote } from './build';
 import { forecastNight, type Forecast } from './forecast';
 import { lineOfSight } from './geometry';
-import { rangeFactor } from './light';
-import { holdLight, makeNight, nightOver, releaseLight, stepNight, type Night } from './night';
+import { shineOf } from './light';
+import { holdLight, makeNight, nightOver, releaseLight, resumeNight, saveNight, stepNight, type Night, type SavedNight } from './night';
 import { hash } from './rng';
-import { BOONS, boonsFor, endlessNight, risingShoals, type BoonId } from './endless';
+import type { Rules } from './rules';
+import { BOONS, boonsFor, endlessNight, risingShoals, rulesFor, type BoonId, type Gift } from './endless';
 
 export type Phase = 'day' | 'dusk' | 'night' | 'dawn' | 'won' | 'lost';
 
@@ -21,16 +22,11 @@ export interface NightReport {
   readonly earned: number;
   readonly harvest: number;
   readonly stipend: number;
+  /** From fields on coasts already left. */
+  readonly sent: number;
   /** Seconds spent holding a lamp. */
   readonly held: number;
   readonly wrecks: readonly Vec2[];
-}
-
-export interface Mods {
-  stipend: number;
-  fixTime: number;
-  handOil: number;
-  upkeepOff: number;
 }
 
 /** Everything needed to resume from the start of a day. Plain JSON. */
@@ -44,10 +40,21 @@ export interface Snapshot {
   readonly reports: readonly NightReport[];
   readonly wrecks: readonly Vec2[];
   readonly shoals: readonly Shoal[];
-  readonly mods: Mods;
+  readonly gifts: readonly Gift[];
   readonly nextId: number;
   /** Set when saved at the dawn report: the gifts still on offer, if any. */
   readonly dawn?: readonly BoonId[];
+}
+
+/** A sitting exactly as it stands, whatever the phase and in the middle of a night too. Plain JSON. */
+export interface SavedSession extends Omit<Snapshot, 'dawn'> {
+  readonly phase: Phase;
+  readonly phaseT: number;
+  readonly clock: number;
+  readonly boons: readonly BoonId[];
+  readonly marks: Marks | null;
+  readonly night: SavedNight | null;
+  readonly morning: Snapshot;
 }
 
 export interface Marks {
@@ -86,7 +93,10 @@ export interface Session {
   shoals: Shoal[];
   /** Endless: a note about what changed overnight. */
   notice: HintDef | null;
-  mods: Mods;
+  /** Replaced, never changed, when a gift or a morning alters them. */
+  rules: Rules;
+  /** Endless: gifts taken so far. */
+  gifts: Gift[];
   /** Endless: gifts on offer this dawn. */
   boons: BoonId[];
   nextId: number;
@@ -107,11 +117,12 @@ function shoalNotice(shoals: readonly Shoal[], night: number): HintDef | null {
 function snapshotOf(s: Omit<Session, 'dayStart'>): Snapshot {
   return structuredClone({
     mapId: s.map.id, seed: s.seed, nightIndex: s.nightIndex, oil: s.oil, lives: s.lives,
-    buildings: s.buildings, reports: s.reports, wrecks: s.wrecks, shoals: s.shoals, mods: s.mods, nextId: s.nextId,
+    buildings: s.buildings, reports: s.reports, wrecks: s.wrecks, shoals: s.shoals, gifts: s.gifts, nextId: s.nextId,
   });
 }
 
-export function newSession(map: MapDef, seed = hash(map.id), from?: Snapshot): Session {
+/** The state of play, still without a forecast. */
+function setOut(map: MapDef, seed: number, from?: Snapshot): Session {
   const shoals = [...(from?.shoals ?? [])];
   const world = buildWorld(map, shoals);
   const buildings: Building[] = [];
@@ -134,18 +145,38 @@ export function newSession(map: MapDef, seed = hash(map.id), from?: Snapshot): S
     night: null, forecast: { lanes: [], trouble: 0, ships: 0 },
     reports: [...(from?.reports ?? [])], wrecks: [...(from?.wrecks ?? [])],
     shoals, notice: shoalNotice(shoals, from?.nightIndex ?? 0),
-    mods: from ? { ...from.mods } : { stipend: 0, fixTime: FIX_TIME, handOil: HAND_OIL, upkeepOff: 0 },
+    rules: rulesFor(map, from?.gifts ?? [], from?.nightIndex ?? 0), gifts: [...(from?.gifts ?? [])],
     boons: [...(from?.dawn ?? [])], nextId: from?.nextId ?? nextId, marks: null,
   };
-  const s: Session = { ...base, dayStart: snapshotOf(base) };
+  return { ...base, dayStart: snapshotOf(base) };
+}
+
+export function newSession(map: MapDef, seed = hash(map.id), from?: Snapshot): Session {
+  const s = setOut(map, seed, from);
   refresh(s);
   if (map.opensAtNight && s.nightIndex === 0 && s.phase === 'day') lightLamps(s);
   return s;
 }
 
+export const saveSession = (s: Session): SavedSession => ({
+  ...snapshotOf(s),
+  ...structuredClone({ phase: s.phase, phaseT: s.phaseT, clock: s.clock, boons: s.boons, marks: s.marks, morning: s.dayStart }),
+  night: s.night && saveNight(s.night),
+});
+
+/** Take a sitting up again at the very step it was saved. It then plays on as if it had never stopped. */
+export function resumeSession(map: MapDef, saved: SavedSession): Session {
+  const { phase, phaseT, clock, boons, marks, night, morning, ...now } = structuredClone(saved);
+  const s = setOut(map, now.seed, now);
+  Object.assign(s, { phase, phaseT, clock, boons, marks, dayStart: morning });
+  if (night) s.night = resumeNight(night, s.buildings, s.def, s.rules);
+  s.forecast = forecastNight(s.world, s.buildings, s.def, s.rules);
+  return s;
+}
+
 /** Light what the oil allows, in the order the lamps were built. Returns the oil left. */
 function fuel(s: Session, buildings: readonly Building[], oil: number): number {
-  let free = s.mods.upkeepOff;
+  let free = s.rules.upkeepOff;
   for (const b of buildings) {
     if (b.kind !== 'lamp') continue;
     const burn = LENS[b.lens].upkeep;
@@ -160,18 +191,18 @@ function fuel(s: Session, buildings: readonly Building[], oil: number): number {
 
 function refresh(s: Session): void {
   fuel(s, s.buildings, s.oil);
-  s.forecast = forecastNight(s.world, s.buildings, s.def, s.mods.fixTime);
+  s.forecast = forecastNight(s.world, s.buildings, s.def, s.rules);
 }
 
 export const canUse = (s: Session, u: Unlock): boolean => s.map.unlocks.includes(u);
-export const nightUpkeep = (s: Session): number => Math.max(0, upkeep(s.buildings) - s.mods.upkeepOff);
+export const nightUpkeep = (s: Session): number => Math.max(0, upkeep(s.buildings) - s.rules.upkeepOff);
 /** Seconds of holding a lamp that tonight's spare oil would buy. None without a lamp to hold. */
 export const handSeconds = (s: Session): number =>
-  !s.buildings.some((b) => b.kind === 'lamp' && b.fuelled) ? 0 : Math.max(0, s.phase === 'night' || s.phase === 'dusk' ? s.oil : s.oil - nightUpkeep(s)) / s.mods.handOil;
+  !s.buildings.some((b) => b.kind === 'lamp' && b.fuelled) ? 0 : Math.max(0, s.phase === 'night' || s.phase === 'dusk' ? s.oil : s.oil - nightUpkeep(s)) / s.rules.handOil;
 
 // ── Day commands ─────────────────────────────────────────────────────────────
 export const quoteAt = (s: Session, kind: BuildKind, cell: Cell): Quote =>
-  quote(s.world, s.buildings, s.oil, kind, cell);
+  quote(s.world, s.buildings, s.oil, kind, cell, s.rules);
 
 /** What tonight would look like with this built, without building it. */
 export function rehearse(s: Session, kind: BuildKind, cell: Cell, facing: number): Forecast {
@@ -179,7 +210,7 @@ export function rehearse(s: Session, kind: BuildKind, cell: Cell, facing: number
   // Paid for, if it can be: spending the last cask on a tower leaves nothing to light it with.
   const left = s.oil - quoteAt(s, kind, cell).cost;
   fuel(s, all, left < 0 ? Infinity : left);
-  return forecastNight(s.world, all, s.def, s.mods.fixTime);
+  return forecastNight(s.world, all, s.def, s.rules);
 }
 
 const turned = (facing: number): number => (Number.isFinite(facing) ? ((facing % TAU) + TAU) % TAU : 0);
@@ -208,7 +239,8 @@ const thisMorning = (s: Session, b: Building): Building | undefined =>
   b.builtOn === s.nightIndex ? undefined : s.dayStart.buildings.find((x) => x.id === b.id);
 
 /**
- * What removing a building gives back: today's spending in full, older spending by half.
+ * What removing a building gives back: today's spending in full, older spending by half, or not at
+ * all for a field where the rules say so.
  * A stretch of track belongs to the first building that runs on it. If others run on it too it
  * stays paid for, and that debt passes to the next of them; otherwise a far lamp could be built,
  * borrowed from and handed back for free. The next was always built later, so nothing spent
@@ -216,16 +248,17 @@ const thisMorning = (s: Session, b: Building): Building | undefined =>
  */
 function salvage(s: Session, b: Building): { refund: number; debts: Map<Building, number> } {
   const old = thisMorning(s, b)?.paid ?? 0;
-  const worth = Math.max(0, b.paid - old) + Math.floor(Math.min(b.paid, old) / 2);
+  const sells = b.kind !== 'field' || s.rules.field.sells;
+  const worth = Math.max(0, b.paid - old) + (sells ? Math.floor(Math.min(b.paid, old) / 2) : 0);
 
   const harbour = cellIndex(s.map.harbour);
   const users = (k: number): Building[] => s.buildings.filter((x) => x.path.some((c) => cellIndex(c) === k));
   const own = b.path.map(cellIndex).filter((k) => k !== harbour).map(users).filter((u) => u[0] === b);
   const heirs = own.flatMap((u) => u.slice(1, 2));
-  const track = b.paid - COST[b.kind] - LENS[b.lens].cost;
+  const track = b.paid - s.rules.cost[b.kind] - LENS[b.lens].cost;
   const freed = (own.length - heirs.length) * TRACK_COST;
   const tied = heirs.length > 0 ? Math.max(0, track - freed) : 0;
-  const owed = old > 0 ? Math.floor(tied / 2) : tied;
+  const owed = !sells ? Math.min(worth, tied) : old > 0 ? Math.floor(tied / 2) : tied;
   const debts = new Map<Building, number>();
   heirs.forEach((heir, i) => {
     const share = Math.floor((owed * (i + 1)) / heirs.length) - Math.floor((owed * i) / heirs.length);
@@ -292,9 +325,7 @@ export function setLens(s: Session, id: number, lens: LensKind): boolean {
 export function lightLamps(s: Session): void {
   if (s.phase !== 'day') return;
   s.oil = fuel(s, s.buildings, s.oil);
-  s.night = makeNight(s.buildings, s.def, {
-    seed: s.seed + s.nightIndex * 7919, oil: s.oil, fixTime: s.mods.fixTime, handOil: s.mods.handOil, pay: s.map.pay ?? 1,
-  });
+  s.night = makeNight(s.buildings, s.def, { seed: s.seed + s.nightIndex * 7919, oil: s.oil, rules: s.rules });
   enter(s, 'dusk');
 }
 
@@ -309,14 +340,16 @@ export function release(s: Session): void {
 // ── Dawn commands ────────────────────────────────────────────────────────────
 export function takeBoon(s: Session, id: BoonId): void {
   if (s.phase !== 'dawn' || !s.boons.includes(id)) return;
-  BOONS[id].apply(s);
+  BOONS[id].now?.(s);
+  s.gifts.push({ id, night: s.nightIndex });
+  s.rules = rulesFor(s.map, s.gifts, s.nightIndex);
   s.boons = [];
 }
 
 export function beginDay(s: Session): void {
   if (s.phase !== 'dawn' || s.boons.length > 0) return;
   s.nightIndex++;
-  if (s.map.endless && s.nightIndex >= TIRING_FROM) s.mods.fixTime = Math.max(0, s.mods.fixTime - TIRING);
+  s.rules = rulesFor(s.map, s.gifts, s.nightIndex);
   s.def = nightDef(s.map, s.seed, s.nightIndex);
   if (s.map.endless) {
     const fresh = risingShoals(s.world, s.def, s.seed, s.nightIndex, s.shoals.length, s.buildings);
@@ -348,7 +381,7 @@ export function step(s: Session, dt: number): void {
     stepNight(s.world, s.night, s.buildings, dt);
     s.oil = s.night.oil;
     if (s.night.lost >= s.lives) {
-      closeNight(s, null);
+      closeNight(s, false);
       enter(s, 'lost');
     } else if (nightOver(s.night)) {
       dawn(s);
@@ -356,13 +389,14 @@ export function step(s: Session, dt: number): void {
   }
 }
 
-/** `stipend` is null when the coast was lost: no dawn, so no harvest either. */
-function closeNight(s: Session, stipend: number | null): NightReport {
+/** Without a dawn, when the coast was lost, nothing comes in but what the ships paid. */
+function closeNight(s: Session, dawn: boolean): NightReport {
   const n = s.night!;
   releaseLight(n);
   const report: NightReport = {
     night: s.nightIndex, home: n.home, scraped: n.scraped, lost: n.lost, earned: n.earned,
-    harvest: stipend === null ? 0 : harvest(s.buildings), stipend: stipend ?? 0, held: n.held, wrecks: n.wrecks,
+    harvest: dawn ? harvest(s.buildings, s.rules) : 0, stipend: dawn ? s.rules.stipend : 0, sent: dawn ? s.map.sent ?? 0 : 0,
+    held: n.held, wrecks: n.wrecks,
   };
   s.reports.push(report);
   s.wrecks.push(...n.wrecks);
@@ -371,12 +405,13 @@ function closeNight(s: Session, stipend: number | null): NightReport {
 }
 
 function dawn(s: Session): void {
-  const r = closeNight(s, s.map.stipend + s.mods.stipend);
+  const r = closeNight(s, true);
   // The hand burns fractions; the harbour counts whole casks.
-  s.oil = Math.round(s.oil) + r.earned + r.harvest + r.stipend;
+  s.oil = Math.round(s.oil) + r.earned + r.harvest + r.stipend + r.sent;
   if (!s.map.endless && s.nightIndex >= s.map.nights.length - 1) {
     const lamps = s.buildings.filter((b) => b.kind === 'lamp').length;
-    s.marks = {
+    // A coast on a run is only a leg of it: the campaign's marks are won in the campaign.
+    s.marks = s.map.run ? null : {
       kept: true,
       allHome: s.reports.every((x) => x.lost === 0),
       clockwork: r.held === 0 && r.lost === 0,
@@ -409,7 +444,7 @@ export function resumeToday(s: Session, today: Today): void {
 /** Could any lamp ever light this spot? A mirror anywhere else is only furniture. */
 export const reachedByLamp = (s: Session, x: number, y: number): boolean =>
   s.buildings.some((b) => b.kind === 'lamp' && b.fuelled
-    && Math.hypot(b.x - x, b.y - y) <= LENS[b.lens].range * rangeFactor(s.def)
+    && Math.hypot(b.x - x, b.y - y) <= shineOf('lamp', b.lens, s.def).range
     && lineOfSight(b.x, b.y, x, y, s.world.occluders));
 
 /** Replay from the start of the current day. */

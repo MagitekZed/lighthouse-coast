@@ -2,11 +2,13 @@
 // spread of arrival moments, and record where ships lose their course or ground.
 // It is a forecast, not an oracle: real arrivals fall between the sampled moments.
 import type { Building, NightDef, ShipKind, Vec2 } from './types';
-import { BUOY_RADIUS, FIX_TIME, PERIOD, SHIP } from './tuning';
+import { PERIOD, SHIP } from './tuning';
 import { segmentDistance } from './geometry';
-import { clockBearing, litBy, makeEmitters, packBeams, updateMirrors } from './light';
+import { clockBearing, makeEmitters } from './light';
+import { RULES, type Rules } from './rules';
 import { makeShip, sail } from './ships';
 import { seaOf } from './night';
+import { buoysOf, signalsNow, tell } from './signals';
 import type { World } from './world';
 
 export const BUCKET = 20;
@@ -40,10 +42,10 @@ export interface Forecast {
 }
 
 export function forecastNight(
-  w: World, buildings: readonly Building[], def: NightDef, fixTime = FIX_TIME, runs = RUNS,
+  w: World, buildings: readonly Building[], def: NightDef, rules: Rules = RULES, runs = RUNS,
 ): Forecast {
-  const sea = seaOf(def, fixTime);
-  const buoys = buildings.filter((b) => b.kind === 'buoy');
+  const sea = seaOf(def, rules);
+  const buoys = buoysOf(buildings);
   const lanes: LaneForecast[] = [];
   let trouble = 0;
   let total = 0;
@@ -57,8 +59,7 @@ export function forecastNight(
     segmentDistance(e.x, e.y, { x: o.ax, y: o.ay }, { x: o.bx, y: o.by }) <= e.range)]));
   const clock = Array.from({ length: steps }, (_, k) => {
     emitters.forEach((e, i) => { if (e.kind === 'lamp') e.bearing = clockBearing(facing[i]!, k * FORECAST_DT); });
-    updateMirrors(emitters, w.occluders, 1);
-    return packBeams(emitters, (e) => near.get(e.id)!);
+    return signalsNow(w, emitters, buoys, 1, (e) => near.get(e.id)!);
   });
 
   for (let li = 0; li < w.lanes.length; li++) {
@@ -85,8 +86,7 @@ export function forecastNight(
         const limit = (w.lanes[li]!.length / SHIP[c.kind].speed) * 3 * (1 / FORECAST_DT);
         for (let k = 0; k < limit && ship.state === 'sailing'; k++) {
           const from = ship.s;
-          ship.lit = litBy(clock[(offset + k) % steps]!, ship.x, ship.y);
-          ship.heard = buoys.some((b) => (b.x - ship.x) ** 2 + (b.y - ship.y) ** 2 <= BUOY_RADIUS ** 2);
+          tell(clock[(offset + k) % steps]!, ship);
           sail(w, sea, ship, FORECAST_DT);
           const b = Math.min(n - 1, Math.floor(ship.s / BUCKET));
           // Weighed by distance, not time: a slow lost ship is still one ship.
@@ -110,7 +110,7 @@ export function forecastNight(
             // Carry on as if refloated, so later dangers on the lane still show.
             ship.state = 'sailing';
             ship.returning = true;
-            ship.fix = fixTime;
+            ship.fix = sea.fixTime;
           }
         }
         if (maxOff + (grounded ? 1000 : 0) > worstOff) {

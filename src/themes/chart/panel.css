@@ -160,6 +160,23 @@
 .lc-ui .ships-tally { border-block: 1px solid var(--hair); padding: 8px 0; }
 .lc-ui .ships-tally dd { font-size: 27px; font-weight: 800; line-height: 1; }
 .lc-ui .takings dd { font-weight: 800; }
+/* The coast you leave, by night, with your own lamps burning on it. */
+.lc-ui .farewell .frame { border: 2px solid var(--ink); }
+.lc-ui .keepsake { --ink: #e8efe4; --magenta: #ff7db4; background: #123440; border: 0; }
+.lc-ui .keepsake .land { fill: #0b1e29; stroke: #6f9ca0; }
+.lc-ui .keepsake .ridge { fill: #1a3a45; stroke: #4f7b82; }
+.lc-ui .keepsake .reef { fill: #23493f; stroke: #6f9ca0; }
+.lc-ui .keepsake .lights path { fill: #fff3cf; fill-opacity: 0.85; }
+.lc-ui .landfall { padding: 14px 34px 18px; }
+.lc-ui .landfall strong { font: italic 500 clamp(34px, 6vw, 60px)/1.1 'Alegreya Sans', sans-serif; }
+.lc-ui .landfall span { font-size: 18px; color: var(--soft); }
+.lc-ui .books .pay { border-block: 1px solid var(--hair); padding: 6px 0; }
+.lc-ui .aboard strong { font-size: 38px; line-height: 1; color: var(--magenta); }
+.lc-ui .aboard .icon { width: 32px; height: 32px; }
+.lc-ui .ahead .sketch { border: 1px solid var(--ink); }
+.lc-ui .ahead strong { font-size: 21px; }
+.lc-ui .route [data-state='lost'] .sketch { filter: brightness(0.5); }
+.lc-ui .report .sheet .words strong { font-size: 18px; }
 /* Tighter furniture for small windows */
 @media (max-width: 1400px), (max-height: 760px) {
   .lc-ui { font-size: 16px; }

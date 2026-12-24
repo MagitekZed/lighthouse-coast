@@ -52,6 +52,8 @@ export function run(w: World, n: Night, buildings: readonly Building[], seconds 
   }
 }
 
+export const json = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+
 /** Step a session until it reaches one of these phases. */
 export function until(s: Session, ...phases: Phase[]): void {
   for (let i = 0; i < 200_000 && !phases.includes(s.phase); i++) step(s, DT);

@@ -3,13 +3,13 @@ import type { Actions, Settings } from '../app/view';
 import type { MapDef } from '../game/types';
 import type { Marks } from '../game/session';
 import { CAMPAIGN, LONG_WATCH } from '../game/maps';
-import { naturalise, smoothPath } from '../game/geometry';
-import { WORLD_H, WORLD_W } from '../game/tuning';
 import { PRINTS } from '../themes/prints';
-import { attr, button, differ, h, show, showDialog, svg, text, type Part } from './dom';
+import { nextUp, runInPlay } from '../app/view';
+import { attr, button, differ, h, show, showDialog, sureButton, svg, text, type Part } from './dom';
 import { icon, onDress } from './dress';
 import { waitingPrints } from './prints';
-import { KEEPER_NIGHTS, plural } from './words';
+import { sketch } from './sketch';
+import { KEEPER_NIGHTS, plural, standing, UNSAVED } from './words';
 
 export const MARKS = [
   { id: 'allHome', name: 'All Home', means: 'Not one ship was lost' },
@@ -29,55 +29,42 @@ export function createTitle(actions: Actions, openPrints: () => void, openSettin
   const resume = button('primary', () => actions.resume(), 'Continue', where);
   const campaign = button('plain', () => actions.openCharts(), 'Campaign');
   const news = h('span', { class: 'news' }, 'New');
+  const underway = h('span', { class: 'news underway' });
   const el = h('main', { class: 'title' },
     h('h1', { class: 'sr' }, 'Lighthouse Coast'), name,
     h('nav', { class: 'paper menu', 'aria-label': 'Main menu' }, resume,
       campaign,
-      button('plain', () => actions.playMap(LONG_WATCH), 'The Long Watch'),
+      button('plain', () => actions.openWatch(), 'The Long Watch', underway),
       button('plain half', openPrints, 'Prints', news),
       button('plain half', openSettings, 'Settings')));
   const visible = show(el);
   const canResume = show(resume);
   const hasNews = show(news);
   const setResume = text(where);
+  const setUnderway = text(underway);
   const setCampaign = attr(campaign, 'class');
   return {
     el,
     update(_s, view, progress) {
       visible(view.screen === 'title');
       if (view.screen === 'title') stretch(Math.max(0, Math.round(((window.innerWidth / window.innerHeight) * 900 - 1440) / 20) * 20));
+      const { run } = view;
       const r = progress.resume;
-      canResume(r !== null);
+      const next = nextUp(progress, run);
+      canResume(next !== null);
       hasNews(waitingPrints(progress).length > 0);
-      if (r) setResume(`${r.name}, night ${r.night}`);
+      if (next === 'run') setResume(standing(run!));
+      else if (r) setResume(`${r.name}, night ${r.night}`);
+      setUnderway(run && next !== 'run' ? `Coast ${run.leg + 1}` : '');
       // Everything the game teaches, it teaches on the first coast.
-      setCampaign(r === null && !progress.marks[CAMPAIGN[0]!.id]?.kept ? 'primary' : 'plain');
+      setCampaign(next === null && !progress.marks[CAMPAIGN[0]!.id]?.kept ? 'primary' : 'plain');
     },
   };
-}
-
-const poly = (p: readonly { x: number; y: number }[]): string => `M${p.map((q) => `${q.x.toFixed(0)} ${q.y.toFixed(0)}`).join('L')}`;
-
-/** A small print of a coast. The sea is a drawing of the theme's; its CSS colours the rest. */
-function sketch(map: MapDef): SVGSVGElement {
-  const outline = (ps: MapDef['land'], k: number): string => ps.map((p) => `${poly(naturalise(p, k, WORLD_W, WORLD_H))}Z`).join('');
-  const el = svg(`0 0 ${WORLD_W} ${WORLD_H}`, `<g class="sea"></g><path class="land" d="${outline(map.land, 0.42)}"/>`
-    + `<path class="ridge" d="${outline(map.ridges, 0.3)}"/>`
-    + map.lanes.map((l) => `<path class="lane" d="${poly(smoothPath(l.points))}"/>`).join('')
-    + map.reefs.map((r) => `<circle class="reef" cx="${r.x}" cy="${r.y}" r="${r.r}"/>`).join(''), 'sketch');
-  el.setAttribute('preserveAspectRatio', 'xMidYMid slice');
-  return el;
 }
 
 function sheet(map: MapDef, i: number, actions: Actions): { el: HTMLElement; set: (key: string) => void } {
   const no = String(i + 1);
   const el = h('li');
-  let sea = '';
-  const flood = (): void => { for (const g of el.querySelectorAll('.sea')) g.innerHTML = sea; };
-  onDress((d) => {
-    sea = d.sketchSea;
-    flood();
-  });
   const set = differ<string>((key) => {
     const [state, night, ...earned] = key.split(' ');
     if (state === 'locked') {
@@ -94,7 +81,6 @@ function sheet(map: MapDef, i: number, actions: Actions): { el: HTMLElement; set
           g.classList.toggle('unearned', !got.includes(m));
           return g;
         })))));
-    flood();
   });
   return { el, set };
 }
@@ -107,7 +93,7 @@ export function createCharts(actions: Actions): Part {
       h('header', {}, h('h1', {}, 'Charts of the coast'), button('plain', () => actions.openTitle(), 'Back')),
       h('ol', { class: 'sheets' }, ...sheets.map((s) => s.el)),
       button('sheet legend-block', () => actions.playMap(LONG_WATCH),
-        h('span', { class: 'words' }, h('strong', {}, 'The Long Watch'), h('span', {}, 'Nights without end. See how long the lights hold.')), best),
+        h('span', { class: 'words' }, h('strong', {}, LONG_WATCH.name), h('span', {}, 'Nights without end. See how long the lights hold.')), best),
       h('ul', { class: 'legend' }, ...MARKS.map((m) => h('li', {}, icon(m.id), h('strong', {}, m.name), ` ${m.means}`)))));
   const visible = show(el);
   const setBest = text(best);
@@ -167,32 +153,31 @@ export function createSettings(actions: Actions, openPrints: () => void, close: 
 
 export function createPause(actions: Actions, openSettings: () => void, covered: () => boolean): Part {
   const resume = button('primary', () => actions.setPaused(false), 'Resume');
-  const again = button('plain', () => actions.retryNight(), 'Start this day again');
-  const restart = button('plain', () => {
-    if (sure) actions.restartCoast();
-    else ask(true);
-  });
-  let sure = false;
-  const ask = differ<boolean>((v) => {
-    sure = v;
-    restart.textContent = v ? 'Press again to lose this coast and restart' : 'Restart the coast';
-    restart.classList.toggle('warn', v);
-  });
-  ask(false);
-  restart.addEventListener('blur', () => { if (!restart.matches(':hover')) ask(false); });
-  restart.addEventListener('pointerleave', () => ask(false));
+  const restart = sureButton('Restart the coast', 'Press again to lose this coast and restart', () => actions.restartCoast());
+  const giveUp = sureButton('Give up the watch', 'Press again to end this watch for good', () => actions.giveUpRun());
+  const kept = h('small');
+  const coast = [button('plain', () => actions.retryNight(), 'Start this day again'), restart.el, button('plain', () => actions.openCharts(), 'Charts')];
+  const run = [button('plain', () => actions.openTitle(), 'Leave for now', kept), giveUp.el];
   const el = h('div', { class: 'veil' }, h('section', { class: 'paper dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Paused' },
-    h('h2', {}, 'Paused'), resume, button('plain', openSettings, 'Settings'), again, restart,
-    button('plain', () => actions.openCharts(), 'Charts'),
+    h('h2', {}, 'Paused'), resume, button('plain', openSettings, 'Settings'), ...coast, ...run,
     h('dl', { class: 'keys' },
       h('dt', {}, 'Keys by day'), h('dd', {}, 'Numbers choose what to build. Arrows turn the selected light, and Delete removes it.'),
       h('dt', {}, 'Keys by night'), h('dd', {}, 'F finds the ship in most trouble. Hold Space to keep a light on it.'))));
   const visible = showDialog(el, () => resume);
+  const setKept = text(kept);
+  const inRun = differ<boolean>((v) => {
+    for (const b of coast) b.hidden = v;
+    for (const b of run) b.hidden = !v;
+  });
   return {
     el,
-    update(_s, view) {
+    update(s, view) {
       const v = view.screen === 'play' && view.paused && !covered();
-      if (!v) ask(false);
+      if (!v) for (const b of [restart, giveUp]) b.reset();
+      if (v) {
+        inRun(runInPlay(s, view) !== null);
+        setKept(view.unsaved ? UNSAVED : 'Your watch is saved at this very moment.');
+      }
       visible(v);
     },
   };

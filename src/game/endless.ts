@@ -1,7 +1,8 @@
-// The Long Watch: nights without end, each one announced a day ahead.
+// Watch Island: nights without end, each one announced a day ahead.
 import type { Building, Convoy, MapDef, NightDef, ShipKind, Shoal } from './types';
-import { HULL, MAX_SHOALS, PILOT, SHOALS_DOUBLE, SHOALS_FROM, WORLD_H, WORLD_W } from './tuning';
+import { HULL, MAX_SHOALS, PILOT, SHOALS_DOUBLE, SHOALS_FROM, TIRING, TIRING_FROM, WORLD_H, WORLD_W } from './tuning';
 import { rng } from './rng';
+import { rulesOf, type Rules } from './rules';
 import { hazardDistance, laneAt, laneHeading, type World } from './world';
 import type { Session } from './session';
 
@@ -9,16 +10,35 @@ export type BoonId = 'casks' | 'lantern' | 'patron' | 'crews' | 'wicks' | 'arms'
 export interface Boon {
   readonly name: string;
   readonly text: string;
-  readonly apply: (s: Session) => void;
+  /** What it does the moment it is taken. */
+  readonly now?: (s: Session) => void;
+  /** What it changes from then on. */
+  readonly rules?: (r: Rules) => Partial<Rules>;
+}
+/** A gift taken, and the night whose dawn brought it. */
+export interface Gift {
+  readonly id: BoonId;
+  readonly night: number;
 }
 export const BOONS: Readonly<Record<BoonId, Boon>> = {
-  casks: { name: 'Salvaged casks', text: '+30 oil, now', apply: (s) => { s.oil += 30; } },
-  lantern: { name: 'A relit lantern', text: 'Regain one lost ship', apply: (s) => { s.lives = Math.min(s.map.lives, s.lives + 1); } },
-  patron: { name: 'A harbour patron', text: '+4 oil every dawn', apply: (s) => { s.mods.stipend += 4; } },
-  crews: { name: 'Seasoned crews', text: 'Ships keep their course 0.4 seconds longer', apply: (s) => { s.mods.fixTime += 0.4; } },
-  wicks: { name: 'Finer wicks', text: 'Lamps burn 3 oil less each night', apply: (s) => { s.mods.upkeepOff += 3; } },
-  arms: { name: 'Strong arms', text: 'Holding a lamp costs a quarter less', apply: (s) => { s.mods.handOil = Math.max(0.2, s.mods.handOil * 0.75); } },
+  casks: { name: 'Salvaged casks', text: '+30 oil, now', now: (s) => { s.oil += 30; } },
+  lantern: { name: 'A relit lantern', text: 'Regain one lost ship', now: (s) => { s.lives = Math.min(s.map.lives, s.lives + 1); } },
+  patron: { name: 'A harbour patron', text: '+4 oil every dawn', rules: (r) => ({ stipend: r.stipend + 4 }) },
+  crews: { name: 'Seasoned crews', text: 'Ships keep their course 0.4 seconds longer', rules: (r) => ({ fixTime: r.fixTime + 0.4 }) },
+  wicks: { name: 'Finer wicks', text: 'Lamps burn 3 oil less each night', rules: (r) => ({ upkeepOff: r.upkeepOff + 3 }) },
+  arms: { name: 'Strong arms', text: 'Holding a lamp costs a quarter less', rules: (r) => ({ handOil: Math.max(0.2, r.handOil * 0.75) }) },
 };
+
+/** The rules on this night: the coast's own, then what each morning and each gift has changed, in the order it happened. */
+export function rulesFor(map: MapDef, gifts: readonly Gift[], night: number): Rules {
+  let r = rulesOf(map);
+  if (!map.endless) return r;
+  for (let i = 0; i <= night; i++) {
+    if (i >= TIRING_FROM) r = { ...r, fixTime: Math.max(0, r.fixTime - TIRING) };
+    for (const g of gifts) if (g.night === i) r = { ...r, ...BOONS[g.id].rules?.(r) };
+  }
+  return r;
+}
 
 /** Two different gifts, the same two for the same coast and night. No lantern if none is out. */
 export function boonsFor(seed: number, night: number, allLit = false): BoonId[] {

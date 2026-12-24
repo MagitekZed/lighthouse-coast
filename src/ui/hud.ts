@@ -1,30 +1,31 @@
 // The furniture around the chart: title block, stores, build tray, tonight, dial and speed.
-import type { Actions, Panel } from '../app/view';
+import { runInPlay, type Actions, type Panel, type View } from '../app/view';
 import type { Session } from '../game/session';
 import { canUse, DAWN_READY, handSeconds, nightUpkeep } from '../game/session';
-import { COST, FIX_TIME } from '../game/tuning';
+import { FIX_TIME } from '../game/tuning';
 import { attr, button, differ, h, show, text, type Part } from './dom';
 import { createDial } from './dial';
 import { icon, lantern } from './dress';
 import {
-  BUILD_NAME, BUILD_ORDER, burnText, convoy, forecastText, inTrouble, nightText, plural, tideText, WEATHER_TEXT,
+  BUILD_NAME, BUILD_ORDER, burnText, convoy, forecastText, inTrouble, nightText, plural, priceText, takingsOf, tideText,
+  tomorrowText, WEATHER_TEXT,
 } from './words';
 
 /** Css pixels between a panel and the nearest thing printed beside it. */
 const CLEAR = 5;
 const COUNT_STEP = 0.4;
-/** How many of the dawn report's three takings have been counted into the casks. */
-export function counted(s: Readonly<Session>, reduced: boolean): number {
-  if (s.phase !== 'dawn') return 3;
-  if (reduced) return 3;
-  return Math.max(0, Math.min(3, Math.floor((s.phaseT - DAWN_READY) / COUNT_STEP)));
+/** How many of the dawn report's takings have been counted into the casks. */
+export function counted(s: Readonly<Session>, view: Readonly<View>): number {
+  const all = s.reports.length > 0 ? takingsOf(s, s.reports.at(-1)!).length : 0;
+  const counting = s.phase === 'dawn' || (s.phase === 'won' && runInPlay(s, view)?.stage === 'coast');
+  if (!counting || view.settings.reducedMotion) return all;
+  return Math.max(0, Math.min(all, Math.floor((s.phaseT - DAWN_READY) / COUNT_STEP)));
 }
 
-function shownOil(s: Readonly<Session>, reduced: boolean): number {
-  const r = s.reports[s.reports.length - 1];
-  const n = counted(s, reduced);
-  if (!r || n === 3) return Math.ceil(s.oil);
-  return Math.ceil(s.oil - [r.earned, r.harvest, r.stipend].slice(n).reduce((a, b) => a + b, 0));
+function shownOil(s: Readonly<Session>, view: Readonly<View>): number {
+  const r = s.reports.at(-1);
+  const due = r ? takingsOf(s, r).slice(counted(s, view)).reduce((a, [, n]) => a + n, 0) : 0;
+  return Math.ceil(s.oil - due);
 }
 
 function titleBlock(): Part {
@@ -59,7 +60,7 @@ function stores(actions: Actions): Part {
       icon('oil'), h('span', { class: 'oil' }, oil, ' oil'), hand, lamps,
       Object.assign(button('tool', () => actions.setPaused(true), icon('pause')), { ariaLabel: 'Pause and menu' })),
     update(s, view) {
-      setOil(String(shownOil(s, view.settings.reducedMotion)));
+      setOil(String(shownOil(s, view)));
       const secs = Math.round(handSeconds(s));
       const matters = s.phase === 'day' || s.phase === 'dusk' || s.phase === 'night';
       const idle = s.oil >= 1 && !s.buildings.some((b) => b.kind === 'lamp' && b.fuelled);
@@ -77,12 +78,10 @@ function stores(actions: Actions): Part {
 function tray(actions: Actions): Part {
   const items = BUILD_ORDER.map((kind) => {
     const key = h('kbd');
-    const track = kind === 'buoy' ? '' : ' + track';
-    const el = button('item', () => actions.chooseTool(kind),
-      key, icon(kind), h('span', { class: 'name' }, BUILD_NAME[kind]),
-      h('span', { class: 'cost' }, `${COST[kind]}${track}`));
+    const cost = h('span', { class: 'cost' });
+    const el = button('item', () => actions.chooseTool(kind), key, icon(kind), h('span', { class: 'name' }, BUILD_NAME[kind]), cost);
     return {
-      kind, el, unlocked: show(el), key: text(key), shortcut: attr(el, 'aria-keyshortcuts'),
+      kind, el, cost: text(cost), unlocked: show(el), key: text(key), shortcut: attr(el, 'aria-keyshortcuts'),
       pressed: attr(el, 'aria-pressed'), poor: attr(el, 'data-poor'),
     };
   });
@@ -103,7 +102,8 @@ function tray(actions: Actions): Part {
           i.shortcut(String(n));
         }
         i.pressed(String(view.tool === i.kind));
-        i.poor(String(s.oil < COST[i.kind]));
+        i.cost(priceText(i.kind, s.rules));
+        i.poor(String(s.oil < s.rules.cost[i.kind]));
       }
     },
   };
@@ -132,6 +132,10 @@ function tonight(actions: Actions): Part {
   const crews = h('p', { class: 'fact' });
   weather.after(crews);
   const showCrews = show(crews);
+  const tomorrow = h('p', { class: 'tomorrow' });
+  ships.parentElement!.append(tomorrow);
+  const showTomorrow = show(tomorrow);
+  const setTomorrow = text(tomorrow);
   const setCrews = differ<string>((t) => { crews.replaceChildren(icon('sloop'), t); });
   const setForecast = text(forecast);
   const setSafe = attr(forecast, 'data-safe');
@@ -143,8 +147,11 @@ function tonight(actions: Actions): Part {
       visible(s.phase === 'day');
       if (s.phase !== 'day') return;
       setShips(s.def);
-      showCrews(s.mods.fixTime !== FIX_TIME);
-      setCrews(`Crews keep course ${s.mods.fixTime.toFixed(1)} s`);
+      showCrews(s.rules.fixTime !== FIX_TIME);
+      setCrews(`Crews keep course ${s.rules.fixTime.toFixed(1)} s`);
+      const next = tomorrowText(s);
+      showTomorrow(next !== null);
+      setTomorrow(next ?? '');
       setForecast(forecastText(s.forecast));
       setSafe(String(inTrouble(s.forecast) === 0));
       const need = nightUpkeep(s);

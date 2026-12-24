@@ -8,11 +8,12 @@ import { fakeContext } from './testkit';
 
 const SOUNDS: readonly UiSound[] = [
   'hover', 'press', 'place', 'refuse', 'remove', 'tick', 'solved', 'dusk', 'dawn', 'won', 'lost',
+  'coin', 'lantern', 'cask',
 ];
 const view: View = {
   screen: 'play', tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null,
   reach: null, paused: false, speed: 1,
-  settings: { music: 1, effects: 1, reducedMotion: false, dimLight: false },
+  settings: { music: 1, effects: 1, reducedMotion: false, dimLight: false }, run: null, count: 0, unsaved: false,
 };
 
 function exercise(audio: CoastAudio): void {

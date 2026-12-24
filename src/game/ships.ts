@@ -42,6 +42,10 @@ export function stepShip(w: World, sea: Sea, ship: Ship, dt: number): void {
   ship.heading += angleDiff(want, ship.heading) * Math.min(1, 3 * dt);
 }
 
+/** How long a ship will still know its course. `told` means light, a bell or the pilot reaches it now. */
+export const nextFix = (fix: number, told: boolean, returning: boolean, fixTime: number, dt: number): number =>
+  (told ? Math.max(fix, fixTime) : returning ? fix : Math.max(0, fix - dt));
+
 /** The rule itself: everything but the way the hull points, which the forecast never needs. */
 export function sail(w: World, sea: Sea, ship: Ship, dt: number): void {
   const spec = SHIP[ship.kind];
@@ -63,8 +67,7 @@ export function sail(w: World, sea: Sea, ship: Ship, dt: number): void {
   if (ship.state !== 'sailing') return;
 
   const piloted = isPiloted(w, ship);
-  if (ship.lit || ship.heard || piloted) ship.fix = Math.max(ship.fix, sea.fixTime);
-  else if (!ship.returning) ship.fix = Math.max(0, ship.fix - dt);
+  ship.fix = nextFix(ship.fix, ship.lit || ship.heard || piloted, ship.returning, sea.fixTime, dt);
 
   ship.lostFor = ship.fix > 0 ? 0 : ship.lostFor + dt;
   const hold = Math.min(1, ship.lostFor / DRIFT_RAMP);

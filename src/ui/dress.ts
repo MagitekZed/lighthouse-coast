@@ -27,7 +27,7 @@ export interface Dress {
     /** `wide`: how far the window runs past 16:10, in units of a picture 900 tall. */
     draw(wide: number): string;
   };
-  /** The sea behind each small chart on the index; the coast itself is styled by CSS. */
+  /** The sea in each small print of a coast; the coast itself is styled by CSS. */
   readonly sketchSea: string;
 }
 
@@ -43,6 +43,7 @@ export function onDress(fit: (d: Dress) => void): void {
 export function wear(dress: Dress, root: HTMLElement): void {
   worn = dress;
   for (const el of root.querySelectorAll<SVGSVGElement>('svg[data-art]')) paint(el);
+  for (const el of root.querySelectorAll('.sketch .sea')) el.innerHTML = dress.sketchSea;
   for (const fit of fitters) fit(dress);
 }
 
@@ -61,3 +62,4 @@ const drawn = (name: IconName | 'lantern', cls: string): SVGSVGElement => {
 
 export const icon = (name: IconName, cls = 'icon'): SVGSVGElement => drawn(name, cls);
 export const lantern = (): SVGSVGElement => drawn('lantern', 'lantern');
+export const sketchSea = (): string => worn?.sketchSea ?? '';

@@ -192,6 +192,26 @@
 .lc-ui .ships-tally dd { font-size: 50px; line-height: 0.95; }
 .lc-ui .ships-tally > :last-child dd { color: var(--danger); }
 .lc-ui .takings dd { font-size: 20px; }
+/* The coast you leave, by night, with your own lamps burning on it. */
+.lc-ui .farewell .frame { border: 5px solid var(--ink); }
+.lc-ui .keepsake { --ink: #f4e9cf; --paper: #15130f; background: #07090b; border: 0; }
+.lc-ui .keepsake .wave { fill: #14363f; }
+.lc-ui .keepsake .land { fill: #15130f; stroke: #3f8088; stroke-width: 9; }
+.lc-ui .keepsake .ridge { fill: #3b3222; stroke: #15130f; stroke-width: 10; paint-order: stroke; }
+.lc-ui .keepsake .reef { fill: #3f8088; stroke: #07090b; }
+.lc-ui .keepsake .lights path { fill: #fff3d6; stroke: #ffbe3d; stroke-width: 10; }
+.lc-ui .landfall { padding: 14px 34px 16px; }
+.lc-ui .landfall strong { font: 400 clamp(34px, 6vw, 62px)/1.05 Gouge, sans-serif; }
+.lc-ui .landfall span { font-size: 18px; }
+.lc-ui .landfall :first-child { color: var(--danger); font-weight: 800; }
+.lc-ui .books h3 { font-size: 16px; }
+.lc-ui .books .pay { border-block: 4px dashed var(--ink); padding: 6px 0; }
+.lc-ui .aboard strong { font: 400 50px/0.95 Gouge, sans-serif; color: var(--danger); }
+.lc-ui .aboard .icon { width: 40px; height: 40px; }
+.lc-ui .ahead .sketch { border: 4px solid var(--ink); }
+.lc-ui .ahead strong { font: 400 24px/1.1 Gouge, sans-serif; }
+.lc-ui .route [data-state='lost'] .sketch { filter: brightness(0.35); }
+.lc-ui .report .sheet .words strong { font-size: 18px; }
 /* Tighter furniture for small windows */
 @media (max-width: 1400px), (max-height: 760px) {
   .lc-ui { font-size: 16px; }
@@ -232,6 +252,9 @@
   .lc-ui .item .name { font-size: 10.5px; }
   .lc-ui .item .cost { font-size: 10.5px; }
   .lc-ui .dial { width: 86px; height: 86px; }
+  .lc-ui .report[data-kind='leaving'] h2 { font-size: 24px; padding-block: 10px 8px; }
+  .lc-ui .books .takings dd { font-size: 17px; }
+  .lc-ui .aboard strong { font-size: 40px; }
 }
 @media (max-height: 700px) and (min-height: 561px) and (min-width: 700px) {
   .lc-ui .menu .plain:not(.half) { border-top-color: transparent; }
@@ -277,6 +300,7 @@
   .lc-ui .ships-tally dd { font-size: 28px; }
   .lc-ui .takings { display: flex; justify-content: space-between; }
   .lc-ui .takings > div { gap: 8px; align-items: center; }
+  .lc-ui .books .takings { display: block; }
   .lc-ui .takings dd { font-size: 17px; }
   .lc-ui .gifts { gap: 5px 10px; }
   .lc-ui .gift { padding: 4px 10px; }

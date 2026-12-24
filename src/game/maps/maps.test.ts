@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CAMPAIGN, LONG_WATCH, mapById } from './index';
+import { chartOf, newRun } from '../run';
 import { inAny, inPolygon, signedDistance } from '../geometry';
 import { quote, siteRefusal } from '../build';
 import { endlessNight } from '../endless';
@@ -11,6 +12,11 @@ import { JETTY_COST, PILOT, TAU, WORLD_H, WORLD_W } from '../tuning';
 import { buildWorld, cellAt, cellCentre, cellIndex, hazardDistance, inBounds, LANE_STEP, worksAt } from '../world';
 
 const ALL = [...CAMPAIGN, LONG_WATCH];
+/** The coasts of a run as different years draw them. */
+const RUNS = [3, 11].flatMap((seed) => {
+  const { route } = newRun(seed);
+  return route.map((_, leg) => ({ name: `Run ${seed}, leg ${leg + 1}`, map: chartOf({ route, leg, accounts: [] }) }));
+});
 /** Rough width of a letter against its size, enough to keep a label on its own ground. */
 const LETTER = 0.42;
 /** What the interface covers by day in a 1440 x 900 window: left, top, right, bottom. */
@@ -19,7 +25,7 @@ const PANELS = [
 ] as const;
 
 describe('the set', () => {
-  it('has six coasts and the long watch, each findable by id', () => {
+  it('has six coasts and Watch Island, each findable by id', () => {
     expect(CAMPAIGN).toHaveLength(6);
     expect(new Set(ALL.map((m) => m.id)).size).toBe(7);
     for (const m of ALL) expect(mapById(m.id)).toBe(m);
@@ -34,7 +40,7 @@ describe('the set', () => {
   });
 });
 
-describe.each(ALL.map((map) => ({ name: map.name, map })))('$name', ({ map }) => {
+describe.each([...ALL.map((map) => ({ name: map.name, map })), ...RUNS])('$name', ({ map }) => {
   const w = buildWorld(map);
   const land = w.ground.flatMap((g, k) => (g === 'land' ? [{ col: k % 40, row: Math.floor(k / 40) }] : []));
 

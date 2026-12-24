@@ -1,15 +1,20 @@
-// Dawn, the coast kept, and the coast lost: one sheet, written afresh each time.
-import type { Actions, Progress } from '../app/view';
+// Dawn, the coast kept, left or lost, and the end of a run: one sheet, written afresh each time.
+import { runInPlay, type Actions, type Progress } from '../app/view';
+import { isBest, watchOf } from '../app/watches';
 import type { NightReport, Session } from '../game/session';
 import { DAWN_READY } from '../game/session';
+import { lastLeg, summaryOf, type Run } from '../game/run';
 import { BOONS } from '../game/endless';
-import { CAMPAIGN, LONG_WATCH } from '../game/maps';
-import { attr, button, differ, h, showDialog, text, type Part } from './dom';
+import { CAMPAIGN } from '../game/maps';
+import { button, differ, h, showDialog, text, type Part } from './dom';
 import { icon } from './dress';
 import { counted } from './hud';
+import { leavingSheet, type LeavingSheet } from './leaving';
 import { framed, waitingPrints } from './prints';
+import { route } from './route';
 import { MARKS } from './screens';
-import { dawnText, KEEPER_NIGHTS, plural } from './words';
+import { keepsake } from './sketch';
+import { dawnText, endText, KEEPER_NIGHTS, plural, takingsOf, watchText } from './words';
 
 const LOST_PAUSE = 1.4;
 const gain = (n: number): string => (n > 0 ? `+${n}` : '0');
@@ -18,14 +23,17 @@ function tally(rows: readonly (readonly [string, string])[], cls: string): HTMLE
   return h('dl', { class: cls }, ...rows.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
 }
 
-function dawnSheet(s: Readonly<Session>, r: NightReport, actions: Actions): HTMLElement[] {
+/** The last dawn on a coast of a run leads off it, and on the last coast to the end. */
+function dawnSheet(s: Readonly<Session>, run: Readonly<Run> | null, r: NightReport, actions: Actions): HTMLElement[] {
+  const end = run !== null && s.phase === 'won' && lastLeg(run);
   const relit = s.lives > s.dayStart.lives - r.lost;
-  const go = button('primary', () => actions.beginDay(), 'Begin the day');
+  const go = s.phase === 'won' ? button('primary', () => actions.leaveCoast(), end ? 'See how it ended' : `Leave ${s.map.name}`) : button('primary', () => actions.beginDay(), 'Begin the day');
   const out: HTMLElement[] = [
     h('h2', { tabindex: '-1' }, `Dawn after night ${r.night + 1}`),
     h('p', { class: 'sentence' }, dawnText(r, relit, s.lives)),
     tally([['Ships home', String(r.home)], ['Refloated', String(r.scraped)], ['Lost', String(r.lost)]], 'ships-tally'),
-    tally([['Paid by ships', gain(r.earned)], ['From the fields', gain(r.harvest)], ['Harbour stipend', gain(r.stipend)]], 'takings'),
+    // Nothing that dawn brings can be spent any more.
+    ...(end ? [] : [tally(takingsOf(s, r).map(([k, n]) => [k, gain(n)] as const), 'takings')]),
   ];
   if (s.boons.length > 0) {
     go.disabled = true;
@@ -76,7 +84,7 @@ function wonSheet(s: Readonly<Session>, actions: Actions, news: News | null): HT
         h('span', {}, h('strong', {}, m.name), h('span', {}, means)), h('em', {}, earned ? 'Earned' : 'Not this time'));
     })),
     ...(news ? [news.el] : []),
-    button('primary', () => actions.playMap(next ?? LONG_WATCH), next ? `Sail on to ${next.name}` : 'Begin The Long Watch'),
+    button('primary', () => (next ? actions.playMap(next) : actions.openWatch()), next ? `Sail on to ${next.name}` : 'On to The Long Watch'),
     h('div', { class: 'pair' },
       button('plain', () => actions.restartCoast(), 'Keep it again'), button('plain', () => actions.openCharts(), 'Charts')),
   ];
@@ -97,6 +105,23 @@ function lostSheet(s: Readonly<Session>, actions: Actions): HTMLElement[] {
   ];
 }
 
+function endSheet(run: Readonly<Run>, progress: Readonly<Progress>, actions: Actions): HTMLElement[] {
+  const { won, home, lost, income } = summaryOf(run);
+  const best = progress.watches[0];
+  const yours = isBest(progress.watches, watchOf(run));
+  const earned = Object.values(income).reduce((a, n) => a + n, 0);
+  return [
+    h('h2', { tabindex: '-1' }, won ? 'The long watch is kept' : 'The watch is over'),
+    h('div', { class: 'farewell' }, h('div', { class: 'frame' }, keepsake(run.session))),
+    h('div', { class: 'sum' },
+      h('p', { class: 'sentence' }, endText(run)),
+      tally([['Ships home', String(home)], ['Oil earned', String(earned)], ['Ships lost', String(lost)]], 'ships-tally'),
+      ...(best ? [h('p', { class: 'best' }, yours ? 'Your best watch yet' : `Best so far: ${watchText(best)}`)] : [])),
+    route(run),
+    h('div', { class: 'pair' }, button('primary', () => actions.newRun(), 'Begin another watch'), button('plain', () => actions.openTitle(), 'Title')),
+  ];
+}
+
 export function createReport(actions: Actions, openPrints: () => void): Part {
   const sheet = h('section', { class: 'paper report', role: 'region', 'aria-label': 'Report' });
   const heard = h('p', { class: 'sr', 'aria-live': 'polite' });
@@ -104,27 +129,47 @@ export function createReport(actions: Actions, openPrints: () => void): Part {
   const visible = showDialog(sheet, () => sheet.querySelector('h2')!);
   let write: () => HTMLElement[] = () => [];
   let news: News | null = null;
+  let leaving: LeavingSheet | null = null;
   const setSheet = differ<unknown>((key) => {
     news = null;
+    leaving = null;
+    counting = -1;
     sheet.replaceChildren(...(key ? write() : []));
+    sheet.scrollTop = 0;
     heard.textContent = key ? [...sheet.querySelectorAll('h2,.sentence')].map((x) => x.textContent).join('. ') : '';
+    // One sheet may follow another without the report ever closing.
+    if (key) sheet.querySelector('h2')!.focus();
   });
-  const setCount = attr(sheet, 'data-counted');
+  let counting = -1;
+  const setCount = (n: number): void => {
+    if (n === counting) return;
+    counting = n;
+    sheet.querySelectorAll('.takings > div').forEach((x, i) => x.classList.toggle('due', i >= n));
+  };
   return {
     el,
     update(s, view, progress) {
       const r = s.reports[s.reports.length - 1];
+      const run = runInPlay(s, view);
+      const stage = run?.stage ?? null;
       const wait = view.settings.reducedMotion ? 0.5 : s.phase === 'lost' ? LOST_PAUSE : DAWN_READY;
       const ready = view.screen === 'play' && r !== undefined && s.phaseT >= wait
         && (s.phase === 'dawn' || s.phase === 'won' || s.phase === 'lost');
       if (ready) {
-        write = () => (s.phase === 'dawn' ? dawnSheet(s, r, actions) : s.phase === 'won' ? wonSheet(s, actions, (news = printNews(progress, openPrints))) : lostSheet(s, actions));
-        sheet.dataset['kind'] = s.phase;
+        write = () => {
+          if (run && stage === 'over') return endSheet(run, progress, actions);
+          if (run && stage === 'leaving') return (leaving = leavingSheet(run, run.accounts.at(-1)!, actions)).parts;
+          if (s.phase === 'dawn' || run) return dawnSheet(s, run, r, actions);
+          return s.phase === 'won' ? wonSheet(s, actions, (news = printNews(progress, openPrints))) : lostSheet(s, actions);
+        };
+        sheet.dataset['kind'] = stage === 'leaving' || stage === 'over' ? stage : s.phase;
       }
-      setSheet(ready ? r : null);
-      news?.update(progress);
+      // Each sheet is known by what it reports: a night, or a coast whose books are closed.
+      setSheet(!ready ? null : stage === 'coast' || !run ? r : run.accounts.at(-1));
       visible(ready);
-      setCount(String(counted(s, view.settings.reducedMotion)));
+      news?.update(progress);
+      leaving?.update(view.count);
+      if (!leaving) setCount(ready ? counted(s, view) : 0);
     },
   };
 }

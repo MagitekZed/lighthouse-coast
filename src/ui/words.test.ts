@@ -1,11 +1,17 @@
 import type { Forecast } from '../game/forecast';
-import type { NightReport } from '../game/session';
+import { newSession, type NightReport } from '../game/session';
+import { coast } from '../game/testkit';
+import { RUN } from '../game/tuning';
 import type { NightDef } from '../game/types';
-import { burnText, compass, convoy, dawnText, forecastText, quoteText, rehearsalText, tideText } from './words';
+import { newRun, sentBy, type Account } from '../game/run';
+import {
+  behindText, burnText, compass, convoy, dawnText, endText, farewellText, forecastText, nightText, priceText, quoteText, rehearsalText, takingsOf, tideText,
+  tomorrowText,
+} from './words';
 
 const forecast = (trouble: number, ships = 8): Forecast => ({ lanes: [], trouble, ships });
 const report = (r: Partial<NightReport>): NightReport => ({
-  night: 0, home: 5, scraped: 0, lost: 0, earned: 25, harvest: 0, stipend: 10, held: 0, wrecks: [], ...r,
+  night: 0, home: 5, scraped: 0, lost: 0, earned: 25, harvest: 0, stipend: 10, sent: 0, held: 0, wrecks: [], ...r,
 });
 const night: NightDef = {
   ships: [{ lane: 0, kind: 'packet', count: 1 }, { lane: 0, kind: 'sloop', count: 2 }, { lane: 1, kind: 'sloop', count: 3 }],
@@ -53,5 +59,63 @@ describe('words', () => {
     expect(dawnText(report({ lost: 4 }), false, 1)).toContain('Only one lantern still burns.');
     expect(dawnText(report({ scraped: 1, held: 9 }), false, 5)).toContain('pulled off the rocks');
     expect(dawnText(report({ held: 9 }), true, 5)).toBe('Every ship came in clean, with 9 seconds of your hand. A lantern is lit again.');
+  });
+});
+
+describe('words for a run', () => {
+  const books = (a: Partial<Account>): Account => ({ home: 9, lost: 0, fields: 0, unspent: 20, carried: 20, ...a } as Account);
+  const built = (...kinds: ('lamp' | 'mirror' | 'buoy' | 'field')[]): { kind: 'lamp' | 'mirror' | 'buoy' | 'field' }[] => kinds.map((kind) => ({ kind }));
+
+  it('says which coast and which night', () => {
+    expect(nightText(newRun(1).session)).toBe('Coast 1 of 4, night 1 of 3');
+  });
+
+  it('asks in the tray what the coast will really charge', () => {
+    const { rules } = newRun(1).session;
+    expect(priceText('buoy', rules)).toBe(String(RUN.cost.buoy));
+    expect(priceText('lamp', rules)).toBe('20 + track');
+    expect(priceText('buoy', newSession(coast()).rules)).toBe('20');
+  });
+
+  it('tells the evening before of a new tide, foul weather and a lane that opens', () => {
+    const lane = (name: string, opens: number) => ({ name, opens, points: [] });
+    const nights = [night, { ...night, weather: 'fog' as const, currentDir: Math.PI }, { ...night, ships: night.ships.slice(0, 2) }];
+    const map = { ...newRun(1).session.map, lanes: [lane('The Gate', 0), lane('The Sound', 1)], nights };
+    expect(tomorrowText({ map, nightIndex: 0 })).toBe('Tomorrow: 6 ships, tide west, fog. The Sound opens.');
+    expect(tomorrowText({ map, nightIndex: 1 })).toBe('Tomorrow: 3 ships, tide south.');
+    expect(tomorrowText({ map, nightIndex: 2 })).toBeNull();
+    // The campaign has its own notes for this.
+    expect(tomorrowText({ map: coast(), nightIndex: 0 })).toBeNull();
+  });
+
+  it('lists on a run only the fields that gave something', () => {
+    const { session } = newRun(1);
+    const kinds = (s: typeof session, r: Partial<NightReport>): string[] => takingsOf(s, report(r)).map(([k]) => k);
+    expect(kinds(session, {})).toEqual(['Paid by ships', 'Harbour stipend']);
+    expect(kinds(session, { sent: 4, harvest: 8 })).toEqual(['Paid by ships', 'Fields here', 'Fields left behind', 'Harbour stipend']);
+    expect(kinds(newSession(coast()), {})).toEqual(['Paid by ships', 'From the fields', 'Harbour stipend']);
+  });
+
+  it('says what stays on a coast, and what becomes of it', () => {
+    expect(behindText(books({}), [])).toEqual([]);
+    expect(behindText(books({}), built('lamp'))).toEqual(['Your lighthouse stays to keep this coast.']);
+    expect(behindText(books({ fields: 1 }), built('lamp', 'field', 'lamp', 'mirror', 'buoy'))).toEqual([
+      'Your 2 lighthouses, 1 mirror and 1 bell buoy stay to keep this coast.', `The field goes on sending you ${sentBy(1)} oil every dawn.`,
+    ]);
+    expect(behindText(books({ unspent: 61, carried: 40 }), [])).toEqual([`21 oil stays on the quay. Only ${RUN.carry} of what you kept back can sail.`]);
+  });
+
+  it('takes its leave truthfully', () => {
+    expect(farewellText(books({}))).toBe('9 ships came home by your light, and not one was lost.');
+    expect(farewellText(books({ home: 0, lost: 1 }))).toBe('No ship came home. One was lost.');
+    expect(farewellText(books({ home: 1, lost: 2 }))).toBe('1 ship came home by your light. 2 did not.');
+  });
+
+  it('names the coast a run was lost on', () => {
+    const run = newRun(1);
+    run.stage = 'over';
+    run.session.phase = 'lost';
+    run.session.reports.push(report({ lost: 5 }));
+    expect(endText(run)).toBe('The last lantern went out at Two Clocks on night 1, which took 5 ships. The next watch will have other tides.');
   });
 });

@@ -5,7 +5,7 @@ import { waitingPrints } from './prints';
 
 const kept = (n: number, printsSeen?: Progress['printsSeen']): Progress => ({
   marks: Object.fromEntries(CAMPAIGN.slice(0, n).map((m) => [m.id, { kept: true, allHome: false, clockwork: false, steadyHand: false }])),
-  unlocked: n, bestNights: 0, bestHome: 0, underway: {}, resume: null, ...(printsSeen && { printsSeen }),
+  unlocked: n, bestNights: 0, bestHome: 0, underway: {}, resume: null, last: 'coast', watches: [], told: [], ...(printsSeen && { printsSeen }),
 });
 const all = CAMPAIGN.length;
 

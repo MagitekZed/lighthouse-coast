@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Building, MapDef } from './types';
 import { DT, FIX_TIME, HAND_OIL, HULL, LENS, SHOALS_FROM, TIRING, TIRING_FROM } from './tuning';
-import { BOONS, boonsFor, endlessNight, risingShoals, type BoonId } from './endless';
+import { BOONS, boonsFor, endlessNight, risingShoals, rulesFor, type BoonId } from './endless';
+import { RULES } from './rules';
 import {
   beginDay, handSeconds, hold, lightLamps, newSession, nightUpkeep, place, rehearse, release, remove, retryNight,
   setFacing, setLens, step, takeBoon, type Session, type Snapshot,
@@ -32,7 +33,7 @@ describe('a sitting', () => {
     release(s);
     until(s, 'dawn');
     const r = s.reports[0]!;
-    expect(r).toMatchObject({ night: 0, home: 4, lost: 0, scraped: 0, earned: 20, harvest: 3, stipend: 10 });
+    expect(r).toMatchObject({ night: 0, home: 4, lost: 0, scraped: 0, earned: 20, harvest: 3, stipend: 10, sent: 0 });
     expect(r.held).toBeCloseTo(2);
     expect(s.oil).toBe(200 - spent - 2 - 1 + 33); // whole casks, no dust
     beginDay(s);
@@ -44,6 +45,13 @@ describe('a sitting', () => {
     place(s, 'field', at(12, 3));
     sleep(s);
     expect(s.reports[0]).toMatchObject({ harvest: 3, stipend: 0 });
+  });
+
+  it('takes in what fields elsewhere send, and on a run gives no marks', () => {
+    const s = newSession(coast({ nights: [calm()], sent: 5, run: { leg: 1, from: 'test' } }));
+    sleep(s);
+    expect(s.reports[0]).toMatchObject({ earned: 20, harvest: 0, stipend: 10, sent: 5 });
+    expect([s.phase, s.oil, s.marks]).toEqual(['won', 235, null]);
   });
 
   it('refuses day work at night', () => {
@@ -106,7 +114,7 @@ describe('oil running short', () => {
     const a = place(s, 'lamp', at(34, 5))!;
     const b = place(s, 'lamp', at(31, 5))!;
     setLens(s, a.id, 'twin');
-    s.mods.upkeepOff = 3;
+    s.rules = { ...s.rules, upkeepOff: 3 };
     expect(nightUpkeep(s)).toBe(3);
     s.oil = 0;
     lightLamps(s);
@@ -166,7 +174,7 @@ describe('going back', () => {
     const morning = JSON.stringify(s.dayStart);
     setFacing(s, 1, 3);
     setLens(s, 1, 'long');
-    s.mods.stipend += 100;
+    s.gifts.push({ id: 'patron', night: 3 });
     place(s, 'buoy', at(9, 13));
     sleep(s);
     expect(JSON.stringify(s.dayStart)).toBe(morning);
@@ -174,7 +182,7 @@ describe('going back', () => {
     expect(t.phase).toBe('day');
     expect(JSON.stringify(t.dayStart)).toBe(morning);
     expect(t.buildings[0]).toMatchObject({ facing: 1, lens: 'standard' });
-    t.mods.fixTime = 99;
+    t.gifts.push({ id: 'crews', night: 3 });
     t.buildings[0]!.facing = 5;
     expect(JSON.stringify(s.dayStart)).toBe(morning);
   });
@@ -209,7 +217,7 @@ describe('going back', () => {
   });
 });
 
-describe('the Long Watch', () => {
+describe('Watch Island', () => {
   it('raises shoals that narrow a lane but never block one', () => {
     const watch = coast({ endless: true, lives: 99, nights: [calm()] });
     const play = (): Session => {
@@ -264,7 +272,7 @@ describe('the Long Watch', () => {
         s.boons = [];
         beginDay(s);
       }
-      return s.mods.fixTime;
+      return s.rules.fixTime;
     };
     expect(fixAfter(true, TIRING_FROM - 1)).toBe(FIX_TIME);
     expect(fixAfter(true, TIRING_FROM + 1)).toBeCloseTo(FIX_TIME - 2 * TIRING);
@@ -328,16 +336,29 @@ describe('the Long Watch', () => {
 
     const t = newSession(watch);
     const { oil, lives } = t;
-    for (const id of Object.keys(BOONS) as BoonId[]) BOONS[id].apply(t);
+    for (const id of Object.keys(BOONS) as BoonId[]) {
+      Object.assign(t, { phase: 'dawn', boons: [id] });
+      takeBoon(t, id);
+    }
+    t.phase = 'day';
     expect(t.oil).toBe(oil + 30);
     expect(t.lives).toBe(lives); // never more lanterns than the coast has
-    expect(t.mods).toEqual({ stipend: 4, fixTime: FIX_TIME + 0.4, handOil: HAND_OIL * 0.75, upkeepOff: 3 });
+    expect(t.rules).toEqual({ ...RULES, stipend: watch.stipend + 4, fixTime: FIX_TIME + 0.4, handOil: HAND_OIL * 0.75, upkeepOff: 3 });
     expect(handSeconds(t)).toBe(0); // nothing to hold
     t.buildings.push(building('lamp', at(10, 3)));
     expect(handSeconds(t)).toBeCloseTo(t.oil / (HAND_OIL * 0.75));
     lightLamps(t);
     expect(t.night!.sea.fixTime).toBe(FIX_TIME + 0.4);
-    expect(t.night!.handOil).toBe(HAND_OIL * 0.75);
+    expect(t.night!.rules.handOil).toBe(HAND_OIL * 0.75);
+  });
+
+  it('works its rules out from the gifts taken, in the order they came', () => {
+    const gifts = [{ id: 'crews', night: 2 }, { id: 'arms', night: 5 }, { id: 'arms', night: 8 }] as const;
+    expect(rulesFor(watch, gifts, 1)).toEqual({ ...RULES, stipend: watch.stipend });
+    expect(rulesFor(watch, gifts, 2).fixTime).toBe(FIX_TIME + 0.4);
+    expect(rulesFor(watch, gifts, 6)).toMatchObject({ fixTime: FIX_TIME + 0.4 - TIRING - TIRING, handOil: HAND_OIL * 0.75 });
+    expect(rulesFor(watch, gifts, 8).handOil).toBe(HAND_OIL * 0.75 * 0.75);
+    expect(rulesFor(coast(), gifts, 8)).toEqual({ ...RULES, stipend: 10 });
   });
 
   it('relights a lantern after a flawless night, up to the full five', () => {

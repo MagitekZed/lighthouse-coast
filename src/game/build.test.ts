@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Building, BuildKind, LensKind } from './types';
 import { COST, JETTY_COST, LENS, MAX_BUOYS, MAX_LAMPS } from './tuning';
 import { fieldYield, harvest, quote, REFUSAL_TEXT, route, upkeep } from './build';
+import { RULES } from './rules';
 import { buildWorld } from './world';
 import { rng } from './rng';
 import { lensPrice, newSession, place, refundFor, remove, setLens, type Session } from './session';
@@ -110,8 +111,8 @@ describe('what may be built where', () => {
 
   it('counts harvest and upkeep', () => {
     const f = [at(12, 3), at(13, 3), at(14, 3), at(18, 3)].map((c) => building('field', c));
-    expect(f.map((b) => fieldYield(f, b))).toEqual([4, 5, 4, 3]);
-    expect(harvest([...f, building('lamp', at(12, 2))])).toBe(16);
+    expect(f.map((b) => fieldYield(f, b, RULES))).toEqual([4, 5, 4, 3]);
+    expect(harvest([...f, building('lamp', at(12, 2))], RULES)).toBe(16);
     const lamps = (['standard', 'twin', 'long'] as const).map((l, i) => building('lamp', at(i * 3, 1), 0, l));
     expect(upkeep(lamps)).toBe(2 + 4 + 3);
   });
@@ -124,7 +125,40 @@ const tomorrow = (s: Session): Session => newSession(s.map, s.seed, {
 const fresh = () => newSession(coast());
 const total = (s: Session) => s.oil + s.buildings.reduce((a, b) => a + b.paid, 0);
 
+describe('fields that thin out', () => {
+  it('yield in full up to a number, less after it, and pass that place on when one is dug up', () => {
+    const rules = { ...RULES, field: { yields: 4, neighbour: 0, full: 3, beyond: 3, sells: false } };
+    const f = [12, 13, 14, 15, 16].map((c) => building('field', at(c, 3)));
+    const all = [building('lamp', at(12, 2)), ...f];
+    expect(f.map((b) => fieldYield(all, b, rules))).toEqual([4, 4, 4, 3, 3]);
+    expect(harvest(all, rules)).toBe(18);
+    expect(harvest(all.filter((b) => b !== f[0]), rules)).toBe(15);
+  });
+});
+
 describe('refunds', () => {
+  it('give nothing for a field of an earlier day where the rules say so, and never pay for track still in use', () => {
+    const map = coast({ rules: { field: { yields: 4, neighbour: 0, full: 3, beyond: 3, sells: false } } });
+    let s = newSession(map);
+    place(s, 'lamp', at(30, 5));
+    const field = place(s, 'field', at(18, 4))!;
+    expect(refundFor(s, field)).toBe(field.paid);
+    s = tomorrow(s);
+    place(s, 'lamp', at(12, 5));
+    const before = total(s);
+    const old = s.buildings.find((b) => b.kind === 'field')!;
+    expect(refundFor(s, old)).toBe(0);
+    // The older lamp hands its share of the track down; nothing can be made of that either.
+    remove(s, s.buildings[0]!.id);
+    remove(s, old.id);
+    expect(total(s)).toBeLessThan(before);
+    const paid = s.oil;
+    const lamp = s.buildings[0]!;
+    remove(s, lamp.id);
+    expect(s.oil - paid).toBe(lamp.paid);
+    expect(s.buildings).toHaveLength(0);
+  });
+
   it('give everything back the same day and half later', () => {
     let s = fresh();
     const b = place(s, 'lamp', at(34, 5))!;

@@ -1,13 +1,15 @@
 // UI harness: every state of the interface over a flat stand-in chart, on a real session.
 // Pick a state from the list or the hash (dev/ui.html#dawn-gifts), and a print with ?print=chart.
 // window.frame(n) renders on demand.
-import type { Actions, Progress, View } from '../src/app/view';
+import { nextUp, type Actions, type Progress, type View } from '../src/app/view';
+import { watchOf, withWatch } from '../src/app/watches';
 import type { HintDef, MapDef } from '../src/game/types';
 import { CAMPAIGN } from '../src/game/maps';
 import {
   beginDay, hold, lightLamps, newSession, place, quoteAt, rehearse, remove, retryNight, setFacing, setLens, step, takeBoon, type Session,
 } from '../src/game/session';
-import { DT, WORLD_H, WORLD_W } from '../src/game/tuning';
+import { leaveCoast, newRun, nextCoast, stepRun } from '../src/game/run';
+import { COLS, DT, ROWS, WORLD_H, WORLD_W } from '../src/game/tuning';
 import { createUi } from '../src/ui/ui';
 import { FIRST_PRINT, PRINTS } from '../src/themes/prints';
 import { worksAt } from '../src/game/world';
@@ -35,7 +37,7 @@ const rich: MapDef = {
     currentDir: 1.9, currentSpeed: 13, weather: (['clear', 'fog', 'gale', 'clear'] as const)[i]!,
   })),
 };
-const endless: MapDef = { ...rich, id: 'harness-endless', name: 'The Long Watch', endless: true, hints: [] };
+const endless: MapDef = { ...rich, id: 'harness-endless', name: 'Watch Island', endless: true, hints: [] };
 
 const PLATES = {
   day: { sea: '#D2E6E8', land: '#E2C67A', ridge: '#D1AE5C', reef: '#A7BF93', line: '#1D2B36' },
@@ -43,10 +45,11 @@ const PLATES = {
 };
 let session: Session = newSession(rich);
 let view: View;
-const progress: Progress = { marks: {}, unlocked: 0, bestNights: 0, bestHome: 0, underway: {}, resume: null };
+const progress: Progress = { marks: {}, unlocked: 0, bestNights: 0, bestHome: 0, underway: {}, resume: null, last: 'coast', watches: [], told: [] };
 const freshView = (): View => ({
   screen: 'play', tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null, reach: null,
   paused: false, speed: 1, settings: { music: 0.7, effects: 0.8, reducedMotion: false, dimLight: false },
+  run: null, count: Infinity, unsaved: false,
   print: PRINTS.find((p) => p.id === document.getElementById('ui')!.dataset['theme'])?.id ?? FIRST_PRINT,
 });
 
@@ -55,9 +58,10 @@ const toScreen = (p: { x: number; y: number }): { x: number; y: number; scale: n
   return { x: (innerWidth - WORLD_W * scale) / 2 + p.x * scale, y: (innerHeight - WORLD_H * scale) / 2 + p.y * scale, scale };
 };
 
-const run = (seconds: number): void => { for (let t = 0; t < seconds; t += DT) step(session, DT); };
+const advance = (): void => { if (view.run?.session === session) stepRun(view.run, DT); else step(session, DT); };
+const run = (seconds: number): void => { for (let t = 0; t < seconds; t += DT) advance(); };
 const until = (phase: Session['phase'], extra = 0): void => {
-  for (let i = 0; i < 60 * 900 && session.phase !== phase; i++) step(session, DT);
+  for (let i = 0; i < 60 * 900 && session.phase !== phase; i++) advance();
   if (session.phase !== phase) throw new Error(`never reached ${phase}, stuck in ${session.phase}`);
   run(extra);
 };
@@ -68,6 +72,32 @@ function furnish(): void {
   place(session, 'buoy', { col: 17, row: 13 });
   place(session, 'field', { col: 27, row: 3 });
   place(session, 'field', { col: 28, row: 3 });
+}
+/** Take a run to the last dawn of its `leg`th coast, whatever becomes of the ships. */
+function sail(leg: number): void {
+  const watch = newRun(11);
+  view.run = watch;
+  for (let i = 0; ; i++) {
+    session = watch.session;
+    session.oil += 200;
+    for (const kind of ['lamp', 'field', 'buoy'] as const) {
+      const want = kind === 'lamp' ? 5 : 2;
+      for (let k = 0, n = 0; k < COLS * ROWS && n < want; k += 7) if (place(session, kind, { col: k % COLS, row: Math.floor(k / COLS) }, k)) n++;
+    }
+    session.oil = 52;
+    for (let n = 0; n < 3; n++) {
+      session.lives = 40;
+      lightLamps(session);
+      until(n < 2 ? 'dawn' : 'won');
+      if (n < 2) beginDay(session);
+    }
+    // The sea took what it liked, but the sheets should look like a fair run.
+    session.lives = 4;
+    Object.assign(watch.accounts[i] ?? {}, { lanterns: 4 });
+    if (i === leg) return run(4.5);
+    leaveCoast(watch);
+    nextCoast(watch);
+  }
 }
 const pick = (kind: string): void => { view.selected = session.buildings.find((b) => b.kind === kind)?.id ?? null; };
 const ghost = (col: number, row: number, facing = 1.5, kind: 'lamp' | 'mirror' = 'lamp'): void => {
@@ -116,6 +146,19 @@ const STATES: Record<string, () => void> = {
   'dawn-counting': () => { furnish(); lightLamps(session); until('dawn', 3.1); },
   'dawn-lost': () => { session = newSession({ ...rich, lives: 12 }); lightLamps(session); until('dawn', 4.5); },
   'dawn-gifts': () => { session = newSession({ ...endless, lives: 8 }); session.lives = 60; for (let i = 0; i < 3; i++) { if (i === 2) session.lives = 6; if (i > 0) beginDay(session); if (i === 0) furnish(); lightLamps(session); until('dawn', 4.5); } },
+  'watch-new': () => { view.screen = 'watch'; },
+  'watch-waiting': () => { veteran(); sail(1); leaveCoast(view.run!); nextCoast(view.run!); view.screen = 'watch'; progress.watches = [{ coasts: 4, home: 71, lost: 3 }, { coasts: 2, home: 30, lost: 9 }]; },
+  'title-watch': () => { veteran(); view.run = newRun(3); view.screen = 'title'; },
+  'title-watch-last': () => { veteran(); progress.last = 'run'; view.run = newRun(3); view.screen = 'title'; },
+  'run-day': () => { view.run = newRun(3); session = view.run.session; },
+  'run-dawn': () => { sail(1); leaveCoast(view.run!); nextCoast(view.run!); session = view.run!.session; session.lives = 40; lightLamps(session); until('dawn', 4.8); },
+  'run-last-dawn': () => { sail(0); },
+  leaving: () => { sail(1); leaveCoast(view.run!); view.count = 0; },
+  left: () => { sail(1); leaveCoast(view.run!); },
+  'run-end-dawn': () => { sail(3); },
+  'run-won': () => { sail(3); leaveCoast(view.run!); progress.watches = withWatch([{ coasts: 2, home: 30, lost: 9 }], watchOf(view.run!)); },
+  'run-lost': () => { sail(1); leaveCoast(view.run!); nextCoast(view.run!); session = view.run!.session; session.lives = 1; lightLamps(session); until('lost', 4); progress.watches = [{ coasts: 4, home: 71, lost: 3 }]; },
+  'run-paused': () => { STATES['run-day']!(); view.paused = true; },
   won: () => { session = newSession({ ...rich, nights: rich.nights.slice(0, 1), id: CAMPAIGN[0]!.id, name: 'First Light' }); furnish(); lightLamps(session); until('won', 4.5); },
   'won-last': () => { finished(); STATES['won']!(); },
   lost: () => { session.lives = 2; lightLamps(session); until('lost', 4); },
@@ -141,9 +184,21 @@ function drawChart(): void {
 
 const actions: Actions = {
   openCharts: () => { view.screen = 'charts'; view.paused = false; },
-  openTitle: () => { view.screen = 'title'; },
+  openTitle: () => { view.screen = 'title'; view.paused = false; },
+  openWatch: () => { view.screen = 'watch'; view.paused = false; },
   playMap: (map) => { session = newSession(map); view = freshView(); },
-  resume: () => { session = newSession(rich); view = freshView(); },
+  resume: () => {
+    if (nextUp(progress, view.run) === 'run') return actions.playRun();
+    session = newSession(rich);
+    view = freshView();
+  },
+  playRun: () => { view.run ??= newRun(Date.now()); session = view.run.session; view.screen = 'play'; },
+  newRun: () => { view = freshView(); actions.playRun(); },
+  giveUpRun: () => { view = freshView(); view.screen = 'watch'; },
+  leaveCoast: () => { if (view.run && leaveCoast(view.run)) view.count = 0; },
+  skipCount: () => { view.count = Infinity; },
+  sailOn: () => { if (view.run && nextCoast(view.run)) session = view.run.session; },
+  tell: (note) => { progress.told = [...progress.told, note]; },
   chooseTool: (kind) => { view.tool = kind; view.selected = null; view.ghost = null; },
   select: (id) => { view.selected = id; },
   setLens: (id, lens) => { setLens(session, id, lens); },
@@ -170,7 +225,8 @@ const wear = wearing((theme) => ui.wear(theme));
 await wear();
 
 function frame(steps = 0): void {
-  for (let i = 0; i < steps && !view.paused; i++) step(session, DT);
+  for (let i = 0; i < steps && !view.paused; i++) advance();
+  view.count += steps * DT;
   ui.update(session, view, progress);
   drawChart();
 }
@@ -180,7 +236,7 @@ function enter(): void {
   const name = location.hash.slice(1) || 'title';
   session = newSession(rich);
   view = freshView();
-  Object.assign(progress, { marks: {}, unlocked: 0, bestNights: 0, bestHome: 0, resume: null, printsSeen: [] });
+  Object.assign(progress, { marks: {}, unlocked: 0, bestNights: 0, bestHome: 0, resume: null, last: 'coast', watches: [], told: [], printsSeen: [] });
   STATES[name]?.();
   select.value = name;
   frame();

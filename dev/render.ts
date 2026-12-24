@@ -53,7 +53,7 @@ const coast: MapDef = {
 
 const view: View = {
   screen: 'play', tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null, reach: null,
-  paused: false, speed: 1, settings: { music: 0, effects: 0, reducedMotion: false, dimLight: false },
+  paused: false, speed: 1, settings: { music: 0, effects: 0, reducedMotion: false, dimLight: false }, run: null, count: 0, unsaved: false,
 };
 const renderer = new PixiRenderer();
 const wear = wearing((theme) => renderer.wear(theme));

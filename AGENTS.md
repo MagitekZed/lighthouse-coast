@@ -28,14 +28,17 @@ Linocut's poster face is cut in code at start-up (`src/themes/linocut/gouge.ts`)
 src/
   main.ts             composition root
   app/                controller (input, clock, commands), save, attract, view (module contracts),
-                      dresser (changes the print)
+                      dresser (changes the print), leaving (the count on the way out), watches (best runs)
   game/               the simulation
     tuning.ts         every number            types.ts     shared types
+    rules.ts          what a coast plays by: read by night, forecast, prices, fields, pay and bots
     world.ts          map -> geometry         geometry.ts  polygons, line of sight
     light.ts          what is lit             ships.ts     how a ship sails, drifts, grounds
+    signals.ts        what a ship sees and hears now: one step for night, forecast and bots
     night.ts          one night               forecast.ts  the chart's verdict on tonight
     build.ts          placement and prices    session.ts   day, dusk, night, dawn; economy
-    endless.ts        The Long Watch          maps/        one file per coast
+    endless.ts        Watch Island            maps/        one file per coast; run.ts, the run's coasts
+    run.ts            The Long Watch: a run up four coasts, a layer above the session
   render/             the chart, whatever the print: canvas, passes, order of marks
     print.ts          what a print must supply       PixiRenderer.ts  what is drawn, and when
     plan.ts           day: lanes, reach, spots       sailing.ts       night: wakes, courses, the hand
@@ -47,12 +50,14 @@ src/
   ui/                 chart furniture: HUD, cards, reports, menus; ui.css is the shared layout
     dress.ts          pictures in the panels that change with the theme
     prints.ts         the chooser; it hangs whatever `themes/prints.ts` lists
+    watch.ts, leaving.ts, route.ts, sketch.ts       a run's opening page, farewell, four coasts, small pictures
+    notes.ts          the first-time notes, and when each counts as read
   themes/             prints.ts (which exist, how each is earned, loading), theme.ts (the interface)
     linocut/          the look of the game
     compact.css       where the furniture goes on small windows, for every theme
     chart/            the Sea Chart, earned by keeping every campaign coast
   audio/              the coast plays itself
-tools/                solver, planner, map previews
+tools/                solver (solve.ts, runs.ts), its bots and planner, map previews
 dev/                  render.html and ui.html harnesses (dev server only); ?print=chart picks a print
 spikes/               the original prototypes, kept for history; not built
 ```
@@ -64,6 +69,7 @@ spikes/               the original prototypes, kept for history; not built
 | `npm run build` | Typecheck, then build to `dist` |
 | `npm run typecheck` / `lint` / `test` | Run all three before committing |
 | `npm run solve <coast> [runs] [seedSet]` | Bots play a coast start to finish and check the shipping gates |
+| `npm run solve run [runs] [seedSet] [keeper]` | Bots sail whole runs of The Long Watch. A run takes about 8 s, and the gates need all keepers and 50 runs or more; name one keeper (`builder`, `hands`, `grower`) for a quick look |
 | `npx vite-node tools/preview.ts <dir> [coast]` | PNG previews of the maps |
 
 ## Rules of thumb
@@ -71,6 +77,13 @@ spikes/               the original prototypes, kept for history; not built
   side by side). A strong build and a light build flown by hand must both be able to win.
   Tune on one seed set, then confirm with 27 runs on another (`1`, `2`...): starting oil has cliffs.
 - The forecast must run the real ship rule. Never give it a shortcut the night does not take.
+- A rule that can differ from coast to coast is a field of `Rules`, read from `session.rules`. Saves keep
+  what led to it (the gifts), never the numbers.
+- `saveSession` and `saveRun` write a sitting or a run at any step, mid-night too, and it must then play
+  on step for step the same (`resume.test.ts`). New state on `Session` or `Night` has to be saved there.
+- Step a run with `stepRun`, never `step`. Its coasts have ids of their own (`run-two-clocks`), so they
+  never share a save or a cached picture with the campaign.
+- `long-watch` is the id of Watch Island, the endless coast. The Long Watch is the run.
 - World space is 1600 x 1000, y down. Buildings snap to 40u cells; everything else is continuous.
 - `Building.cell` is where the foot stands; `x, y` is where it works from. A lamp's lantern is one cell
   up: use `cellsOf` and `worksAt` (`world.ts`), and never write the offset again.

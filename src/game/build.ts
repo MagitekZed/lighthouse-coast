@@ -1,8 +1,9 @@
 // What may be built where, and what it costs. Pure: callers apply the result.
 import type { BuildKind, Building, Cell } from './types';
 import {
-  COLS, COST, FIELD_NEIGHBOUR, FIELD_YIELD, JETTY_COST, LENS, MAX_BUOYS, MAX_LAMPS, TRACK_COST,
+  COLS, JETTY_COST, LENS, MAX_BUOYS, MAX_LAMPS, TRACK_COST,
 } from './tuning';
+import { RULES, type Rules } from './rules';
 import { cellIndex, cellsOf, inBounds, type World } from './world';
 
 export type Refusal =
@@ -118,25 +119,31 @@ export function siteRefusal(w: World, buildings: readonly Building[], kind: Buil
   return lanternRefusal(w, buildings, cell);
 }
 
-export function quote(w: World, buildings: readonly Building[], oil: number, kind: BuildKind, cell: Cell): Quote {
+export function quote(
+  w: World, buildings: readonly Building[], oil: number, kind: BuildKind, cell: Cell, rules: Rules = RULES,
+): Quote {
   const refusal = siteRefusal(w, buildings, kind, cell);
+  const base = rules.cost[kind];
   if (refusal || kind === 'buoy') {
-    return { cost: COST[kind], path: [], jetty: false, newTrack: 0, refusal: refusal ?? (oil < COST[kind] ? 'oil' : null) };
+    return { cost: base, path: [], jetty: false, newTrack: 0, refusal: refusal ?? (oil < base ? 'oil' : null) };
   }
   const r = route(w, buildings, cell);
-  const cost = COST[kind] + (r ? r.fresh * TRACK_COST : JETTY_COST);
+  const cost = base + (r ? r.fresh * TRACK_COST : JETTY_COST);
   return { cost, path: r?.path ?? [], jetty: !r, newTrack: r?.fresh ?? 0, refusal: oil < cost ? 'oil' : null };
 }
 
-export function fieldYield(buildings: readonly Building[], field: Building): number {
-  const near = buildings.filter(
-    (b) => b.kind === 'field' && Math.abs(b.cell.col - field.cell.col) + Math.abs(b.cell.row - field.cell.row) === 1,
+/** Oil a dawn from this field. The first ones built are the first ones counted. */
+export function fieldYield(buildings: readonly Building[], field: Building, { field: rule }: Rules): number {
+  const fields = buildings.filter((b) => b.kind === 'field');
+  if (fields.indexOf(field) >= rule.full) return rule.beyond;
+  const near = fields.filter(
+    (b) => Math.abs(b.cell.col - field.cell.col) + Math.abs(b.cell.row - field.cell.row) === 1,
   ).length;
-  return FIELD_YIELD + FIELD_NEIGHBOUR * Math.min(2, near);
+  return rule.yields + rule.neighbour * Math.min(2, near);
 }
 
-export const harvest = (buildings: readonly Building[]): number =>
-  buildings.reduce((sum, b) => sum + (b.kind === 'field' ? fieldYield(buildings, b) : 0), 0);
+export const harvest = (buildings: readonly Building[], rules: Rules): number =>
+  buildings.reduce((sum, b) => sum + (b.kind === 'field' ? fieldYield(buildings, b, rules) : 0), 0);
 
 export const upkeep = (buildings: readonly Building[]): number =>
   buildings.reduce((sum, b) => sum + (b.kind === 'lamp' ? LENS[b.lens].upkeep : 0), 0);

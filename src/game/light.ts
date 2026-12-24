@@ -1,6 +1,6 @@
 // The authoritative rule for what is lit. The renderer draws the same emitters
 // against the same occluders; if the picture ever disagrees, this file wins.
-import type { Building, Edge, Emitter, NightDef } from './types';
+import type { Building, BuildKind, Edge, Emitter, LensKind, NightDef } from './types';
 import { FOG_RANGE, LENS, MIRROR, OMEGA, TAU } from './tuning';
 import { lineOfSight } from './geometry';
 
@@ -15,35 +15,43 @@ export interface Beams {
   readonly data: Float64Array;
   /** Per beam, the ridge edges that could come between it and a ship. */
   readonly occluders: readonly (readonly Edge[])[];
+  /** Per beam, which of the emitters throws it. */
+  readonly from: readonly number[];
 }
 const STRIDE = 6;
 
 export function packBeams(emitters: readonly Emitter[], occluders: (e: Emitter) => readonly Edge[]): Beams {
   const data: number[] = [];
   const blocks: (readonly Edge[])[] = [];
-  for (const e of emitters) {
-    if (!e.on) continue;
+  const from: number[] = [];
+  emitters.forEach((e, i) => {
+    if (!e.on) return;
     for (let k = 0; k < e.beams; k++) {
       const a = e.bearing + (k * TAU) / e.beams;
       data.push(e.x, e.y, e.range * e.range, Math.cos(e.halfArc), Math.cos(a), Math.sin(a));
       blocks.push(occluders(e));
+      from.push(i);
     }
-  }
-  return { data: Float64Array.from(data), occluders: blocks };
+  });
+  return { data: Float64Array.from(data), occluders: blocks, from };
 }
 
-/** Is this point in any of the beams, with nothing in the way? */
-export function litBy(beams: Beams, x: number, y: number): boolean {
+/** Is this point in any of the beams, with nothing in the way? `by` collects every emitter it is lit by. */
+export function litBy(beams: Beams, x: number, y: number, by?: number[]): boolean {
   const d = beams.data;
+  let lit = false;
   for (let i = 0, k = 0; i < d.length; i += STRIDE, k++) {
     const dx = x - d[i]!;
     const dy = y - d[i + 1]!;
     const d2 = dx * dx + dy * dy;
     if (d2 > d[i + 2]!) continue;
     if (dx * d[i + 4]! + dy * d[i + 5]! < d[i + 3]! * Math.sqrt(d2)) continue;
-    if (lineOfSight(d[i]!, d[i + 1]!, x, y, beams.occluders[k]!)) return true;
+    if (!lineOfSight(d[i]!, d[i + 1]!, x, y, beams.occluders[k]!)) continue;
+    if (!by) return true;
+    lit = true;
+    if (by.at(-1) !== beams.from[k]) by.push(beams.from[k]!);
   }
-  return false;
+  return lit;
 }
 
 export const inBeam = (e: Emitter, x: number, y: number): boolean =>
@@ -52,14 +60,23 @@ export const inBeam = (e: Emitter, x: number, y: number): boolean =>
 export const lights = (e: Emitter, x: number, y: number, occluders: readonly Edge[]): boolean =>
   litBy(packBeams([e], () => occluders), x, y);
 
+export interface Shine {
+  readonly beams: number;
+  readonly halfArc: number;
+  readonly range: number;
+}
+/** What a lamp or a mirror throws tonight. */
+export function shineOf(kind: BuildKind, lens: LensKind, night: NightDef): Shine {
+  const spec = kind === 'lamp' ? LENS[lens] : { beams: 1, ...MIRROR };
+  return { beams: spec.beams, halfArc: spec.halfArc, range: spec.range * rangeFactor(night) };
+}
+
 /** Lamps first, then mirrors: the order updateMirrors relies on. */
 export function makeEmitters(buildings: readonly Building[], night: NightDef): Emitter[] {
-  const fog = rangeFactor(night);
   const lamps: Emitter[] = [];
   const mirrors: Emitter[] = [];
   for (const b of buildings) {
     if (b.kind !== 'lamp' && b.kind !== 'mirror') continue;
-    const spec = b.kind === 'lamp' ? LENS[b.lens] : { beams: 1, ...MIRROR };
     (b.kind === 'lamp' ? lamps : mirrors).push({
       id: b.id,
       kind: b.kind,
@@ -67,9 +84,7 @@ export function makeEmitters(buildings: readonly Building[], night: NightDef): E
       y: b.y,
       bearing: b.facing,
       prevBearing: b.facing,
-      beams: spec.beams,
-      halfArc: spec.halfArc,
-      range: spec.range * fog,
+      ...shineOf(b.kind, b.lens, night),
       on: b.kind === 'lamp' && b.fuelled,
       glow: 0,
       held: false,
@@ -80,10 +95,9 @@ export function makeEmitters(buildings: readonly Building[], night: NightDef): E
 
 /** A mirror throws light for exactly as long as a lamp strikes it. Mirrors do not chain. */
 export function updateMirrors(emitters: readonly Emitter[], occluders: readonly Edge[], dt: number): void {
+  const lamps = emitters.some((e) => e.kind === 'mirror') ? packBeams(emitters.filter((e) => e.kind === 'lamp'), () => occluders) : null;
   for (const m of emitters) {
-    if (m.kind === 'mirror') {
-      m.on = emitters.some((e) => e.kind === 'lamp' && lights(e, m.x, m.y, occluders));
-    }
+    if (lamps && m.kind === 'mirror') m.on = litBy(lamps, m.x, m.y);
     const rate = m.kind === 'mirror' ? 7 : 2.5;
     m.glow += ((m.on ? 1 : 0) - m.glow) * Math.min(1, rate * dt);
   }

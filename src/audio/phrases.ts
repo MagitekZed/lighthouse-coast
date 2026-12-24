@@ -79,7 +79,7 @@ const PALETTES: Readonly<Record<string, Palette>> = {
 };
 const ORDER = Object.values(PALETTES);
 
-/** The Long Watch has no colour of its own: every night borrows another coast's. */
+/** Watch Island has no colour of its own: every night borrows another coast's. */
 export const paletteFor = (map: string, night: number): Palette =>
   PALETTES[map] ?? ORDER[night % ORDER.length]!;
 

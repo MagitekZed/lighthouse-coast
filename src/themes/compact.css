@@ -36,6 +36,7 @@
   .lc-ui .menu:not(:has(> .primary ~ .primary)) button.plain { grid-column: auto; }
   .lc-ui .menu button { font-size: 19px; min-height: 40px; white-space: nowrap; }
   .lc-ui .menu .primary { font-size: 22px; min-height: 48px; }
+  .lc-ui .menu .underway { display: none; }
 }
 /* A phone held upright: a building's card lies under the chart, and what it does not need
    makes way for it. */
@@ -53,6 +54,7 @@
   .lc-ui .lens { display: block; padding: 3px 6px; margin: 0; font-size: 14px; }
   .lc-ui .lens .cost { display: block; }
   .lc-ui .play .burn:not([data-short='true']) { display: none; }
+  .lc-ui .conditions .tomorrow { font-size: 14px; }
 }
 /* A phone on its side: the margins either side of the chart take the furniture, and the chart
    keeps its whole height but for one line along the foot. */

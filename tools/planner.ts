@@ -3,11 +3,13 @@
 // forecast stays the judge.
 import type { Building, Cell, LensKind, NightDef } from '../src/game/types';
 import {
-  COLS, COST, DRIFT_RAMP, ENTRY_FIX, HULL, JETTY_COST, LENS, LOST_SPEED, MAX_LAMPS, MIRROR, OMEGA,
+  COLS, DRIFT_RAMP, ENTRY_FIX, HULL, JETTY_COST, LENS, LOST_SPEED, MAX_LAMPS, OMEGA,
   PERIOD, PILOT, RECOVER, ROWS, SHIP, TAU, BUOY_RADIUS,
 } from '../src/game/tuning';
 import { lineOfSight } from '../src/game/geometry';
-import { rangeFactor } from '../src/game/light';
+import { shineOf } from '../src/game/light';
+import type { Rules } from '../src/game/rules';
+import { nextFix } from '../src/game/ships';
 import { seaOf } from '../src/game/night';
 import { quote, siteRefusal, trackCells } from '../src/game/build';
 import { canUse, place, setFacing, setLens, type Session } from '../src/game/session';
@@ -40,13 +42,11 @@ interface LaneTable {
 /** One night's danger, tabulated by distance along the lane and drift off it. */
 export class Chart {
   private readonly lanes: LaneTable[];
-  private readonly fog: number;
   private readonly drift: number;
   private readonly sight = new Map<number, Uint8Array[]>();
 
-  constructor(private readonly w: World, def: NightDef, private readonly fixTime: number, private readonly berth: number, private readonly runs = 8) {
-    const sea = seaOf(def, fixTime);
-    this.fog = rangeFactor(def);
+  constructor(private readonly w: World, private readonly def: NightDef, private readonly rules: Rules, private readonly berth: number, private readonly runs = 8) {
+    const sea = seaOf(def, rules);
     this.drift = Math.hypot(sea.currentX, sea.currentY);
     const ux = sea.currentX / this.drift;
     const uy = sea.currentY / this.drift;
@@ -84,7 +84,7 @@ export class Chart {
 
   /** A light as unit vectors for every moment of the turn, so the inner loop needs no trigonometry. */
   private light(b: Item): Beam {
-    const lens = b.kind === 'lamp' ? LENS[b.lens] : { beams: 1, ...MIRROR };
+    const shine = shineOf(b.kind, b.lens, this.def);
     const turn = b.kind === 'lamp' ? OMEGA * STEP : 0;
     const cos = new Float32Array(TURN);
     const sin = new Float32Array(TURN);
@@ -93,14 +93,14 @@ export class Chart {
       sin[k] = Math.sin(b.facing + turn * k);
     }
     return {
-      ...worksAt(b.kind, b.cell), site: cellIndex(cellsOf(b.kind, b.cell).at(-1)!), cos, sin, twin: lens.beams === 2,
-      edge: Math.cos(lens.halfArc) ** 2, reach: (lens.range * this.fog) ** 2, on: null,
+      ...worksAt(b.kind, b.cell), site: cellIndex(cellsOf(b.kind, b.cell).at(-1)!), cos, sin, twin: shine.beams === 2,
+      edge: Math.cos(shine.halfArc) ** 2, reach: shine.range ** 2, on: null,
     };
   }
 
   /** Expected groundings, and a smoother score that also dislikes being lost near rock. */
   judge(items: readonly Item[]): { trouble: number; score: number; hidden: number } {
-    const { fixTime, drift, runs } = this;
+    const { drift, runs, rules: { fixTime } } = this;
     const lamps = items.filter((b) => b.kind === 'lamp').map((b) => this.light(b));
     const mirrors = items.filter((b) => b.kind === 'mirror').map((b) => {
       const m = this.light(b);
@@ -134,8 +134,7 @@ export class Chart {
             for (let n = 0; n < beams.length && !lit; n++) {
               lit = falls(beams[n]!, x, y, k % TURN) && this.seen(beams[n]!.site, li, i, x, y);
             }
-            if (lit) fix = Math.max(fix, fixTime);
-            else if (!back) fix = Math.max(0, fix - STEP);
+            fix = nextFix(fix, lit, back, fixTime, STEP);
             lost = fix > 0 ? 0 : lost + STEP;
             const hold = Math.min(1, lost / ramp);
             if (hold > 0) off += drift * hold * STEP;
@@ -251,7 +250,7 @@ export function build(s: Session, style: Style, r: () => number): void {
 /** Anneal, build the best plan found, and return the trouble it expects. */
 function search(s: Session, style: Style, r: () => number, berth: number, forget: number): number {
   const w = s.world;
-  const chart = new Chart(w, s.def, s.mods.fixTime - forget, berth);
+  const chart = new Chart(w, s.def, { ...s.rules, fixTime: s.rules.fixTime - forget }, berth);
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
   const pool = { lamp: sites(s, 'lamp', 420), mirror: sites(s, 'mirror', 420), buoy: sites(s, 'buoy', 70), field: [] };
   const shore = sites(s, 'mirror', 240);
@@ -265,10 +264,10 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
     const was = b.id === null ? undefined : old.get(b.id);
     if (was) return sum + Math.max(0, LENS[b.lens].cost - LENS[was.lens].cost);
     const lay = b.kind === 'buoy' ? 0 : track.get(cellIndex(b.cell)) ?? JETTY_COST;
-    return sum + COST[b.kind] + lay + LENS[b.lens].cost;
+    return sum + s.rules.cost[b.kind] + lay + LENS[b.lens].cost;
   }, 0);
   const burn = (items: readonly Item[]): number =>
-    Math.max(0, items.reduce((n, b) => n + (b.kind === 'lamp' ? LENS[b.lens].upkeep : 0), 0) - s.mods.upkeepOff);
+    Math.max(0, items.reduce((n, b) => n + (b.kind === 'lamp' ? LENS[b.lens].upkeep : 0), 0) - s.rules.upkeepOff);
   const legal = (items: readonly Item[], b: Item): boolean => items.every((o) => o === b
     || (!cellsOf(o.kind, o.cell).some((c) => cellsOf(b.kind, b.cell).some((d) => near(c, d) === 0)) && (o.kind !== 'lamp' || b.kind !== 'lamp' || near(o.cell, b.cell) >= 2)));
   const energy = (items: readonly Item[]): number => {
