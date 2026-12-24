@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Building, BuildKind, LensKind } from './types';
 import { COST, JETTY_COST, LENS, MAX_BUOYS, MAX_LAMPS } from './tuning';
-import { fieldYield, harvest, quote, REFUSAL_TEXT, route, upkeep } from './build';
+import { fieldYield, harvest, quote, REFUSAL_TEXT, route, trackPrice, upkeep } from './build';
 import { RULES } from './rules';
 import { buildWorld } from './world';
 import { rng } from './rng';
@@ -99,7 +99,7 @@ describe('what may be built where', () => {
 
   it('prices track by distance, reuses what is laid, and bridges to islets by jetty', () => {
     const q = quote(w, [], 999, 'lamp', at(34, 5));
-    expect(q).toMatchObject({ newTrack: 5, cost: COST.lamp + 5, jetty: false });
+    expect(q).toMatchObject({ newTrack: 5, cost: COST.lamp + 4, jetty: false });
     expect(q.path[0]).toEqual(at(39, 5));
     expect(q.path.at(-1)).toEqual(at(34, 5));
     const laid = { ...building('lamp', at(34, 5)), path: q.path };
@@ -107,6 +107,16 @@ describe('what may be built where', () => {
     expect(quote(w, [], 999, 'lamp', at(7, 21))).toMatchObject({ jetty: true, path: [], cost: COST.lamp + JETTY_COST });
     const round = route(w, [], at(20, 2))!; // the ridge is in the way
     expect(round.path.every((c) => w.ground[c.row * 40 + c.col] === 'land')).toBe(true);
+  });
+
+  it('charges three quarters of an oil a square, in whole oil, and never less for going further', () => {
+    const prices = Array.from({ length: 41 }, (_, n) => trackPrice(n));
+    expect(prices.slice(0, 13)).toEqual([0, 1, 2, 2, 3, 4, 5, 5, 6, 7, 8, 8, 9]);
+    prices.forEach((p, n) => {
+      expect(Math.abs(p - n * 0.75)).toBeLessThanOrEqual(0.5);
+      if (n > 0) expect(p).toBeGreaterThanOrEqual(prices[n - 1]!);
+    });
+    expect(JETTY_COST).toBe(Math.round(10 * 0.75));
   });
 
   it('counts harvest and upkeep', () => {
@@ -162,24 +172,24 @@ describe('refunds', () => {
   it('give everything back the same day and half later', () => {
     let s = fresh();
     const b = place(s, 'lamp', at(34, 5))!;
-    expect(s.oil).toBe(200 - 25);
+    expect(s.oil).toBe(200 - 24);
     remove(s, b.id);
     expect(s.oil).toBe(200);
     place(s, 'lamp', at(34, 5));
     s = tomorrow(s);
     expect(refundFor(s, s.buildings[0]!)).toBe(12);
     remove(s, s.buildings[0]!.id);
-    expect(s.oil).toBe(175 + 12);
+    expect(s.oil).toBe(176 + 12);
   });
 
   it('never let track outlive the building that paid for it', () => {
     const s = fresh();
-    const far = place(s, 'lamp', at(29, 5))!; // 20 + 10 track
+    const far = place(s, 'lamp', at(29, 5))!; // 20 + 8 for ten squares of track
     const near = place(s, 'mirror', at(30, 5))!; // 12, on the lamp's track
-    expect(s.oil).toBe(200 - 30 - 12);
+    expect(s.oil).toBe(200 - 28 - 12);
     remove(s, far.id);
-    expect(s.oil).toBe(200 - 12 - 9); // nine cells still carry the mirror
-    expect(near.paid).toBe(21);
+    expect(s.oil).toBe(200 - 12 - 7); // nine of the ten squares still carry the mirror
+    expect(near.paid).toBe(19);
     remove(s, near.id);
     expect(s.oil).toBe(200);
   });
@@ -219,13 +229,13 @@ describe('refunds', () => {
 
   it('cannot launder old spending through a new building', () => {
     let s = fresh();
-    place(s, 'lamp', at(29, 5)); // 30
+    place(s, 'lamp', at(29, 5)); // 28
     s = tomorrow(s);
     const start = s.oil;
     const m = place(s, 'mirror', at(30, 5))!;
     remove(s, 1);
     remove(s, m.id);
-    expect(s.oil).toBe(start + 15);
+    expect(s.oil).toBe(start + 14);
   });
 });
 
@@ -247,7 +257,7 @@ describe('lenses', () => {
     setLens(s, old.id, 'twin');
     expect(refundFor(s, old)).toBe(LENS.twin.cost + 12);
     setLens(s, old.id, 'standard');
-    expect([s.oil, old.paid]).toEqual([oil, 25]);
+    expect([s.oil, old.paid]).toEqual([oil, 24]);
   });
 
   it('sell for half once they have burned a night, and never for a profit', () => {
@@ -265,7 +275,7 @@ describe('lenses', () => {
       expect(s.oil + refundFor(s, b)).toBeLessThanOrEqual(start + 19);
     }
     setLens(s, b.id, 'twin');
-    expect([s.oil, b.paid]).toEqual([start, 39]);
+    expect([s.oil, b.paid]).toEqual([start, 38]);
   });
 
   it('that came with the coast cannot be sold for oil', () => {

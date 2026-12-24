@@ -54,7 +54,8 @@ Ships bring it, building costs it, lamps burn it, and your hand burns it.
 | Bell buoy | 20 | Ships nearby keep their course by ear, in shadow and in fog |
 | Colza field | 12 + track | Oil every dawn. Better beside other fields. Meadow only |
 
-Track runs from the harbour and is priced by distance, so remote headlands cost more.
+Track runs from the harbour at 3 oil for 4 squares, so remote headlands cost more. An islet is reached
+by a jetty, for 8.
 
 **A lighthouse stands where you put its foot, and shines from its lantern**, one square further
 north. The foot needs low ground, and track is priced to it; reach and shadow are measured from the

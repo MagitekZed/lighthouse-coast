@@ -75,8 +75,9 @@ export const COST: Readonly<Record<BuildKind, number>> = {
   buoy: 20,
   field: 12,
 };
-export const TRACK_COST = 1;
-export const JETTY_COST = 10;
+/** Oil a square. A stretch is priced whole and rounded: see `trackPrice`. */
+export const TRACK_COST = 0.75;
+export const JETTY_COST = 8;
 export const FIELD_YIELD = 3;
 /** Extra yield per neighbouring field, up to two neighbours. */
 export const FIELD_NEIGHBOUR = 1;

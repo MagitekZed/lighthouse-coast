@@ -11,7 +11,7 @@ import { shineOf } from '../src/game/light';
 import type { Rules } from '../src/game/rules';
 import { nextFix } from '../src/game/ships';
 import { seaOf } from '../src/game/night';
-import { quote, siteRefusal, trackCells } from '../src/game/build';
+import { quote, siteRefusal, trackCells, trackPrice } from '../src/game/build';
 import { canUse, place, setFacing, setLens, type Session } from '../src/game/session';
 import { cellCentre, cellIndex, cellsOf, hazardDistance, laneAt, worksAt, type World } from '../src/game/world';
 
@@ -263,7 +263,8 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
   const cost = (items: readonly Item[]): number => items.reduce((sum, b) => {
     const was = b.id === null ? undefined : old.get(b.id);
     if (was) return sum + Math.max(0, LENS[b.lens].cost - LENS[was.lens].cost);
-    const lay = b.kind === 'buoy' ? 0 : track.get(cellIndex(b.cell)) ?? JETTY_COST;
+    const squares = track.get(cellIndex(b.cell));
+    const lay = b.kind === 'buoy' ? 0 : squares === undefined ? JETTY_COST : trackPrice(squares);
     return sum + s.rules.cost[b.kind] + lay + LENS[b.lens].cost;
   }, 0);
   const burn = (items: readonly Item[]): number =>

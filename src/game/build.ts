@@ -119,6 +119,9 @@ export function siteRefusal(w: World, buildings: readonly Building[], kind: Buil
   return lanternRefusal(w, buildings, cell);
 }
 
+/** Oil for this many new squares of track. */
+export const trackPrice = (squares: number): number => Math.round(squares * TRACK_COST);
+
 export function quote(
   w: World, buildings: readonly Building[], oil: number, kind: BuildKind, cell: Cell, rules: Rules = RULES,
 ): Quote {
@@ -128,7 +131,7 @@ export function quote(
     return { cost: base, path: [], jetty: false, newTrack: 0, refusal: refusal ?? (oil < base ? 'oil' : null) };
   }
   const r = route(w, buildings, cell);
-  const cost = base + (r ? r.fresh * TRACK_COST : JETTY_COST);
+  const cost = base + (r ? trackPrice(r.fresh) : JETTY_COST);
   return { cost, path: r?.path ?? [], jetty: !r, newTrack: r?.fresh ?? 0, refusal: oil < cost ? 'oil' : null };
 }
 

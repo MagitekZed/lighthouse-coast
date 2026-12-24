@@ -1,9 +1,9 @@
 // A sitting at one coast: day -> dusk -> night -> dawn, and what carries over.
 // The app sends commands in; renderer, UI and audio only read.
 import type { BuildKind, Building, Cell, HintDef, LensKind, MapDef, NightDef, Shoal, Unlock, Vec2 } from './types';
-import { DAWN_TIME, DUSK_TIME, LENS, PERIOD, TAU, TRACK_COST } from './tuning';
+import { DAWN_TIME, DUSK_TIME, LENS, PERIOD, TAU } from './tuning';
 import { buildWorld, cellIndex, worksAt, type World } from './world';
-import { harvest, quote, upkeep, type Quote } from './build';
+import { harvest, quote, trackPrice, upkeep, type Quote } from './build';
 import { forecastNight, type Forecast } from './forecast';
 import { lineOfSight } from './geometry';
 import { shineOf } from './light';
@@ -256,7 +256,7 @@ function salvage(s: Session, b: Building): { refund: number; debts: Map<Building
   const own = b.path.map(cellIndex).filter((k) => k !== harbour).map(users).filter((u) => u[0] === b);
   const heirs = own.flatMap((u) => u.slice(1, 2));
   const track = b.paid - s.rules.cost[b.kind] - LENS[b.lens].cost;
-  const freed = (own.length - heirs.length) * TRACK_COST;
+  const freed = trackPrice(own.length - heirs.length);
   const tied = heirs.length > 0 ? Math.max(0, track - freed) : 0;
   const owed = !sells ? Math.min(worth, tied) : old > 0 ? Math.floor(tied / 2) : tied;
   const debts = new Map<Building, number>();
