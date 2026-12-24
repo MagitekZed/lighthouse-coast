@@ -3,10 +3,12 @@ import type { BuildKind, Building, Cell } from './types';
 import {
   COLS, COST, FIELD_NEIGHBOUR, FIELD_YIELD, JETTY_COST, LENS, MAX_BUOYS, MAX_LAMPS, TRACK_COST,
 } from './tuning';
-import { cellIndex, inBounds, type World } from './world';
+import { cellIndex, cellsOf, inBounds, type World } from './world';
 
 export type Refusal =
-  | 'water' | 'land' | 'ridge' | 'reef' | 'taken' | 'meadow' | 'harbour' | 'crowded' | 'too-many' | 'oil' | 'chart';
+  | 'water' | 'land' | 'ridge' | 'reef' | 'taken' | 'meadow' | 'harbour' | 'crowded' | 'too-many' | 'oil' | 'chart'
+  // The foot may stand here, but the lantern above it may not.
+  | 'top' | 'shadow' | 'overhead';
 
 export const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   water: 'Needs dry land',
@@ -20,6 +22,9 @@ export const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   'too-many': 'This coast has as many as it can take',
   oil: 'Not enough oil',
   chart: 'Off the chart',
+  top: 'Too close to the top of the chart',
+  shadow: 'High ground would block its light',
+  overhead: 'No room above for the lantern',
 };
 
 export interface Quote {
@@ -76,28 +81,47 @@ export function route(w: World, buildings: readonly Building[], to: Cell): { pat
   return { path, fresh: path.filter((c) => !laid.has(cellIndex(c))).length };
 }
 
-export function quote(w: World, buildings: readonly Building[], oil: number, kind: BuildKind, cell: Cell): Quote {
-  const no = (refusal: Refusal): Quote => ({ cost: COST[kind], path: [], jetty: false, newTrack: 0, refusal });
-  if (!inBounds(cell)) return no('chart');
+const filled = (buildings: readonly Building[], k: number): boolean =>
+  buildings.some((b) => cellsOf(b.kind, b.cell).some((c) => cellIndex(c) === k));
+
+/** Why a tower with its foot here could not hold up a working lantern; null if it could. */
+function lanternRefusal(w: World, others: readonly Building[], foot: Cell): Refusal | null {
+  const top = cellsOf('lamp', foot).at(-1)!;
+  if (!inBounds(top)) return 'top';
+  const k = cellIndex(top);
+  if (k === cellIndex(w.map.harbour)) return 'harbour';
+  if (w.ground[k] === 'ridge') return 'shadow';
+  return filled(others, k) ? 'overhead' : null;
+}
+
+/** Why this may not stand here, whatever oil there is; null if it may. */
+export function siteRefusal(w: World, buildings: readonly Building[], kind: BuildKind, cell: Cell): Refusal | null {
+  if (!inBounds(cell)) return 'chart';
   const k = cellIndex(cell);
   const ground = w.ground[k]!;
-  if (k === cellIndex(w.map.harbour)) return no('harbour');
-  if (buildings.some((b) => cellIndex(b.cell) === k)) return no('taken');
-  if (ground === 'reef') return no('reef');
-  if (ground === 'ridge') return no('ridge');
+  if (k === cellIndex(w.map.harbour)) return 'harbour';
+  if (filled(buildings, k)) return 'taken';
+  if (ground === 'reef') return 'reef';
+  if (ground === 'ridge') return 'ridge';
   if (kind === 'buoy') {
-    if (ground !== 'water') return no('land');
-    if (buildings.filter((b) => b.kind === 'buoy').length >= MAX_BUOYS) return no('too-many');
-    return { cost: COST.buoy, path: [], jetty: false, newTrack: 0, refusal: oil < COST.buoy ? 'oil' : null };
+    if (ground !== 'water') return 'land';
+    return buildings.filter((b) => b.kind === 'buoy').length >= MAX_BUOYS ? 'too-many' : null;
   }
-  if (ground !== 'land') return no('water');
-  if (kind === 'field' && !w.meadowCells.has(k)) return no('meadow');
-  if (kind === 'lamp') {
-    const lamps = buildings.filter((b) => b.kind === 'lamp');
-    if (lamps.length >= MAX_LAMPS) return no('too-many');
-    if (lamps.some((b) => Math.max(Math.abs(b.cell.col - cell.col), Math.abs(b.cell.row - cell.row)) < 2)) {
-      return no('crowded');
-    }
+  if (ground !== 'land') return 'water';
+  if (kind === 'field' && !w.meadowCells.has(k)) return 'meadow';
+  if (kind !== 'lamp') return null;
+  const lamps = buildings.filter((b) => b.kind === 'lamp');
+  if (lamps.length >= MAX_LAMPS) return 'too-many';
+  if (lamps.some((b) => Math.max(Math.abs(b.cell.col - cell.col), Math.abs(b.cell.row - cell.row)) < 2)) {
+    return 'crowded';
+  }
+  return lanternRefusal(w, buildings, cell);
+}
+
+export function quote(w: World, buildings: readonly Building[], oil: number, kind: BuildKind, cell: Cell): Quote {
+  const refusal = siteRefusal(w, buildings, kind, cell);
+  if (refusal || kind === 'buoy') {
+    return { cost: COST[kind], path: [], jetty: false, newTrack: 0, refusal: refusal ?? (oil < COST[kind] ? 'oil' : null) };
   }
   const r = route(w, buildings, cell);
   const cost = COST[kind] + (r ? r.fresh * TRACK_COST : JETTY_COST);

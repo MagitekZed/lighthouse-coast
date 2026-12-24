@@ -1,0 +1,160 @@
+// What a print has to supply. PixiRenderer decides what is on the chart, where it stands,
+// in what order and when; a print decides only how each thing is drawn. One print is one
+// way of drawing the whole game: see src/themes.
+import type { BufferImageSource, Container, Geometry, Shader, TextStyleOptions, TextureSource, UniformGroup, WebGLRenderer } from 'pixi.js';
+import type { Panel, ScreenPoint, View } from '../app/view';
+import type { Night } from '../game/night';
+import type { Session } from '../game/session';
+import type { LensKind } from '../game/types';
+import type { World } from '../game/world';
+import type { Field } from './field';
+import type { Name } from './names';
+import type { Pen } from './Pen';
+import type { LanePlan, PlannedLight } from './plan';
+import type { Afloat, Effect, EffectLives, Effects, HandPose, HullLengths, Wake } from './sailing';
+import type { TrackMap } from './track';
+
+/** World to css pixels: scale, then offset. */
+export interface Fit { readonly s: number; readonly x: number; readonly y: number }
+export interface Page {
+  readonly width: number;
+  readonly height: number;
+  readonly dpr: number;
+  readonly fit: Fit;
+  /** Where the panels lie over the chart, in world units. */
+  readonly panels: readonly Panel[];
+}
+
+/** Everything the renderer lends a print. It outlives the print, so none of it is the print's to destroy. */
+export interface Bench {
+  /** Uniforms every shader may read: see `PLATE` in glsl.ts. */
+  readonly frame: UniformGroup;
+  readonly mask: TextureSource;
+  readonly ghost: TextureSource;
+  readonly field: BufferImageSource;
+  readonly noise: BufferImageSource;
+  /** A unit square, for shaders that cover the page. */
+  readonly quad: Geometry;
+}
+
+export interface Tower {
+  /** Where its light leaves from. */
+  readonly x: number;
+  readonly y: number;
+  /** How far below that is the middle of the cell it stands in. */
+  readonly drop: number;
+  readonly bearing: number;
+  readonly lens: LensKind;
+  /** It has oil tonight. */
+  readonly live: boolean;
+  /** 0..1: how strongly the lantern burns; nothing by day. */
+  readonly lit: number;
+  readonly time: number;
+  readonly alpha: number;
+}
+
+/** The vocabulary of marks. World units throughout. */
+export interface Marks {
+  /** Bow to stern, as drawn. */
+  readonly hulls: HullLengths;
+  /** Symbols stand up from the page: nearer ones go in front, and the last row may overlap the frame. */
+  readonly upright: boolean;
+  /** The most that symbols are ever enlarged on a small chart: see `stature` in fit.ts. */
+  readonly tallest: number;
+  readonly effectLife: EffectLives;
+  readonly effectWords: ConstructorParameters<typeof Effects>[1];
+
+  // By day
+  reach(wash: Pen, pen: Pen, light: PlannedLight, w: World): void;
+  earshot(wash: Pen, x: number, y: number): void;
+  spot(pen: Pen, x: number, y: number, water: boolean): void;
+  forecast(pen: Pen, lanes: readonly LanePlan[], clock: number, alpha: number): void;
+  rehearse(pen: Pen, x: number, y: number, angle: number, far: number): void;
+  brackets(pen: Pen, x: number, y: number, why: 'hover' | 'selected' | 'placing'): void;
+  /** The ring that turns a light: `scale` is css pixels to a world unit. */
+  handle(pen: Pen, x: number, y: number, facing: number, strong: boolean, scale: number): void;
+  refused(pen: Pen, x: number, y: number): void;
+
+  // Built things
+  track(pen: Pen, cells: TrackMap, fresh: boolean): void;
+  jetty(pen: Pen, f: Field, x: number, y: number, alpha: number): void;
+  field(pen: Pen, x: number, y: number, alpha: number): void;
+  lighthouse(pen: Pen, t: Tower): void;
+  /** `glow` 0..1: how strongly it is throwing light right now; null where no lamp can ever strike it. */
+  mirror(pen: Pen, x: number, y: number, facing: number, glow: number | null, alpha: number): void;
+  buoy(pen: Pen, x: number, y: number, time: number, moving: boolean, alpha: number): void;
+  harbour(pen: Pen, w: World, f: Field, time: number, night: boolean): void;
+
+  // By night
+  /** `alpha` is how far night has closed over the forecast. */
+  lanes(pen: Pen, lanes: readonly { lane: World['lanes'][number]; path: readonly number[]; used: boolean }[], alpha: number): void;
+  wake(pen: Pen, wake: Wake, length: number, alpha: number): void;
+  /** The water a ship still knows, from its middle to exactly where that runs out. */
+  course(pen: Pen, path: readonly number[], length: number, short: boolean): void;
+  drift(pen: Pen, path: readonly number[], length: number): void;
+  ship(pen: Pen, at: Afloat, n: Night, moving: boolean): void;
+  hand(pen: Pen, pose: HandPose, clock: number): void;
+  wreck(pen: Pen, x: number, y: number, scale: number, alpha: number): void;
+  /** `t` runs 0 to 1 over its life, `out` the same but easing. */
+  effect(pen: Pen, e: Effect, t: number, out: number): void;
+}
+
+/** The few words printed on the chart that change: forecast shares, pay, and what a print cries out. */
+export interface NoteStyle {
+  readonly type: Partial<TextStyleOptions>;
+  readonly halo: number;
+  size(scale: number): number;
+  /** Fill, then halo. */
+  readonly shareDay: readonly [number, number];
+  readonly shareNight: readonly [number, number];
+  /** Room for each figure of a share, as a part of its height. */
+  readonly wide: number;
+  /** How far a cross reaches from its middle, in world units. */
+  readonly cross: number;
+  /** `clear` is the least room, in css pixels, that a word needs from what it is about. */
+  shout(e: Effect, t: number, at: ScreenPoint, clear: number): { fill: number; halo: number; alpha: number; big: number; y: number };
+}
+
+/** Time as one frame sees it. `run` is nothing while paused; `still` is reduced motion. */
+export interface Moment { readonly run: number; readonly still: boolean; readonly alpha: number }
+
+export interface Print {
+  /** Behind everything. */
+  readonly ground: number;
+  /** How fast the memory of a beam fades. */
+  readonly fade: number;
+  readonly marks: Marks;
+  readonly notes: NoteStyle;
+  /** Drawn to the mask: r is how brightly each pixel is lit. */
+  readonly light: Container;
+  /** Drawn to the page. */
+  readonly scene: Container;
+  /** Washes, marks, and whatever the keeper is handling. The last two may be one pen. */
+  readonly wash: Pen;
+  readonly pen: Pen;
+  readonly top: Pen;
+  /** Shaders that read the fading memory of the beams, which is a different texture every frame. */
+  readonly remembering: readonly Shader[];
+
+  /** `title`: the chart is only the picture behind the title. */
+  fit(width: number, height: number, title: boolean): Fit;
+  /** Another coast. */
+  load(w: World, f: Field): void;
+  /** Another size of page. */
+  lay(page: Page): void;
+  /** Before anything is drawn: bring whatever is drawn seldom up to date. */
+  prepare(s: Readonly<Session>, view: Readonly<View>): void;
+  /** Fill `light`. `lit` is null while no lamp burns, `plan` what the lamp in hand would light. */
+  cast(w: World, lit: Night | null, plan: PlannedLight | null, moment: Moment): void;
+  /** Names as they are printed now, for other lettering to keep off. */
+  readonly names: readonly Name[];
+  /** How much of the chart along each edge its frame hides, in world units. */
+  readonly rim: number;
+  /** Anything else to draw off the page once the light is known. */
+  extra?(renderer: WebGLRenderer): void;
+  /** After the marks, before the page is printed. */
+  finish?(s: Readonly<Session>, effects: Effects, moment: Moment): void;
+  /** The browser lost what was drawn on 2D canvases. */
+  reprint(): void;
+  destroy(): void;
+}

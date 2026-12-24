@@ -1,10 +1,20 @@
 // Chart symbols for everything the keeper builds, and for what the sea keeps.
-import { BUOY_RADIUS, CELL, TAU } from '../game/tuning';
-import type { Cell, LensKind, ShipKind } from '../game/types';
-import type { World } from '../game/world';
-import { gradient, sample, type Field } from './field';
-import { INK, type Ink } from './palette';
-import { arcPoints, type Pen } from './Pen';
+import { BUOY_RADIUS, CELL, TAU } from '../../game/tuning';
+import type { LensKind, ShipKind } from '../../game/types';
+import type { World } from '../../game/world';
+import type { Field } from '../../render/field';
+import type { Ink } from '../../render/ink';
+import { seaward } from '../../render/lay';
+import type { Lettering } from '../../render/names';
+import { arcPoints, type Pen } from '../../render/Pen';
+import type { Tower } from '../../render/print';
+import type { HullLengths } from '../../render/sailing';
+import { layTrack, type TrackMap } from '../../render/track';
+import { INK } from './palette';
+
+/** Ground each symbol covers, for names to keep off. */
+export const STANDS: Lettering['stands'] = { lamp: [15, 15, 21], mirror: [15, 15, 15], buoy: [11, 20, 13], field: [21, 21, 21] };
+export const TALLEST = 2;
 
 /** The magenta flare that marks a light on a real chart. */
 function flare(pen: Pen, length: number, width: number, tint: Ink, alpha: number): void {
@@ -20,16 +30,32 @@ const FLARE: Readonly<Record<LensKind, readonly [number, number]>> = {
   standard: [33, 11], twin: [28, 10], long: [47, 8.5],
 };
 
-export function lighthouse(pen: Pen, x: number, y: number, bearing: number, lens: LensKind, live: boolean, alpha = 1): void {
+/** How far below the middle of its cell a tower stands, in world units. */
+const FOOTING = 9;
+/** The landmark sign for a tower: upright on its ground line, and as tall as its light is far from its foot. */
+function tower(pen: Pen, x: number, y: number, foot: number, alpha: number): void {
+  const sides = [-3, 8, 3, 8, 5.6, foot, -5.6, foot];
+  pen.stand(x, y);
+  pen.path(sides, 5, INK.paper, alpha, alpha, true);
+  pen.path([-10, foot, 10, foot], 5, INK.paper, alpha);
+  pen.fill(sides, INK.paper, alpha);
+  // Shaded with fine upright rules, as an engraver would.
+  for (const [a, b, w] of [[2.2, 4.1, 1.3], [0.7, 1.5, 0.8]] as const) pen.line(a, 9, b, foot, w, INK.main, alpha * 0.85);
+  pen.path(sides, 1.5, INK.main, alpha, alpha, true);
+  pen.path([-10, foot, 10, foot], 1.8, INK.main, alpha);
+}
+
+export function lighthouse(pen: Pen, { x, y, drop, bearing, lens, live, alpha }: Tower): void {
   const beams = lens === 'twin' ? 2 : 1;
   const [length, width] = FLARE[lens];
+  tower(pen, x, y, (drop + FOOTING) / pen.stature, alpha);
   if (live) {
     for (let k = 0; k < beams; k++) {
-      pen.at(x, y, bearing + (k * TAU) / beams);
+      pen.stand(x, y, bearing + (k * TAU) / beams);
       flare(pen, length, width, INK.magenta, alpha * 0.92);
     }
   }
-  pen.at(x, y);
+  pen.stand(x, y);
   pen.disc(0, 0, 9.6, INK.paper, alpha);
   pen.ring(0, 0, 8.4, 2.3, INK.main, alpha);
   if (lens !== 'standard') pen.ring(0, 0, 5.1, 0.9, INK.main, alpha * 0.8);
@@ -38,9 +64,8 @@ export function lighthouse(pen: Pen, x: number, y: number, bearing: number, lens
   pen.home();
 }
 
-/** `glow` 0..1: how strongly it is throwing light right now; null where no lamp can ever strike it. */
-export function mirror(pen: Pen, x: number, y: number, facing: number, glow: number | null, alpha = 1): void {
-  pen.at(x, y, facing);
+export function mirror(pen: Pen, x: number, y: number, facing: number, glow: number | null, alpha: number): void {
+  pen.stand(x, y, facing);
   if (glow !== null) {
     pen.fill([9, -5, 26, 0, 9, 5], INK.magenta, alpha * (0.25 + 0.75 * glow));
     pen.path([9, -5, 26, 0, 9, 5], 1, INK.magenta, alpha, alpha, true);
@@ -52,7 +77,7 @@ export function mirror(pen: Pen, x: number, y: number, facing: number, glow: num
 }
 
 /** Bell buoy: chart diamond on its mooring, with earshot rippling out. */
-export function buoy(pen: Pen, x: number, y: number, time: number, moving: boolean, alpha = 1): void {
+export function buoy(pen: Pen, x: number, y: number, time: number, moving: boolean, alpha: number): void {
   for (let i = 0; i < 56; i++) {
     const a = (i / 56) * TAU;
     pen.path(arcPoints(x, y, BUOY_RADIUS, a, a + TAU / 112), 1.1, INK.quiet, alpha * 0.8);
@@ -62,7 +87,7 @@ export function buoy(pen: Pen, x: number, y: number, time: number, moving: boole
     pen.ring(x, y, 12 + (BUOY_RADIUS - 12) * t, 1.1, INK.quiet, alpha * Math.sin(Math.PI * Math.min(1, t * 1.15)) * 0.5);
   }
   const lean = moving ? Math.sin(time * 1.7 + x) * 0.14 : 0;
-  pen.at(x, y + 7, lean);
+  pen.stand(x, y + 7, lean);
   pen.shape([0, -25, 5.6, -14.5, 0, -4, -5.6, -14.5], INK.magenta, INK.main, 1.4, alpha);
   pen.disc(0, 0, 3.4, INK.paper, alpha);
   pen.ring(0, 0, 3, 1.5, INK.main, alpha);
@@ -71,7 +96,7 @@ export function buoy(pen: Pen, x: number, y: number, time: number, moving: boole
   pen.home();
 }
 
-export function colza(pen: Pen, x: number, y: number, alpha = 1): void {
+export function colza(pen: Pen, x: number, y: number, alpha: number): void {
   const h = CELL / 2 - 1.5;
   pen.at(x, y);
   pen.fill([-h, -h, h, -h, h, h, -h, h], INK.soil, alpha);
@@ -84,63 +109,12 @@ export function colza(pen: Pen, x: number, y: number, alpha = 1): void {
   pen.home();
 }
 
-/** Chart railway: a line with cross ties, turning corners properly. */
-export function track(pen: Pen, cells: ReadonlyMap<number, readonly (readonly [number, number])[]>, centre: (k: number) => Cell, bed: Ink, line: Ink, alpha = 1): void {
-  for (const pass of [0, 1]) {
-    for (const [key, dirs] of cells) {
-      const c = centre(key);
-      const x = (c.col + 0.5) * CELL;
-      const y = (c.row + 0.5) * CELL;
-      const h = CELL / 2;
-      const [p, q] = dirs;
-      const bend = dirs.length === 2 && p![0] * q![0] + p![1] * q![1] === 0;
-      if (bend) {
-        const cx = (p![0] + q![0]) * h;
-        const cy = (p![1] + q![1]) * h;
-        const from = Math.atan2(p![1] * h - cy, p![0] * h - cx);
-        let to = Math.atan2(q![1] * h - cy, q![0] * h - cx);
-        if (to - from > Math.PI) to -= TAU;
-        if (from - to > Math.PI) to += TAU;
-        if (pass === 0) pen.arc(x + cx, y + cy, h, 5.5, from, to, bed, alpha);
-        else {
-          pen.arc(x + cx, y + cy, h, 1.5, from, to, line, alpha);
-          for (let i = 0; i < 3; i++) {
-            const a = from + ((to - from) * (i + 0.5)) / 3;
-            const ux = Math.cos(a);
-            const uy = Math.sin(a);
-            pen.line(x + cx + ux * (h - 2.6), y + cy + uy * (h - 2.6), x + cx + ux * (h + 2.6), y + cy + uy * (h + 2.6), 1.2, line, alpha);
-          }
-        }
-        continue;
-      }
-      for (const [dx, dy] of dirs) {
-        if (pass === 0) pen.path([x, y, x + dx * h, y + dy * h], 5.5, bed, alpha);
-        else {
-          pen.path([x, y, x + dx * h, y + dy * h], 1.5, line, alpha);
-          for (const t of [5, 15]) {
-            const tx = x + dx * t;
-            const ty = y + dy * t;
-            pen.line(tx - dy * 2.6, ty - dx * 2.6, tx + dy * 2.6, ty + dx * 2.6, 1.2, line, alpha);
-          }
-        }
-      }
-    }
-  }
-}
+/** Chart railway: a line with cross ties. */
+const GAUGE = { bed: 5.5, rail: 1.5, tie: 2.6, tieWidth: 1.2 };
+export const track = (pen: Pen, cells: TrackMap, fresh: boolean): void => (fresh
+  ? layTrack(pen, cells, GAUGE, INK.paper, INK.magenta, 0.95) : layTrack(pen, cells, GAUGE, INK.trackBed, INK.track));
 
-/** Direction from a point on land to the nearest open water, and how far it is. */
-export function seaward(f: Field, x: number, y: number): { angle: number; reach: number } {
-  let px = x;
-  let py = y;
-  for (let i = 0; i < 60 && sample(f.land, px, py) < 3; i++) {
-    const g = gradient(f.land, px, py, 5);
-    px += g.x * 4;
-    py += g.y * 4;
-  }
-  return { angle: Math.atan2(py - y, px - x), reach: Math.hypot(px - x, py - y) };
-}
-
-export function jetty(pen: Pen, f: Field, x: number, y: number, alpha = 1): void {
+export function jetty(pen: Pen, f: Field, x: number, y: number, alpha: number): void {
   const { angle, reach } = seaward(f, x, y);
   const end = reach + 16;
   pen.at(x, y, angle);
@@ -192,8 +166,8 @@ export function harbour(pen: Pen, w: World, f: Field, time: number, night: boole
 }
 
 /** Dangerous wreck: hull line, three masts, dotted limit. */
-export function wreck(pen: Pen, x: number, y: number, scale = 1, alpha = 1): void {
-  pen.at(x, y, 0, scale);
+export function wreck(pen: Pen, x: number, y: number, scale: number, alpha: number): void {
+  pen.stand(x, y, 0, scale);
   for (let i = 0; i < 22; i++) {
     const a = (i / 22) * TAU;
     pen.disc(Math.cos(a) * 17, Math.sin(a) * 10.5, 1.15, INK.main, alpha);
@@ -217,7 +191,7 @@ const curve = (l: number, w: number, bow: number, stern: number): number[] => {
   for (let i = top.length - 4; i >= 0; i -= 2) p.push(top[i]!, top[i + 1]!);
   return p;
 };
-export const HULL_LENGTH: Readonly<Record<ShipKind, number>> = { sloop: 28, packet: 37, freighter: 45 };
+export const HULL_LENGTH: HullLengths = { sloop: 28, packet: 37, freighter: 45 };
 const HULL_SCALE = 1.2;
 const HULLS: Readonly<Record<ShipKind, number[]>> = {
   sloop: curve(23, 9.5, 0.62, 0.55),
@@ -228,7 +202,7 @@ const HULLS: Readonly<Record<ShipKind, number[]>> = {
 /** Hull seen from above. Pale by night, inked by day; the deck tells the kinds apart. */
 export function hull(pen: Pen, kind: ShipKind, x: number, y: number, heading: number, heel: number, body: number): void {
   const p = HULLS[kind];
-  pen.at(x, y, heading, HULL_SCALE, HULL_SCALE * (1 - heel * 0.45));
+  pen.stand(x, y, heading, HULL_SCALE, HULL_SCALE * (1 - heel * 0.45));
   pen.fill(p, INK.main, body);
   pen.fill(p, INK.shade, 1 - body);
   pen.path(p, 1.6, INK.main, 1, 1, true);

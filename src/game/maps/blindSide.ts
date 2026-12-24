@@ -22,12 +22,12 @@ export const blindSide: MapDef = {
   harbour: { col: 5, row: 18 },
   lanes: [{ name: 'The Throat', points: pts(1230, 0, 1190, 190, 1070, 310, 920, 380, 870, 520, 840, 650, 700, 710, 480, 700, 275, 745) }],
   nights: [
-    night(135, 14, 'clear', sail(0, 'sloop', 3)),
-    night(135, 14, 'clear', sail(0, 'sloop', 5)),
+    night(135, 13, 'clear', sail(0, 'sloop', 3)),
+    night(135, 13, 'clear', sail(0, 'sloop', 5)),
     night(135, 16, 'clear', sail(0, 'sloop', 6)),
     night(150, 25, 'clear', sail(0, 'sloop', 9)),
   ],
-  startOil: 60, stipend: 14, lives: 5, unlocks: ['lamp', 'twin', 'mirror'], steadyLamps: 2,
+  startOil: 54, stipend: 17, lives: 5, unlocks: ['lamp', 'twin', 'mirror'], steadyLamps: 2,
   labels: [
     { text: 'The Throat', x: 1085, y: 185, kind: 'water', size: 28, angle: 1.45 },
     { text: 'Gaunt Head', x: 670, y: 470, kind: 'land', size: 22 },
@@ -39,7 +39,7 @@ export const blindSide: MapDef = {
     { text: 'The Beads', x: 640, y: 800, kind: 'water', size: 18 },
   ],
   hints: [
-    { night: 0, when: 'day', text: 'Light cannot cross the hatched ridges. Look for water they leave in shadow.', at: { x: 780, y: 560 } },
+    { night: 0, when: 'day', text: 'Light cannot cross the high ridges. Look for water they leave in shadow.', at: { x: 780, y: 560 } },
     { night: 0, when: 'placed', text: 'Lamps shine over low land. Only high ground stops them.' },
     { night: 1, when: 'day', text: 'A mirror throws on any light that strikes it. Stand one where a lamp can reach it.', at: { x: 780, y: 460 } },
     { night: 3, when: 'day', text: 'The current is stronger tonight. Lost ships drift further.' },

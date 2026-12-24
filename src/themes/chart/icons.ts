@@ -1,12 +1,12 @@
 // Chart symbols, drawn on a 32 unit square. Ink is currentColor; magenta is the light.
-import { svg } from './dom';
+import type { Art, IconName } from '../../ui/dress';
 
 const flare = (d: string): string => `<path d="${d}" fill="var(--magenta)"/>`;
 const ink = (d: string, w = 1.75): string =>
   `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
 const solid = (d: string): string => `<path d="${d}" fill="currentColor"/>`;
 
-const ICONS = {
+export const ICONS: Readonly<Record<IconName, string>> = {
   lamp: flare('M14 18C18 10 23 5 29 3C28 10 23 15 14 18Z') + '<circle cx="12" cy="20" r="3.2" fill="currentColor"/>' + ink('M12 13v-2M12 29v-2M5 20H3M7 15l-1.5-1.5M7 25l-1.5 1.5M17 25l1.5 1.5'),
   mirror: flare('M18 15L30 4L30 12Z') + ink('M9 7L23 24', 3) + ink('M3 27L15 16') + ink('M7 11l-3 1M11 16l-3 1M15 21l-3 1', 1.25),
   buoy: ink('M5 25h8M19 25h8') + '<circle cx="16" cy="25" r="2.6" fill="none" stroke="currentColor" stroke-width="1.75"/>' + solid('M10 21C13 19 12 9 16 9C20 9 19 19 22 21Z') + ink('M16 9V6M6 10c-1.5 2-1.5 5 0 7M26 10c1.5 2 1.5 5 0 7'),
@@ -26,12 +26,10 @@ const ICONS = {
   allHome: '<circle cx="16" cy="6.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/>' + ink('M16 9v18M10 14h12M5 19c1 6 6 8 11 8s10-2 11-8', 2),
   clockwork: '<circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="2"/>' + ink('M16 16V8M16 16v5M5 16h3M24 16h3', 2),
   steadyHand: ink('M12 28h9M13 28l1-14h5l1 14M13 14h7M14.5 14V9h4v5', 2) + ink('M22 11l6-2M22 8l5-4M11 11L5 9M11 8L6 4', 1.75),
-} as const;
-export type IconName = keyof typeof ICONS;
+};
 
-export const icon = (name: IconName, cls = 'icon'): SVGSVGElement => svg('0 0 32 32', ICONS[name], cls);
-
-/** One of the coast's lives. CSS puts the flame out. */
-export const lantern = (): SVGSVGElement =>
-  svg('0 0 20 28', '<path class="flame" d="M10 9.5c4 4.5 4.5 11.5 0 12.5c-4.5-1-4-8 0-12.5Z"/>'
-    + '<path d="M5 24V11l5-5 5 5v13ZM3.5 24h13M10 6V3M7.5 3h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>', 'lantern');
+export const LANTERN: Art = {
+  box: '0 0 20 28',
+  art: '<path class="flame" d="M10 9.5c4 4.5 4.5 11.5 0 12.5c-4.5-1-4-8 0-12.5Z"/>'
+    + '<path d="M5 24V11l5-5 5 5v13ZM3.5 24h13M10 6V3M7.5 3h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>',
+};

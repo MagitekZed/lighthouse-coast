@@ -54,7 +54,8 @@ export function risingShoals(
     if (x < 60 || y < 80 || x > WORLD_W - 60 || y > WORLD_H - 60) continue;
     if (hazardDistance(w, x, y) < radius + 30) continue;
     if (out.some((o) => Math.hypot(o.x - x, o.y - y) < 160)) continue;
-    if (buildings.some((b) => b.kind === 'buoy' && Math.hypot(b.x - x, b.y - y) < radius + 30)) continue;
+    // Buoys, and lanterns that hang over the water.
+    if (buildings.some((b) => Math.hypot(b.x - x, b.y - y) < radius + 30)) continue;
     if (w.lanes.some((l) => l.points.some((q) => Math.hypot(q.x - x, q.y - y) < radius + HULL + 12))) continue;
     out.push({ x, y, r: Math.round(radius), from: night });
   }

@@ -1,7 +1,11 @@
 // The mixing desk: buses, reverb, limiter, and the bookkeeping that frees every voice.
+import { Air } from './theory';
+
 export type Bus = 'music' | 'effects' | 'ui' | 'knell';
 
 const MAX_VOICES = 24;
+/** The music may never crowd out what the coast has to say. */
+const MAX_WITH_MUSIC = 16;
 /** How much of each bus reaches the reverb. The knell rings dry so that it can bypass the duck. */
 const SEND: Readonly<Record<Bus, number>> = { music: 0.7, effects: 0.65, ui: 0.08, knell: 0 };
 
@@ -99,6 +103,7 @@ export class Voice {
 
 export class Graph {
   readonly sea: GainNode;
+  readonly air = new Air();
   private readonly bus: Readonly<Record<Bus, GainNode>>;
   private readonly duckGain: GainNode;
   private readonly noise: AudioBuffer;
@@ -166,6 +171,7 @@ export class Graph {
 
   /** At the cap, ornaments are dropped and anything that `matters` takes the oldest voice. */
   voice(bus: Bus, pan: number, t: number, matters = false): Voice | null {
+    if (bus === 'music' && this.count >= MAX_WITH_MUSIC) return null;
     if (this.count >= MAX_VOICES) {
       if (!matters) return null;
       this.voices.find((v) => !v.cutShort && v.end < Infinity)?.cut(this.ctx.currentTime);

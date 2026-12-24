@@ -1,5 +1,6 @@
 // The shipping gate: bots play each coast start to finish through the real session.
-//   npx vite-node tools/solve.ts <mapId> [runs]
+//   npx vite-node tools/solve.ts <mapId> [runs] [seedSet]
+// Seed sets are other years at sea: a number tuned on one set has to hold on the next.
 import type { BuildKind, Building, Cell, MapDef, Ship, Vec2 } from '../src/game/types';
 import { BUOY_RADIUS, COLS, COST, DT, FOUNDER, LENS, OMEGA, SHIP, TAU } from '../src/game/tuning';
 import { lights } from '../src/game/light';
@@ -49,14 +50,13 @@ function plant(s: Session, count: number): void {
 
 /** Anything legal, near the ships, pointing anywhere. */
 function scatter(s: Session, r: () => number): void {
-  const land = sites(s, 'land', 320);
-  const water = sites(s, 'water', 160);
+  const near = { lamp: sites(s, 'lamp', 320), mirror: sites(s, 'mirror', 320), buoy: sites(s, 'buoy', 160) };
   for (let n = 0; n < 12 && r() < 0.85; n++) {
     const kinds = (['lamp', 'lamp', 'mirror', 'buoy', 'field'] as const).filter((k) => canUse(s, k) && s.oil >= COST[k]);
     if (kinds.length === 0) return;
     const kind = kinds[Math.floor(r() * kinds.length)]!;
-    const pool = kind === 'buoy' ? water : kind === 'field'
-      ? [...s.world.meadowCells].map((k) => ({ col: k % COLS, row: Math.floor(k / COLS) })) : land;
+    const pool = kind === 'field'
+      ? [...s.world.meadowCells].map((k) => ({ col: k % COLS, row: Math.floor(k / COLS) })) : near[kind];
     const cell = pool[Math.floor(r() * pool.length)];
     if (cell && quoteAt(s, kind, cell).cost + nightUpkeep(s) + LENS.standard.upkeep <= s.oil) place(s, kind, cell, r() * TAU);
   }
@@ -177,8 +177,8 @@ const median = (xs: readonly number[]): number => [...xs].sort((a, b) => a - b)[
 
 export interface Verdict { readonly gate: string; readonly pass: boolean; readonly detail: string }
 
-export function judge(map: MapDef, runs: number, log: (line: string) => void = () => {}): Verdict[] {
-  const seeds = Array.from({ length: runs }, (_, i) => (hash(map.id) + i * 101) >>> 0);
+export function judge(map: MapDef, runs: number, log: (line: string) => void = () => {}, seedSet = 0): Verdict[] {
+  const seeds = Array.from({ length: runs }, (_, i) => (hash(map.id) + (seedSet * 1000 + i) * 101) >>> 0);
   const first = newSession({ ...map, opensAtNight: false }).forecast;
   const fields = map.unlocks.includes('field');
   const show = (bot: Bot, o: Outcome): void => log(
@@ -234,12 +234,13 @@ export function judge(map: MapDef, runs: number, log: (line: string) => void = (
 function main(): void {
   const id = process.argv[2];
   const runs = Number(process.argv[3] ?? 6);
+  const seedSet = Number(process.argv[4] ?? 0);
   const maps = id ? [mapById(id)] : [...CAMPAIGN, LONG_WATCH];
   for (const map of maps) {
     if (!map) throw new Error(`No coast called ${id}`);
     const t = performance.now();
     console.log(map.name);
-    const verdicts = judge(map, runs, console.log);
+    const verdicts = judge(map, runs, console.log, seedSet);
     for (const v of verdicts) console.log(`${v.pass ? ' ok ' : 'FAIL'} ${v.gate}: ${v.detail}`);
     console.log(`${((performance.now() - t) / 1000).toFixed(0)} s`);
     if (verdicts.some((v) => !v.pass)) process.exitCode = 1;

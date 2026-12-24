@@ -1,7 +1,7 @@
 // Small purpose-made coasts for the tests, so campaign maps can change freely.
 import type { Building, BuildKind, Cell, LensKind, MapDef, NightDef } from './types';
 import { DT } from './tuning';
-import { cellCentre, type World } from './world';
+import { worksAt, type World } from './world';
 import { makeNight, nightOver, stepNight, type Arrival, type Night } from './night';
 import { step, type Phase, type Session } from './session';
 
@@ -35,7 +35,7 @@ export const at = (col: number, row: number): Cell => ({ col, row });
 let ids = 0;
 export function building(kind: BuildKind, cell: Cell, facing = 0, lens: LensKind = 'standard'): Building {
   return {
-    id: ++ids, kind, cell, ...cellCentre(cell), facing, lens,
+    id: ++ids, kind, cell, ...worksAt(kind, cell), facing, lens,
     path: [], jetty: false, paid: 0, builtOn: 0, fuelled: true,
   };
 }

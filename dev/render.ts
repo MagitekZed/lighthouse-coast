@@ -4,6 +4,8 @@
 //   lc.run(3)               advance the simulation by seconds, drawing as it goes
 //   lc.frame(n)             draw n frames without the simulation
 //   lc.play(true)           run live
+//   lc.renderer.quality.hold(3)  print at one grade, 0 finest to 4; null lets go
+//   await lc.wear('chart')  change the print; ?print=chart starts in it
 import { PixiRenderer } from '../src/render/PixiRenderer';
 import type { View } from '../src/app/view';
 import { DAWN_TIME, DT, DUSK_TIME } from '../src/game/tuning';
@@ -11,6 +13,8 @@ import { hold, lightLamps, newSession, place, quoteAt, rehearse, release, setLen
 import { pickLamp } from '../src/game/night';
 import { CAMPAIGN, LONG_WATCH } from '../src/game/maps/index';
 import type { BuildKind, MapDef, Weather } from '../src/game/types';
+import { worksAt } from '../src/game/world';
+import { wearing } from './wearing';
 
 const coast: MapDef = {
   id: 'harness', name: 'Harness', blurb: '',
@@ -52,6 +56,7 @@ const view: View = {
   paused: false, speed: 1, settings: { music: 0, effects: 0, reducedMotion: false, dimLight: false },
 };
 const renderer = new PixiRenderer();
+const wear = wearing((theme) => renderer.wear(theme));
 let s: Session;
 
 function fresh(built = true, weather = 0, map: MapDef = coast): void {
@@ -60,7 +65,7 @@ function fresh(built = true, weather = 0, map: MapDef = coast): void {
   if (!built) return;
   const put = (kind: BuildKind, col: number, row: number, facing = 0): number => place(s, kind, { col, row }, facing)?.id ?? -1;
   put('lamp', 8, 5, 1.2);
-  setLens(s, put('lamp', 19, 5, 2.4), 'long');
+  setLens(s, put('lamp', 20, 6, 2.4), 'long');
   setLens(s, put('lamp', 13, 23, 4.6), 'twin');
   put('lamp', 34, 18, 3.6);
   put('mirror', 24, 6, 1.9);
@@ -74,7 +79,7 @@ function ghost(kind: BuildKind, col: number, row: number, facing: number, aiming
   const quote = quoteAt(s, kind, cell);
   view.tool = kind;
   view.ghost = {
-    kind, cell, x: col * 40 + 20, y: row * 40 + 20, facing, quote, aiming,
+    kind, cell, ...worksAt(kind, cell), facing, quote, aiming,
     forecast: quote.refusal ? null : rehearse(s, kind, cell, facing),
   };
 }
@@ -154,6 +159,7 @@ const lc = {
     app.style.transformOrigin = '0 0';
     app.style.transform = `translate(${innerWidth / 2 - p.x * scale}px,${innerHeight / 2 - p.y * scale}px) scale(${scale})`;
   },
+  wear,
   play(on: boolean): void {
     live = on;
     last = performance.now();
@@ -182,6 +188,7 @@ declare global { interface Window { lc: typeof lc } }
 
 const t0 = performance.now();
 await renderer.init(document.querySelector<HTMLElement>('#app')!);
+await wear();
 for (const name of lc.states) {
   const b = document.createElement('button');
   b.textContent = name;

@@ -25,13 +25,13 @@ export const yellowFields: MapDef = {
     { name: 'Sleeper Road', points: pts(0, 700, 200, 690, 400, 698, 580, 690, 720, 610, 776, 482, 738, 398, 610, 345), opens: 4 },
   ],
   nights: [
-    night(225, 14, 'clear', sail(0, 'sloop', 4)),
+    night(225, 15, 'clear', sail(0, 'sloop', 4)),
     night(225, 15, 'clear', sail(0, 'sloop', 5)),
     night(225, 16, 'clear', sail(0, 'sloop', 4), sail(1, 'sloop', 2)),
     night(225, 17, 'clear', sail(0, 'sloop', 4), sail(1, 'sloop', 4)),
     night(225, 19, 'clear', sail(0, 'sloop', 4), sail(1, 'sloop', 4), sail(2, 'sloop', 4)),
   ],
-  startOil: 46, stipend: 9, lives: 5, unlocks: ['lamp', 'twin', 'mirror', 'field'], steadyLamps: 3,
+  startOil: 47, stipend: 11, lives: 5, unlocks: ['lamp', 'twin', 'mirror', 'field'], steadyLamps: 3,
   labels: [
     { text: 'The Swatchway', x: 1380, y: 600, kind: 'water', size: 28 },
     { text: 'Herring Road', x: 965, y: 60, kind: 'water', size: 22 },
@@ -45,7 +45,7 @@ export const yellowFields: MapDef = {
     { text: 'Low Sallow', x: 1310, y: 838, kind: 'land', size: 22 },
   ],
   hints: [
-    { night: 0, when: 'day', text: 'Colza gives oil every dawn. It grows only on the yellow meadow.', at: { x: 460, y: 300 } },
+    { night: 0, when: 'day', text: 'Colza gives oil every dawn. It grows only on meadow, like this.', at: { x: 460, y: 300 } },
     { night: 0, when: 'placed', text: 'Fields side by side give more.', at: { x: 460, y: 300 } },
     { night: 1, when: 'day', text: 'Herring Road opens tomorrow. Keep something back for it.', at: { x: 1000, y: 110 } },
     { night: 2, when: 'day', text: 'A field takes three dawns or more to earn back its cost. Count the nights left.', at: { x: 460, y: 300 } },

@@ -1,49 +1,60 @@
-import '@fontsource/alegreya-sans/latin-400.css';
-import '@fontsource/alegreya-sans/latin-400-italic.css';
-import '@fontsource/alegreya-sans/latin-500.css';
+// Owns the canvas, the clock of the picture, and everything about it that does not depend
+// on the print: what is drawn, where, in what order and when. How each thing looks comes
+// from the print in use, which can be changed between any two frames.
 import {
-  BufferImageSource, Buffer, BufferUsage, CanvasSource, Container, Geometry, GlProgram, Mesh, RenderTexture, Shader,
-  Text, UniformGroup, WebGLRenderer, type TextureSource,
+  BufferImageSource, Container, Geometry, GlProgram, Mesh, RenderTexture, Shader, UniformGroup, WebGLRenderer,
 } from 'pixi.js';
-import type { IRenderer, ScreenPoint, View } from '../app/view';
+import type { IRenderer, Panel, ScreenPoint, View } from '../app/view';
+import { trackCells } from '../game/build';
 import type { Night } from '../game/night';
-import type { Phase, Session } from '../game/session';
-import { DAWN_TIME, DUSK_TIME, GALE_CURRENT, WORLD_H, WORLD_W } from '../game/tuning';
-import type { SimEvent, Vec2 } from '../game/types';
-import type { World } from '../game/world';
-import { beamAngles, visibility } from './beams';
-import { drawFurniture, drawLettering, FONT } from './chart';
-import {
-  drawBuildDots, drawBuildings, drawForecast, drawGhost, drawReaches, drawRehearsal, drawSelection, ReachCache, type ShareNote,
-} from './day';
+import { reachedByLamp, type Phase, type Session } from '../game/session';
+import { CELL, DAWN_TIME, DUSK_TIME, GALE_CURRENT, WORLD_H } from '../game/tuning';
+import type { Cell, SimEvent, Vec2 } from '../game/types';
+import { cellCentre, cellIndex, type World } from '../game/world';
+import type { Theme } from '../themes/theme';
 import { bakeField, bakeNoise, FIELD_H, FIELD_W, NOISE, packField, type Field } from './field';
-import { BEAM_FRAG, BEAM_VERT, CHART_FRAG, GHOST_FRAG, PEN_FRAG, PEN_VERT, QUAD_VERT } from './glsl';
-import { drawHand, drawLanes, drawShips, Effects, Wakes } from './night';
-import { HEX } from './palette';
-import { Pen } from './Pen';
-import { harbour, wreck } from './symbols';
+import { stature } from './fit';
+import { GHOST_FRAG, QUAD_VERT } from './glsl';
+import { waysOut } from './landing';
+import { Notes } from './Notes';
+import type { Pen } from './Pen';
+import { buildSpots, lanePlans, laneSlice, planInHand, ReachCache, rehearsal, type Plan } from './plan';
+import type { Bench, Fit, Moment, Page, Print } from './print';
+import { density, Quality } from './quality';
+import { afloat, courseLine, driftLine, Effects, handPose, Wakes } from './sailing';
+import { ShareCache, type ShareNote } from './shares';
+import { freshTrack, trackMap } from './track';
 
 const CLEAR = [0, 0, 0, 0] as const;
 /** Plain changes of plate (a retry, a new coast) ease over this long. */
 const FLIP_TIME = 0.5;
 /** Dusk and dawn for those who asked for less motion. */
 const FADE_TIME = 0.9;
-const BEAM_WORDS = 7;
-
-const program = (name: string, vertex: string, fragment: string): GlProgram =>
-  GlProgram.from({ name, vertex, fragment, preferredFragmentPrecision: 'highp' });
+/** What stands in the first row or the last may reach over the frame. */
+const inner = (y: number): boolean => y > CELL && y < WORLD_H - CELL;
 
 const target = (antialias = false): RenderTexture =>
   RenderTexture.create({ width: 8, height: 8, dynamic: true, antialias, scaleMode: 'linear' });
 
+/** What goes on the chart in one print, and is thrown away with it. */
+interface Setting { readonly print: Print; readonly notes: Notes; readonly effects: Effects }
+
 export class PixiRenderer implements IRenderer {
-  private renderer = new WebGLRenderer<HTMLCanvasElement>();
+  private readonly renderer = new WebGLRenderer<HTMLCanvasElement>();
   private mount!: HTMLElement;
+  private setting: Setting | null = null;
   private width = 0;
   private height = 0;
   private dpr = 1;
-  private readonly fit = { s: 1, x: 0, y: 0 };
-  private stale = true;
+  readonly quality = new Quality();
+  private grade = 0;
+  /** When the last frame was drawn, in ms. */
+  private last = 0;
+  private titled = false;
+  private fit: Fit = { s: 1, x: 0, y: 0 };
+  private panels: readonly Panel[] = [];
+  /** The same, on the chart. */
+  private covered: readonly Panel[] = [];
 
   private world: World | null = null;
   private field!: Field;
@@ -51,9 +62,6 @@ export class PixiRenderer implements IRenderer {
     resource: new Uint16Array(FIELD_W * FIELD_H * 4), width: FIELD_W, height: FIELD_H, format: 'rgba16float',
     scaleMode: 'linear', alphaMode: 'no-premultiply-alpha', autoGarbageCollect: false,
   });
-  private readonly lettering = document.createElement('canvas');
-  private letteringSource = new CanvasSource({ resource: this.lettering });
-
   private readonly frame = new UniformGroup({
     uSize: { value: new Float32Array(2), type: 'vec2<f32>' },
     uView: { value: new Float32Array(4), type: 'vec4<f32>' },
@@ -62,29 +70,21 @@ export class PixiRenderer implements IRenderer {
     uTide: { value: new Float32Array([1, 0, 0, 0]), type: 'vec4<f32>' },
     uAir: { value: new Float32Array(2), type: 'vec2<f32>' },
     uKeep: { value: 0, type: 'f32' },
+    uFine: { value: 1, type: 'f32' },
   });
-
   private readonly mask = target(true);
   private ghosts: [RenderTexture, RenderTexture] = [target(), target()];
-  private readonly beamScene = new Container();
   private readonly ghostScene = new Container();
-  private readonly chartScene = new Container();
-  private beamMesh!: Mesh<Geometry, Shader>;
-  private beamData = new Float32Array(4096 * BEAM_WORDS);
-  private beamBuffer!: Buffer;
-  private chartShader!: Shader;
-  private penShader!: Shader;
+  // Pixi keeps buffers for ever for whatever is rendered as a root, so the roots outlive the prints.
+  private readonly blank = new Container();
+  private readonly lightRoot = new Container();
+  private readonly pageRoot = new Container();
   private ghostShader!: Shader;
-  private furniture!: Pen;
-  private wash!: Pen;
-  private pen!: Pen;
-  private readonly notes = new Container();
-  private readonly notePool: Text[] = [];
+  private bench!: Bench;
 
   private readonly wakes = new Wakes();
-  private readonly effects = new Effects();
   private readonly reach = new ReachCache();
-  private readonly share: ShareNote[] = [];
+  private readonly shares = new ShareCache();
   private readonly stamps = new Map<Vec2, number>();
   private time = 0;
   private drift = 0;
@@ -98,61 +98,63 @@ export class PixiRenderer implements IRenderer {
   async init(mount: HTMLElement): Promise<void> {
     this.mount = mount;
     await this.renderer.init({
-      preferWebGLVersion: 2, width: 8, height: 8, antialias: false, autoDensity: true,
-      backgroundColor: HEX.nDeep, powerPreference: 'high-performance',
+      preferWebGLVersion: 2, width: 8, height: 8, antialias: true, autoDensity: true, powerPreference: 'high-performance',
     });
     const canvas = this.renderer.canvas;
     canvas.style.cssText = 'position:absolute;inset:0;display:block;touch-action:none';
     mount.appendChild(canvas);
     canvas.addEventListener('webglcontextlost', () => window.dispatchEvent(new CustomEvent('chart-lost')));
     // Pixi sends geometry and textures again by itself, but not what was drawn from a 2D canvas.
-    const reprint = (): void => {
-      this.stale = true;
-      for (const t of this.notePool.splice(0)) t.destroy();
-    };
-    canvas.addEventListener('webglcontextrestored', reprint);
-    this.lettering.addEventListener('contextrestored', reprint);
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.setting?.print.reprint();
+      this.setting?.notes.clear();
+    });
 
     const noise = new BufferImageSource({
       resource: bakeNoise(), width: NOISE, height: NOISE, format: 'rgba8unorm', scaleMode: 'linear',
       addressMode: 'repeat', alphaMode: 'no-premultiply-alpha', autoGarbageCollect: false,
     });
-    const plate = { frame: this.frame, uMask: this.mask.source, uGhost: this.ghosts[0].source };
-    this.chartShader = new Shader({
-      glProgram: program('chart', QUAD_VERT, CHART_FRAG),
-      resources: { ...plate, uField: this.fieldSource, uNoise: noise, uType: this.letteringSource },
-    });
-    this.penShader = new Shader({ glProgram: program('pen', PEN_VERT, PEN_FRAG), resources: plate });
-    this.ghostShader = new Shader({ glProgram: program('ghost', QUAD_VERT, GHOST_FRAG), resources: { ...plate } });
     const quad = new Geometry({
       attributes: { aPosition: { buffer: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), format: 'float32x2' } },
       indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
     });
-
-    this.beamBuffer = new Buffer({
-      data: this.beamData, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, shrinkToFit: false,
+    this.bench = { frame: this.frame, mask: this.mask.source, ghost: this.ghosts[0].source, field: this.fieldSource, noise, quad };
+    this.ghostShader = new Shader({
+      glProgram: GlProgram.from({ name: 'ghost', vertex: QUAD_VERT, fragment: GHOST_FRAG, preferredFragmentPrecision: 'highp' }),
+      resources: { frame: this.frame, uMask: this.mask.source, uGhost: this.ghosts[0].source },
     });
-    const at = (format: 'float32x2' | 'float32x3', word: number) =>
-      ({ buffer: this.beamBuffer, format, stride: BEAM_WORDS * 4, offset: word * 4 });
-    this.beamMesh = new Mesh({
-      geometry: new Geometry({ attributes: { aPosition: at('float32x2', 0), aRel: at('float32x2', 2), aBeam: at('float32x3', 4) } }),
-      shader: new Shader({ glProgram: program('beam', BEAM_VERT, BEAM_FRAG), resources: { frame: this.frame } }),
-    });
-    // Two lamps on one patch of water light it once: the brighter wins.
-    this.beamMesh.blendMode = 'max';
-    this.beamScene.addChild(this.beamMesh);
     this.ghostScene.addChild(new Mesh({ geometry: quad, shader: this.ghostShader }));
+  }
 
-    this.furniture = new Pen(this.penShader, 8192);
-    this.wash = new Pen(this.penShader, 512);
-    this.wash.mesh.blendMode = 'multiply';
-    this.pen = new Pen(this.penShader, 8192);
-    this.chartScene.addChild(
-      new Mesh({ geometry: quad, shader: this.chartShader }), this.furniture.mesh, this.wash.mesh, this.pen.mesh, this.notes,
-    );
+  async ready(): Promise<void> {
+    while (this.renderer.context.isLost) {
+      await new Promise((back) => this.renderer.canvas.addEventListener('webglcontextrestored', back, { once: true }));
+    }
+  }
 
-    await Promise.all(['400 20px', 'italic 400 20px', '500 20px'].map((f) => document.fonts.load(`${f} ${FONT}`, 'Aa1').catch(() => [])));
-    this.resize();
+  wear(theme: Theme): void {
+    const old = this.setting;
+    const print = theme.print(this.bench);
+    const notes = new Notes(print.notes);
+    this.lightRoot.addChild(print.light);
+    this.pageRoot.addChild(print.scene, notes.view);
+    this.setting = { print, notes, effects: new Effects(print.marks.effectLife, print.marks.effectWords) };
+    this.renderer.background.color = print.ground;
+    if (this.world) print.load(this.world, this.field);
+    this.width = 0; // lay the page again: this print may place the chart elsewhere on it
+    this.resize(this.titled);
+    if (!old) return;
+    old.notes.destroy();
+    old.print.destroy();
+  }
+
+  clearOf(panels: readonly Panel[]): boolean {
+    if (panels === this.panels) return false;
+    const same = JSON.stringify(panels) === JSON.stringify(this.panels);
+    this.panels = panels;
+    if (same || !this.setting || this.width === 0) return false;
+    this.setting.print.lay(this.page());
+    return true;
   }
 
   toWorld(cssX: number, cssY: number): Vec2 {
@@ -163,61 +165,81 @@ export class PixiRenderer implements IRenderer {
   }
 
   events(events: readonly SimEvent[]): void {
-    this.effects.add(events);
+    this.setting?.effects.add(events);
   }
 
   draw(s: Readonly<Session>, view: Readonly<View>, alpha: number, dt: number): void {
-    this.resize();
+    if (!this.setting || this.renderer.context.isLost) return;
+    const { print, effects, notes } = this.setting;
+    const now = performance.now();
+    if (this.width > 0) this.quality.frame((now - this.last) / 1000, { width: this.width, height: this.height, screen: window.devicePixelRatio || 1 });
+    this.last = now;
+    this.resize(view.screen === 'title');
     if (this.width === 0 || this.height === 0) return;
     if (s.world !== this.world) this.load(s.world);
-    if (this.stale) this.letter();
+    print.prepare(s, view);
 
     const still = view.settings.reducedMotion;
     const run = view.paused ? 0 : Math.min(dt, 0.1);
+    const moment: Moment = { run, still, alpha };
     this.time += still ? 0 : run;
     this.sun(s, still, dt);
     this.sea(s, run, still);
 
-    const lit = s.night !== null && s.phase !== 'day';
-    this.castBeams(lit ? s.night! : null, s.world, alpha);
-    this.renderer.render({ container: this.beamScene, target: this.mask, clear: true, clearColor: [...CLEAR] });
-    const keep = still || s.night !== this.night ? 0 : Math.exp(-run * view.speed * 3.2);
+    const day = s.phase === 'day';
+    const plan = day && view.screen === 'play' ? planInHand(s, view, this.reach) : null;
+    print.cast(s.world, day ? null : s.night, plan?.kind === 'light' ? plan.light : null, moment);
+    this.renderer.render({ container: this.lightRoot, target: this.mask, clear: true, clearColor: [...CLEAR] });
+    print.extra?.(this.renderer);
+    const u = this.frame.uniforms;
+    u.uKeep = still || s.night !== this.night ? 0 : Math.exp(-run * view.speed * print.fade);
     if (s.night !== this.night) {
       this.night = s.night;
-      this.effects.live = [];
+      effects.live = [];
       this.stamps.clear();
     }
-    this.frame.uniforms.uKeep = keep;
-    this.frame.uniforms.uLight = view.settings.dimLight ? 0.8 : 1;
-    const [from, to] = this.ghosts;
-    this.ghostShader.resources.uGhost = from.source;
-    this.renderer.render({ container: this.ghostScene, target: to, clear: true, clearColor: [...CLEAR] });
-    this.ghosts = [to, from];
-    this.chartShader.resources.uGhost = to.source;
-    this.penShader.resources.uGhost = to.source;
+    u.uLight = view.settings.dimLight ? 0.8 : 1;
+    if (this.quality.grade.trail) this.remember(print);
 
-    this.drawMarks(s, view, alpha, run);
-    this.renderer.render({ container: this.chartScene });
+    const shares = this.drawMarks(this.setting, s, view, plan, moment);
+    notes.write(shares.notes, shares.strength, (across) => this.flat === 1 || across > 1.32 - 1.64 * this.flat, effects, (p) => this.toScreen(p), this.width, this.dpr);
+    print.finish?.(s, effects, moment);
+    this.renderer.render({ container: this.pageRoot });
   }
 
   // ── Setup ──────────────────────────────────────────────────────────────────
-  private resize(): void {
+  private resize(titled: boolean): void {
     const w = this.mount.clientWidth;
     const h = this.mount.clientHeight;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (w === 0 || h === 0 || (w === this.width && h === this.height && dpr === this.dpr)) return;
+    const { level, grade } = this.quality;
+    const dpr = w === 0 || h === 0 ? 1 : density(grade, w, h, window.devicePixelRatio || 1);
+    if (w === 0 || h === 0 || (w === this.width && h === this.height && dpr === this.dpr && level === this.grade && titled === this.titled)) return;
+    const { print } = this.setting!;
+    this.titled = titled;
+    this.grade = level;
     this.width = w;
     this.height = h;
     this.dpr = dpr;
     this.renderer.resize(w, h, dpr);
     this.mask.resize(w, h, Math.min(1.5, dpr));
-    for (const g of this.ghosts) g.resize(w, h, 0.5);
-    const s = Math.min(w / WORLD_W, h / WORLD_H);
-    Object.assign(this.fit, { s, x: (w - WORLD_W * s) / 2, y: (h - WORLD_H * s) / 2 });
+    for (const g of this.ghosts) {
+      g.resize(w, h, Math.min(0.5, dpr / 2));
+      this.renderer.render({ container: this.blank, target: g, clear: true, clearColor: [...CLEAR] });
+    }
+    this.fit = print.fit(w, h, titled);
+    const { s, x, y } = this.fit;
     const u = this.frame.uniforms;
+    u.uFine = grade.fine ? 1 : 0;
     u.uSize = new Float32Array([w, h]);
-    u.uView = new Float32Array([s, this.fit.x, this.fit.y, s * dpr]);
-    this.stale = true;
+    u.uView = new Float32Array([s, x, y, s * dpr]);
+    for (const p of [print.wash, print.pen, print.top]) p.stature = stature(s, print.marks.tallest);
+    print.lay(this.page());
+  }
+
+  private page(): Page {
+    const { width, height, dpr, fit } = this;
+    const panels = this.covered = this.panels.map((b) => ({ ...b, ...this.toWorld(b.x, b.y), w: b.w / fit.s, h: b.h / fit.s }));
+    return { width, height, dpr, fit, panels };
   }
 
   private load(w: World): void {
@@ -225,22 +247,19 @@ export class PixiRenderer implements IRenderer {
     this.field = bakeField(w);
     this.fieldSource.resource = packField(this.field);
     this.fieldSource.update();
-    drawFurniture(this.furniture, w, this.field);
-    this.stale = true;
-  }
-
-  private letter(): void {
-    this.stale = false;
-    this.lettering.width = Math.round(this.width * this.dpr);
-    this.lettering.height = Math.round(this.height * this.dpr);
-    drawLettering(this.lettering, this.world!, this.field, this.fit, this.dpr);
-    const old = this.letteringSource;
-    this.letteringSource = new CanvasSource({ resource: this.lettering, scaleMode: 'linear', autoGarbageCollect: false });
-    this.chartShader.resources.uType = this.letteringSource as TextureSource;
-    old.destroy();
+    this.setting!.print.load(w, this.field);
   }
 
   // ── Per frame ──────────────────────────────────────────────────────────────
+  /** Adds this frame's light to the fading memory of it. */
+  private remember(print: Print): void {
+    const [from, to] = this.ghosts;
+    this.ghostShader.resources.uGhost = from.source;
+    this.renderer.render({ container: this.ghostScene, target: to, clear: true, clearColor: [...CLEAR] });
+    this.ghosts = [to, from];
+    for (const shader of print.remembering) shader.resources.uGhost = to.source;
+  }
+
   /** Which plate is showing, and how the other is arriving. */
   private sun(s: Readonly<Session>, still: boolean, dt: number): void {
     const sun = this.frame.uniforms.uSun as Float32Array;
@@ -273,144 +292,136 @@ export class PixiRenderer implements IRenderer {
     (u.uAir as Float32Array).set([this.time, this.fog]);
   }
 
-  private castBeams(n: Night | null, w: World, alpha: number): void {
-    let v = 0;
-    const put = (x: number, y: number, rx: number, ry: number, half: number, range: number, glow: number): void => {
-      if ((v + 1) * BEAM_WORDS > this.beamData.length) {
-        const more = new Float32Array(this.beamData.length * 2);
-        more.set(this.beamData);
-        this.beamData = more;
-      }
-      this.beamData.set([x, y, rx, ry, half, range, glow], v++ * BEAM_WORDS);
-    };
-    for (const e of n?.emitters ?? []) {
-      if (e.glow < 0.01) continue;
-      const bearing = e.prevBearing + (e.bearing - e.prevBearing) * alpha;
-      for (const a of beamAngles(bearing, e.beams)) {
-        const p = visibility(e.x, e.y, a, e.halfArc, e.range, w.occluders);
-        const c = Math.cos(a);
-        const s = Math.sin(a);
-        const corner = (i: number): void => {
-          const dx = p[i]! - e.x;
-          const dy = p[i + 1]! - e.y;
-          put(p[i]!, p[i + 1]!, dx * c + dy * s, dy * c - dx * s, e.halfArc, e.range, e.glow);
-        };
-        for (let i = 0; i + 3 < p.length; i += 2) {
-          put(e.x, e.y, 0, 0, e.halfArc, e.range, e.glow);
-          corner(i);
-          corner(i + 2);
-        }
-      }
-    }
-    this.beamMesh.visible = v > 0;
-    // No index buffer: the vertex count is read from the length of the data itself.
-    if (v > 0) this.beamBuffer.data = this.beamData.subarray(0, v * BEAM_WORDS);
-  }
-
-  private drawMarks(s: Readonly<Session>, view: Readonly<View>, alpha: number, run: number): void {
-    const { pen, world, field } = this;
-    const w = world!;
+  /** Everything on the chart, from the bottom up. Returns the forecast's shares, still to be lettered. */
+  private drawMarks({ print, effects }: Setting, s: Readonly<Session>, view: Readonly<View>, plan: Plan | null, { run, still, alpha }: Moment): { notes: readonly ShareNote[]; strength: number } {
+    const { marks, wash, pen, top } = print;
+    const w = this.world!;
     const n = s.night;
     const day = s.phase === 'day';
     const playing = view.screen === 'play';
-    const moving = !view.settings.reducedMotion;
-    this.share.length = 0;
     pen.begin();
+    if (top !== pen) top.begin();
 
-    this.wash.begin();
-    if (day && playing) drawReaches(this.wash, pen, w, s, view, this.reach);
-    this.wash.end();
-    if (day && view.tool && playing) drawBuildDots(pen, w, s, view.tool);
-    harbour(pen, w, field, this.time, !day);
+    wash.begin();
+    if (plan?.kind === 'light') marks.reach(wash, pen, plan.light, w);
+    else if (plan) marks.earshot(wash, plan.x, plan.y);
+    wash.end();
+    if (day && view.tool && playing) for (const p of buildSpots(w, s, view.tool)) marks.spot(pen, p.x, p.y, p.water);
+    marks.harbour(pen, w, this.field, this.time, !day);
 
     // The promise made by day stays on the chart until night has closed over it.
     const promise = day ? 1 : s.phase === 'dusk' ? Math.max(0, 1 - s.phaseT / DUSK_TIME) ** 0.5 : 0;
-    drawLanes(pen, s, Math.max(0.4, 1 - promise));
-    if (promise > 0) drawForecast(pen, w, (day && view.ghost?.forecast) || s.forecast, this.time, promise, this.share);
+    marks.lanes(pen, w.lanes.flatMap((lane, i) => (lane.opens > s.nightIndex ? [] : [{
+      lane, path: laneSlice(lane, 0, lane.length), used: s.def.ships.some((c) => c.lane === i && c.count > 0),
+    }])), 1 - promise);
+    const lanes = promise > 0 ? lanePlans(w, this.field, (day && view.ghost?.forecast) || s.forecast) : [];
+    // Tonight's danger matters more than last night's loss, and they often share a rock.
+    for (const p of s.wrecks) marks.wreck(pen, p.x, p.y, 1, 0.9);
+    if (promise > 0) marks.forecast(pen, lanes, this.time, promise);
 
-    for (const p of s.wrecks) wreck(pen, p.x, p.y, 1, 0.9);
     if (n && (s.phase === 'night' || s.phase === 'dusk')) {
       for (const p of n.wrecks) {
         const age = (this.stamps.get(p) ?? 0) + run;
         this.stamps.set(p, age);
         const t = Math.min(1, age / 0.35);
-        wreck(pen, p.x, p.y, 1 + 0.9 * (1 - t) ** 2, t * 0.95);
+        marks.wreck(pen, p.x, p.y, 1 + 0.9 * (1 - t) ** 2, t * 0.95);
       }
     }
 
-    if (day) drawRehearsal(pen, s);
-    drawBuildings(pen, field, s, view, (id) => {
-      const e = n?.emitters.find((x) => x.id === id);
-      return e ? { bearing: e.prevBearing + (e.bearing - e.prevBearing) * alpha, glow: e.glow } : null;
-    });
+    if (day) for (const r of rehearsal(s)) marks.rehearse(pen, r.x, r.y, r.angle, r.far);
+    this.drawBuildings(print, s, !still, alpha);
     if (playing) {
-      drawSelection(pen, s, view, this.fit.s);
-      if (day) drawGhost(pen, w, field, s, view, this.fit.s);
+      this.drawSelection(print, s, view);
+      if (day) this.drawGhost(print, w, s, view);
     }
 
     this.wakes.update(n && !day ? n : null);
-    if (n && !day) drawShips(pen, w, n, this.wakes, alpha, moving);
-    this.effects.draw(pen, run);
-    if (n && s.phase === 'night' && playing && !view.paused) drawHand(pen, w, n, view, this.time);
+    if (n && !day) this.drawShips(print, w, n, !still, alpha);
+    effects.run(run);
+    for (const e of effects.live) {
+      const t = effects.progress(e);
+      marks.effect(pen, e, t, 1 - (1 - t) ** 3);
+    }
+    if (n && s.phase === 'night' && playing && !view.paused) {
+      const pose = handPose(w, n, view);
+      if (pose) marks.hand(top, pose, this.time);
+    }
     pen.end();
-    this.writeNotes(promise);
+    if (top !== pen) top.end();
+    const { size, wide, cross } = print.notes;
+    const room = { high: size(this.fit.s) / this.fit.s, wide, cross: cross * pen.stature, rim: print.rim, panels: this.covered };
+    return { notes: this.shares.get(lanes.flatMap((l) => l.crosses), room, w, this.field, print.names), strength: promise };
   }
 
-  /** The few words that change: forecast shares and pay. */
-  private writeNotes(promise: number): void {
-    let i = 0;
-    const size = Math.max(12.5, 17 * this.fit.s);
-    const note = (text: string, fill: number, halo: number, alpha: number): Text => {
-      let t = this.notePool[i];
-      if (!t) {
-        t = new Text({ text, style: { fontFamily: 'Alegreya Sans', fontWeight: '500', fontSize: 17 } });
-        t.anchor.set(0.5);
-        this.notePool.push(t);
-        this.notes.addChild(t);
-      }
-      i++;
-      if (t.text !== text) t.text = text;
-      if (t.style.fontSize !== size) t.style.fontSize = size;
-      if (t.style.fill !== fill) {
-        t.style.fill = fill;
-        t.style.stroke = { color: halo, width: 4, join: 'round' };
-      }
-      if (t.resolution !== this.dpr) t.resolution = this.dpr;
-      t.alpha = alpha;
-      t.visible = true;
-      return t;
+  private drawBuildings({ marks, pen, top }: Print, s: Readonly<Session>, moving: boolean, alpha: number): void {
+    const n = s.phase === 'day' ? null : s.night;
+    const ways = waysOut(this.world!, this.field, s.buildings);
+    const above = (...ys: number[]): Pen => (marks.upright && !ys.every(inner) ? top : pen);
+    marks.track(pen, trackMap([...s.buildings, ...ways]), false);
+    for (const { shore } of ways) if (shore) marks.jetty(above(shore.y), this.field, shore.x, shore.y, 1);
+    for (const b of s.buildings) if (b.kind === 'field') marks.field(pen, b.x, b.y, 1);
+    for (const b of marks.upright ? [...s.buildings].sort((p, q) => p.cell.row - q.cell.row) : s.buildings) {
+      const foot = cellCentre(b.cell).y;
+      const on = above(b.y, foot);
+      const e = n?.emitters.find((x) => x.id === b.id);
+      if (b.kind === 'lamp') {
+        marks.lighthouse(on, {
+          x: b.x, y: b.y, drop: foot - b.y, lens: b.lens, live: b.fuelled, alpha: 1, lit: e && b.fuelled ? e.glow : 0,
+          bearing: e ? e.prevBearing + (e.bearing - e.prevBearing) * alpha : b.facing,
+          time: moving ? s.clock + (s.night?.t ?? 0) : 0,
+        });
+      } else if (b.kind === 'mirror') marks.mirror(on, b.x, b.y, b.facing, flareOf(s, b, s.phase === 'day' ? 0.3 : e?.glow ?? 0), 1);
+      else if (b.kind === 'buoy') marks.buoy(on, b.x, b.y, s.clock, moving, 1);
+    }
+  }
+
+  private drawSelection({ marks, top }: Print, s: Readonly<Session>, view: Readonly<View>): void {
+    const hover = s.buildings.find((b) => b.id === view.hover && b.id !== view.selected);
+    const mark = (it: { readonly cell: Cell }, why: 'hover' | 'selected'): void => {
+      const { x, y } = cellCentre(it.cell);
+      marks.brackets(top, x, y, why);
     };
-    // Everything from here is in screen pixels: words stop shrinking with the chart, so the room they need does too.
-    const clear = size / 2 + 9;
-    const crosses = this.share.map((m) => ({ ...this.toScreen(m), share: m.share, top: m.y < 60 }));
-    const placed: { x: number; y: number; w: number; from: ScreenPoint }[] = [];
-    for (const m of [...crosses].sort((a, b) => b.share - a.share)) {
-      // Crosses too close to tell their labels apart share one, at the largest share.
-      if (placed.some((p) => Math.hypot(p.from.x - m.x, p.from.y - m.y) < p.w)) continue;
-      // Words cannot change plate halfway through, so each turns as the front passes it.
-      const day = this.flat === 1 || m.x / this.width > 1.32 - 1.64 * this.flat;
-      const t = note(`${m.share}%`, day ? HEX.danger : HEX.nDanger, day ? HEX.paper : HEX.nDeep, promise);
-      const w = t.width;
-      const covered = (y: number): number =>
-        10 * placed.filter((p) => Math.abs(p.x - m.x) < (p.w + w) / 2 && Math.abs(p.y - y) < size).length +
-        crosses.filter((c) => Math.abs(c.x - m.x) < w / 2 && Math.abs(c.y - y) < size / 2).length;
-      const above = m.y - Math.max(25 * m.scale, clear);
-      const below = m.y + Math.max(26 * m.scale, clear);
-      const y = m.top || covered(below) < covered(above) ? below : above;
-      if (covered(y) >= 10) {
-        t.visible = false;
-        continue;
-      }
-      placed.push({ x: m.x, y, w, from: m });
-      t.position.set(Math.round(m.x), Math.round(y));
+    if (hover) mark(hover, 'hover');
+    const b = s.buildings.find((x) => x.id === view.selected);
+    if (!b) return;
+    if (s.phase === 'day' && (b.kind === 'lamp' || b.kind === 'mirror')) marks.handle(top, b.x, b.y, b.facing, view.aiming, this.fit.s);
+    mark(b, 'selected');
+  }
+
+  private drawGhost({ marks, top }: Print, w: World, s: Readonly<Session>, view: Readonly<View>): void {
+    const g = view.ghost;
+    // Off the chart there is nothing to refuse: the pointer is just over the picture.
+    if (!g || g.quote.refusal === 'chart') return;
+    const { x, y, facing } = g;
+    const foot = cellCentre(g.cell);
+    if (g.quote.refusal) return marks.refused(top, foot.x, foot.y);
+    const way = g.quote.jetty ? waysOut(w, this.field, [...s.buildings, { kind: g.kind, cell: g.cell, jetty: true }]).at(-1) : null;
+    const laid = trackCells(w, s.buildings);
+    for (const o of waysOut(w, this.field, s.buildings)) for (const c of o.path) laid.add(cellIndex(c));
+    marks.track(top, freshTrack(way?.path ?? g.quote.path, laid), true);
+    if (way?.shore) marks.jetty(top, this.field, way.shore.x, way.shore.y, 0.85);
+    if (g.aiming && (g.kind === 'lamp' || g.kind === 'mirror')) marks.handle(top, x, y, facing, true, this.fit.s);
+    if (g.kind === 'lamp') marks.lighthouse(top, { x, y, drop: foot.y - y, bearing: facing, lens: 'standard', live: true, lit: 0, time: 0, alpha: 0.9 });
+    else if (g.kind === 'mirror') marks.mirror(top, x, y, facing, flareOf(s, g, 0.4), 0.9);
+    else if (g.kind === 'buoy') marks.buoy(top, x, y, s.clock, false, 0.9);
+    else marks.field(top, x, y, 0.85);
+    marks.brackets(top, foot.x, foot.y, 'placing');
+  }
+
+  private drawShips({ marks, pen }: Print, w: World, n: Night, moving: boolean, alpha: number): void {
+    const ships = afloat(n, alpha);
+    for (const at of ships) {
+      const { ship } = at;
+      const length = marks.hulls[ship.kind] * pen.stature;
+      const wake = this.wakes.behind(at, length, n.t);
+      if (wake) marks.wake(pen, wake, length, Math.max(0, 1 - ship.goneFor / 1.4));
+      if (ship.state !== 'sailing') continue;
+      if (ship.fix > 0) marks.course(pen, courseLine(w, at), length, ship.fix < 1.4);
+      else marks.drift(pen, driftLine(w, n, at), length);
     }
-    for (const e of this.effects.live) {
-      if (!e.text) continue;
-      const age = e.age / 1.8;
-      const p = this.toScreen(e);
-      note(e.text, HEX.nPaper, HEX.nLand, Math.min(1, 3 * (1 - age)))
-        .position.set(Math.round(p.x), Math.round(p.y - Math.max(34 * p.scale, clear) - 16 * p.scale * age));
-    }
-    for (; i < this.notePool.length; i++) this.notePool[i]!.visible = false;
+    for (const at of ships) if (at.ship.state !== 'foundered') marks.ship(pen, at, n, moving);
   }
 }
+
+/** A mirror no lamp can strike is furniture: no flare, and no wedge of light it will never throw. */
+const flareOf = (s: Readonly<Session>, at: Vec2, glow: number): number | null => (reachedByLamp(s, at.x, at.y) ? glow : null);

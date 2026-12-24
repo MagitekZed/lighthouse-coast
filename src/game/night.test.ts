@@ -58,9 +58,9 @@ describe('rescue', () => {
 
   it('never comes from passing beams, not even four a turn', () => {
     const sets = [
-      [building('lamp', at(11, 6))],
-      [building('lamp', at(11, 6), 0, 'twin')],
-      [building('lamp', at(11, 6)), building('lamp', at(13, 6), Math.PI)],
+      [building('lamp', at(11, 7))],
+      [building('lamp', at(11, 7), 0, 'twin')],
+      [building('lamp', at(11, 7)), building('lamp', at(13, 7), Math.PI)],
     ];
     for (const lamps of sets) for (let turn = 0; turn < 8; turn++) {
       const set = lamps.map((b) => ({ ...b, facing: b.facing + (turn * Math.PI) / 4 }));
@@ -71,7 +71,7 @@ describe('rescue', () => {
   });
 
   it('comes from the hand in a couple of seconds, at half pay, and the ship gets clear away', () => {
-    const lamps = [building('lamp', at(11, 6)), building('buoy', at(18, 12))];
+    const lamps = [building('lamp', at(11, 7)), building('buoy', at(18, 12))];
     const n = grounded(lamps);
     const ship = n.ships[0]!;
     const from = n.t;
@@ -112,7 +112,7 @@ describe('rescue', () => {
 });
 
 describe('the hand', () => {
-  const lamp = building('lamp', at(19, 6), 0.7);
+  const lamp = building('lamp', at(19, 7), 0.7);
 
   it('swings a lamp, burns oil, and lets it hurry back into step', () => {
     for (const lens of ['standard', 'twin'] as const) {
@@ -149,8 +149,8 @@ describe('the hand', () => {
   });
 
   it('asks the lamp that can see the spot, then the one quickest to turn', () => {
-    const near = building('lamp', at(19, 6), 0);
-    const ready = building('lamp', at(16, 6), Math.PI / 2);
+    const near = building('lamp', at(19, 7), 0);
+    const ready = building('lamp', at(16, 7), Math.PI / 2);
     const p = { x: 700, y: 480 };
     const n = nightWith([near, ready], calm(), []);
     expect(pickLamp(open, n.emitters, p)).toMatchObject({ emitter: { id: ready.id }, clear: true });
@@ -160,7 +160,7 @@ describe('the hand', () => {
     expect(pickLamp(open, n.emitters, { x: 700, y: 999 })?.clear).toBe(false);
     expect(pickLamp(open, [], p)).toBeNull();
     // Twin: the back beam is as good as the front one.
-    const twin = building('lamp', at(16, 6), -Math.PI / 2, 'twin');
+    const twin = building('lamp', at(16, 7), -Math.PI / 2, 'twin');
     expect(pickLamp(open, nightWith([near, twin], calm(), []).emitters, p)?.emitter.id).toBe(twin.id);
   });
 
@@ -173,7 +173,7 @@ describe('the hand', () => {
 
 describe('a night', () => {
   it('sounds every lamp that finds a ship, together or in turn', () => {
-    const pair = [building('lamp', at(19, 6), 1), building('lamp', at(21, 6), 1)];
+    const pair = [building('lamp', at(19, 7), 1), building('lamp', at(21, 7), 1)];
     const n = nightWith(pair, calm(), sloop);
     run(open, n, pair);
     const heard = pair.map((b) => n.events.filter((e) => e.type === 'flash' && e.emitter === b.id).length);

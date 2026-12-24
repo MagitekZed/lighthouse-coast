@@ -1,22 +1,26 @@
 // The coast plays itself. Reads the session and its events; never changes them.
 import type { IAudio, UiSound, View } from '../app/view';
-import type { Building, SimEvent } from '../game/types';
+import type { Building, Ship, SimEvent } from '../game/types';
 import type { Session } from '../game/session';
 import type { Night } from '../game/night';
-import { hazardDistance } from '../game/world';
 import { PERIOD } from '../game/tuning';
 import { Bed } from './Bed';
-import { Graph } from './Graph';
+import { HORIZON, pulseGap, pulseNote, strikesIn } from './danger';
+import { Graph, type Voice } from './Graph';
+import { Music, type Mood } from './Music';
+import { paletteFor, type Ease } from './phrases';
 import {
-  BEAT, CHORD_BEATS, GRID, handPassed, holdNotes, homeNotes, lampNote, panAt, pentatonic, quantise, worry,
+  BEAT, GRID, handPassed, holdNotes, homeNotes, lampNote, panAt, quantise,
 } from './theory';
 import {
-  buoyBell, click, glass, holdTone, horn, knell, knock, mellow, wash, type HoldTone,
+  buoyBell, click, glass, holdTone, horn, knell, knock, mellow, pulse, wash, type HoldTone,
 } from './voices';
 
 const LOOKAHEAD = 0.25;
-/** Seconds between adjustments of the bed. */
-const BED_STEP = 0.05;
+/** Seconds between looks at the state of the coast. */
+const LOOK_STEP = 0.05;
+/** Seconds for which the music stays uneasy after a scare. */
+const UNEASE = 6;
 const HORN_EVERY = 4;
 /** Shortest repeat of the same small sound, seconds. */
 const UI_GAP = 0.06;
@@ -28,6 +32,7 @@ export class CoastAudio implements IAudio {
   private ctx: AudioContext | null = null;
   private graph: Graph | null = null;
   private bed: Bed | null = null;
+  private music: Music | null = null;
   private failed = false;
 
   private screen: View['screen'] = 'title';
@@ -35,12 +40,18 @@ export class CoastAudio implements IAudio {
   /** Audio time of beat 0. Reset at nightfall so the bar and the lamps agree. */
   private origin = 0;
   private beat = 0;
-  private bedAt = 0;
+  private lookAt = 0;
   private hornAt = 0;
   private lastClock = 0;
   private night: Night | null = null;
   private atNight = false;
   private streak = 0;
+  /** Dusk or dawn, waiting for the next frame to say which coast it is on. */
+  private herald: 'dusk' | 'dawn' | null = null;
+  private threat: { readonly ship: Ship; readonly left: number } | null = null;
+  private pulseAt = 0;
+  private lastPulse: Voice | null = null;
+  private uneasyUntil = 0;
   private hold: { emitter: number; tone: HoldTone } | null = null;
   private readonly heard = new Set<number>();
   /** When each throttled sound last played. */
@@ -56,6 +67,7 @@ export class CoastAudio implements IAudio {
         if (!ctx) throw new Error('no WebAudio');
         this.graph = new Graph(ctx);
         this.bed = new Bed(this.graph);
+        this.music = new Music(this.graph);
         this.ctx = ctx;
       } catch {
         this.failed = true;
@@ -105,10 +117,21 @@ export class CoastAudio implements IAudio {
   private flash(g: Graph, t: number, e: SimEvent & { type: 'flash' }, session: Readonly<Session>): void {
     const mirror = session.buildings.find((b) => b.id === e.emitter)?.kind === 'mirror';
     const lane = session.night?.ships.find((s) => s.id === e.ship)?.lane ?? 0;
-    const note = lampNote(orderOf(session.buildings, e.emitter), lane) + (mirror ? 12 : 0);
+    const own = lampNote(orderOf(session.buildings, e.emitter), lane) + (mirror ? 12 : 0);
     // A trembling beam edge, or fast time, must not become a flood of notes.
-    if (!this.allow(`flash ${e.emitter} ${e.ship}`, t, 0.9) || !this.allow(`note ${note}`, t, GRID * 1.5)) return;
+    if (!this.allow(`flash ${e.emitter} ${e.ship}`, t, 0.9) || !this.allow(`note ${own}`, t, GRID * 1.5)) return;
+    const note = this.peal(g, own, t);
+    if (note === null) return;
+    this.music?.heard(note, t);
     glass(g, t, note, panAt(e.x), (mirror ? 0.11 : 0.19) * (this.screen === 'play' ? 1 : 0.5), mirror);
+  }
+
+  /** One note struck again and again would never fall silent: after a while its octaves answer, then nobody. */
+  private peal(g: Graph, own: number, t: number): number | null {
+    if (g.air.held(own, t) < 2.2) return own;
+    const octaves = [own, own + 12, own - 12].filter((n) => n >= 50 && n <= 98);
+    const note = octaves.reduce((a, b) => (g.air.held(b, t) < g.air.held(a, t) ? b : a));
+    return g.air.held(note, t) < 3 ? note : null;
   }
 
   private happen(g: Graph, now: number, t: number, e: SimEvent, session: Readonly<Session>): void {
@@ -133,6 +156,7 @@ export class CoastAudio implements IAudio {
       case 'foundered':
         this.streak = 0;
         g.duck(t, PERIOD);
+        this.music?.quiet(t + PERIOD * 2);
         if (this.allow('knell', t, 1)) knell(g, t, panAt(e.x));
         break;
       case 'dry':
@@ -149,7 +173,7 @@ export class CoastAudio implements IAudio {
     const from = this.lastClock;
     this.lastClock = session.clock;
     const g = this.live();
-    if (!g || !this.bed) return;
+    if (!g || !this.bed || !this.music) return;
     const now = g.ctx.currentTime;
     g.sweep(now);
 
@@ -159,16 +183,21 @@ export class CoastAudio implements IAudio {
     if (night && !this.atNight) {
       this.origin = now - night.t;
       this.beat = Math.ceil(night.t / BEAT);
-      this.bed.nextChord(now);
     }
     this.atNight = night !== null;
 
-    if (now >= this.bedAt) {
-      this.bedAt = now + BED_STEP;
+    if (now >= this.lookAt) {
+      this.lookAt = now + LOOK_STEP;
       g.setVolumes(view.settings.music, view.settings.effects, now);
-      this.setBed(this.bed, session, night, playing, now);
+      this.bed.set(playing ? session.def.weather : 'clear', playing && (session.phase === 'dusk' || night !== null), now);
+      this.threat = night ? nearestThreat(session, night) : null;
     }
-    this.beats(g, this.bed, now, night, playing && session.phase === 'day');
+    const mood = this.mood(session, playing, now);
+    if (this.herald) this.announce(g, this.music, this.herald, mood, now);
+    this.herald = null;
+    this.music.update(mood, now, this.origin, this.paused);
+    if (night && !this.paused) this.beats(g, now);
+    this.warn(g, view.speed, now);
     this.keepHold(g, session, night, now);
     this.watchShips(g, night, now);
 
@@ -186,38 +215,54 @@ export class CoastAudio implements IAudio {
     this.played.clear();
   }
 
-  private setBed(bed: Bed, session: Readonly<Session>, night: Night | null, playing: boolean, now: number): void {
-    let sailing = 0;
-    let known = 0;
-    let worst = 0;
-    for (const s of night?.ships ?? []) {
-      if (s.state !== 'sailing') continue;
-      sailing++;
-      if (s.fix > 0) known++;
-      else worst = Math.max(worst, worry(s.lostFor, hazardDistance(session.world, s.x, s.y)));
+  private mood(session: Readonly<Session>, playing: boolean, now: number): Mood {
+    const palette = paletteFor(session.map.id, session.nightIndex);
+    if (playing && session.phase !== 'night') {
+      const wrecked = (session.reports.at(-1)?.lost ?? 0) > 0;
+      const settled = session.phase === 'day' ? session.forecast.trouble < 0.1 : !wrecked;
+      const ease: Ease = settled ? 'safe' : session.phase === 'day' ? 'even' : 'tense';
+      return { night: session.phase === 'dusk', ease, palette };
     }
-    bed.set({
-      night: playing && (session.phase === 'dusk' || session.phase === 'night'),
-      weather: playing ? session.def.weather : 'clear',
-      known: sailing > 0 ? known / sailing : 0.6,
-      worry: this.paused ? 0 : worst,
-    }, now);
+    const ships = (session.night?.ships ?? []).filter((s) => s.state === 'sailing' || s.state === 'aground');
+    if (this.threat || ships.some((s) => s.state === 'aground')) this.uneasyUntil = now + UNEASE;
+    const ease: Ease = now < this.uneasyUntil ? 'tense' : ships.every((s) => s.fix > 0) ? 'safe' : 'even';
+    return { night: true, ease, palette };
   }
 
-  private beats(g: Graph, bed: Bed, now: number, night: Night | null, day: boolean): void {
+  /** Each coast has four notes of its own: they fall at dusk and climb at dawn. */
+  private announce(g: Graph, music: Music, kind: 'dusk' | 'dawn', mood: Mood, now: number): void {
+    const t = quantise(now, this.origin);
+    const notes = kind === 'dusk' ? mood.palette.motif : [...mood.palette.motif].reverse();
+    const gap = GRID * (kind === 'dusk' ? 4 : 3);
+    notes.forEach((n, i) => mellow(g, t + i * gap, n, 0, 0.09, 2.4, 'effects', true));
+    if (kind === 'dusk') wash(g, now, 0, 0.09, 1200, 220, 3);
+    else wash(g, now, 0, 0.07, 300, 1500, 2.4);
+    music.herald(kind, mood, t);
+  }
+
+  private beats(g: Graph, now: number): void {
     // After a stall, carry on from the present rather than play what was missed.
     this.beat = Math.max(this.beat, Math.ceil((now - this.origin) / BEAT));
     for (; this.origin + this.beat * BEAT < now + LOOKAHEAD; this.beat++) {
-      const t = this.origin + this.beat * BEAT;
-      if (this.beat > 0 && this.beat % CHORD_BEATS === 0) bed.nextChord(t);
-      if (night && !this.paused) {
-        click(g, t, this.beat % 2 ? 1500 : 1900, this.beat % 8 ? 0.012 : 0.02, 'effects');
-      } else if (day && Math.random() < 0.2) {
-        const step = Math.floor(Math.random() * 8);
-        mellow(g, t, pentatonic(step), Math.random() - 0.5, 0.05, 1.8, 'music');
-        if (Math.random() < 0.35) mellow(g, t + GRID * 4, pentatonic(step + 1), Math.random() - 0.5, 0.035, 1.8, 'music');
-      }
+      click(g, this.origin + this.beat * BEAT, this.beat % 2 ? 1500 : 1900, this.beat % 8 ? 0.012 : 0.02, 'effects');
     }
+  }
+
+  /** Knocks that quicken and climb as a lost ship nears the rock, and stop the moment it is lit. */
+  private warn(g: Graph, speed: number, now: number): void {
+    const { threat } = this;
+    if (!threat || this.paused || threat.ship.fix > 0 || threat.ship.state !== 'sailing') {
+      if (this.lastPulse && this.lastPulse.end > now) this.lastPulse.cut(now);
+      this.lastPulse = null;
+      this.pulseAt = 0;
+      return;
+    }
+    const gap = pulseGap(threat.left / speed);
+    this.pulseAt = Math.min(this.pulseAt, now + gap);
+    if (now < this.pulseAt) return;
+    const near = 1 - threat.left / HORIZON;
+    this.lastPulse = pulse(g, now, pulseNote(threat.left), panAt(threat.ship.x), 0.07 + 0.08 * near);
+    this.pulseAt = now + gap;
   }
 
   /** Follows the state, not the events, so a tone can never be left hanging. */
@@ -233,6 +278,7 @@ export class CoastAudio implements IAudio {
       if (tone) this.hold = { emitter, tone };
     }
     this.hold?.tone.hush(this.paused, now);
+    this.hold?.tone.tend(now);
   }
 
   private watchShips(g: Graph, night: Night | null, now: number): void {
@@ -274,6 +320,7 @@ export class CoastAudio implements IAudio {
     const now = g.ctx.currentTime;
     if (!this.allow(sound, now, UI_GAP)) return;
     const t = quantise(now, this.origin);
+    if (sound === 'won' || sound === 'lost') this.music?.quiet(t + PERIOD * 1.5);
     const chime = (at: number, note: number, level: number, decay: number): void =>
       mellow(g, t + at, note, 0, level, decay, 'effects', true);
     switch (sound) {
@@ -284,18 +331,21 @@ export class CoastAudio implements IAudio {
       case 'remove': knock(g, now, 240, 0.14); knock(g, now + 0.1, 170, 0.14); break;
       case 'refuse': knock(g, now, 125, 0.16); knock(g, now + 0.13, 115, 0.12); break;
       case 'solved': chime(0, 72, 0.08, 1.2); chime(GRID * 3, 74, 0.11, 2.6); break;
-      case 'dusk':
-        [74, 69, 65, 62].forEach((n, i) => chime(i * GRID * 4, n, 0.09, 2.4));
-        wash(g, now, 0, 0.09, 1200, 220, 3);
-        break;
-      case 'dawn':
-        [62, 65, 69, 74].forEach((n, i) => chime(i * GRID * 3, n, 0.09, 2.6));
-        wash(g, now, 0, 0.07, 300, 1500, 2.4);
-        break;
+      case 'dusk': case 'dawn': this.herald = sound; break;
       case 'won': [62, 67, 69, 71, 74, 81].forEach((n, i) => chime(i * GRID * 3, n, 0.1, 3.2)); break;
       case 'lost': [69, 65, 64, 62, 50].forEach((n, i) => chime(i * GRID * 6, n, 0.1, 3)); break;
     }
   }
+}
+
+/** The lost ship that will strike soonest if nobody lights it. */
+function nearestThreat(session: Readonly<Session>, night: Night): { ship: Ship; left: number } | null {
+  let worst = null;
+  for (const ship of night.ships) {
+    const left = strikesIn(session.world, night.sea, ship);
+    if (left < (worst?.left ?? Infinity)) worst = { ship, left };
+  }
+  return worst;
 }
 
 /** A lamp's place in the scale is its place in the order of building; mirrors count apart. */

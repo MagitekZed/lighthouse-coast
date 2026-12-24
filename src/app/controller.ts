@@ -1,33 +1,42 @@
 // Turns input into commands, runs the fixed-step clock, and tells everyone else
 // what happened. The only module that writes to the session.
 import type { BuildKind, Building, Cell, MapDef, Ship, Vec2 } from '../game/types';
-import { DT, TAU, WORLD_H, WORLD_W } from '../game/tuning';
-import { cellAt, cellCentre } from '../game/world';
+import { CELL, DT, TAU, WORLD_H, WORLD_W } from '../game/tuning';
+import { cellAt, worksAt } from '../game/world';
 import { pickLamp } from '../game/night';
 import { CAMPAIGN, LONG_WATCH, mapById } from '../game/maps';
 import * as game from '../game/session';
+import { allowedPrint, FIRST_PRINT, type PrintId } from '../themes/prints';
 import { attractSession } from './attract';
+import type { Dresser } from './dresser';
 import { load, restore, saveDay, store, type SaveFile, type Saved } from './save';
-import { grabRadius, handleReach, type Actions, type IAudio, type IRenderer, type IUi, type View } from './view';
+import { grabRadius, handleReach, offBuilding, type Actions, type IAudio, type IRenderer, type IUi, type View } from './view';
 
 const MAX_FRAME = 0.25;
 /** Aim snaps to eighths of a second of the turn; hold Shift for free aim. */
 const AIM_STOPS = 64;
-/** Pressing this close to a lamp at night takes that lamp. */
-const GRAB = 22;
+/** Pressing this close to a tower at night takes that lamp: world units, or css pixels where those are more. */
+const GRAB = { near: 2, finger: 8 };
+/** A press this close to a ship's middle is on the ship, even where it lies in front of a tower. */
+const ABOARD = 10;
+/** A press that has moved no further than this is still only a press: world units, or css pixels where those are more. */
+const STILL = { near: 14, finger: 8 };
+/** World units of dragging over which an aim passes from the press to the light itself. */
+const LEAD = 140;
 
 const snap = (a: number, free: boolean): number =>
   free ? a : (Math.round((a / TAU) * AIM_STOPS) / AIM_STOPS) * TAU;
 const aims = (k: BuildKind): boolean => k === 'lamp' || k === 'mirror';
 
 export class Controller {
-  readonly view: View;
+  readonly view: View & { print: PrintId };
   private readonly save: SaveFile = load();
   private readonly attract: game.Session;
   private session: game.Session;
   private renderer!: IRenderer;
   private ui!: IUi;
   private audio!: IAudio;
+  private dresser!: Dresser;
 
   private accumulator = 0;
   private last = 0;
@@ -38,6 +47,10 @@ export class Controller {
   private aimDirty = false;
   /** The press began on a good spot with a tool in hand; letting go will build. */
   private placing = false;
+  /** Where the press began, the way its light faced, and how far the aim has passed from there to the light, 0..1. */
+  private from: Vec2 = { x: 0, y: 0 };
+  private began = 0;
+  private lead = 0;
   /** Lamp grabbed directly at night: aim only once the pointer leaves the tower. */
   private grabbed: Building | null = null;
   /** Keyboard play: the pointer rides on this ship. */
@@ -49,6 +62,7 @@ export class Controller {
     this.view = {
       screen: 'title', tool: null, ghost: null, selected: null, hover: null, aiming: false,
       pointer: null, reach: null, paused: false, speed: 1, settings: this.save.settings,
+      print: allowedPrint(this.save.settings.print, this.save.progress),
     };
   }
 
@@ -100,13 +114,29 @@ export class Controller {
     setPaused: (paused) => { this.view.paused = paused; if (paused) this.letGo(); },
     // The speed control appears where the dusk button was: a double click must not reach it.
     setSpeed: (speed) => { if (this.session.phase !== 'dusk') this.view.speed = speed; },
-    setSettings: (next) => { Object.assign(this.view.settings, next); this.persist(); },
+    setSettings: (next) => {
+      const { settings } = this.view;
+      const chosen = settings.print ?? FIRST_PRINT;
+      Object.assign(settings, next);
+      settings.print = allowedPrint(settings.print, this.save.progress);
+      if (next.print && settings.print !== this.view.print) this.changePrint(settings.print, chosen);
+      this.persist();
+    },
+    seePrint: (id) => {
+      const { progress } = this.save;
+      if (progress.printsSeen?.includes(id)) return;
+      progress.printsSeen = [...(progress.printsSeen ?? []), id];
+      this.audio.play('solved');
+      this.persist();
+    },
   };
 
-  start(mount: HTMLElement, renderer: IRenderer, ui: IUi, audio: IAudio): void {
+  start(mount: HTMLElement, renderer: IRenderer, ui: IUi, audio: IAudio, dresser: Dresser): void {
     this.renderer = renderer;
     this.ui = ui;
     this.audio = audio;
+    this.dresser = dresser;
+    this.view.print = dresser.wearing ?? FIRST_PRINT;
     this.listen(mount);
     this.last = performance.now();
     const loop = (now: number): void => {
@@ -116,6 +146,19 @@ export class Controller {
       this.frame(dt);
     };
     requestAnimationFrame(loop);
+  }
+
+  private changePrint(to: PrintId, chosen: PrintId): void {
+    const { view } = this;
+    view.print = to;
+    this.dresser.wear(to).catch((err: unknown) => {
+      console.error(err);
+      // Offline, most likely. Stay as we are, unless something else has been chosen since.
+      if (view.print !== to) return;
+      view.print = this.dresser.wearing ?? to;
+      view.settings.print = chosen;
+      this.persist();
+    });
   }
 
   /** Dev only: skip ahead without waiting for real time. */
@@ -150,8 +193,11 @@ export class Controller {
       s.night!.events = [];
     }
     // Only a running night moves between steps; anything else would tremble.
-    this.renderer.draw(s, view, s.phase === 'night' ? this.accumulator / DT : 1, dt);
+    const alpha = s.phase === 'night' ? this.accumulator / DT : 1;
+    this.renderer.draw(s, view, alpha, dt);
     this.ui.update(s, view, this.save.progress);
+    // The panels of another coast are only measured now; its names must not jump a frame later.
+    if (this.renderer.clearOf(this.ui.panels)) this.renderer.draw(s, view, alpha, 0);
     this.audio.update(s, view, dt);
   }
 
@@ -291,19 +337,27 @@ export class Controller {
     const s = this.session;
     const quote = game.quoteAt(s, kind, cell);
     this.view.ghost = {
-      kind, cell, ...cellCentre(cell), facing, quote, aiming,
+      kind, cell, ...worksAt(kind, cell), facing, quote, aiming,
       forecast: quote.refusal && quote.refusal !== 'oil' ? null : game.rehearse(s, kind, cell, facing),
     };
   }
 
-  private buildingAt(p: Vec2): Building | null {
+  /** The building standing nearest to a point, no further off than `within`. */
+  private buildingAt(p: Vec2, within = grabRadius(this.renderer.toScreen(p).scale) - CELL / 2): Building | null {
     let best: Building | null = null;
-    let d = this.session.phase === 'day' ? grabRadius(this.renderer.toScreen(p).scale) : GRAB;
+    let d = within;
     for (const b of this.session.buildings) {
-      const k = Math.hypot(b.x - p.x, b.y - p.y);
+      const k = offBuilding(b, p);
       if (k < d) { d = k; best = b; }
     }
     return best;
+  }
+
+  /** The lamp a press at night would take hold of. A ship as near the press as the tower is keeps it. */
+  private lampAt(p: Vec2): Building | null {
+    const near = Math.max(GRAB.near, GRAB.finger / this.renderer.toScreen(p).scale);
+    const b = this.buildingAt(p, Math.min(near, ...this.afloat().map((x) => Math.max(0, Math.hypot(x.x - p.x, x.y - p.y) - ABOARD))));
+    return b?.kind === 'lamp' ? b : null;
   }
 
   private onHandle(p: Vec2): Building | null {
@@ -331,7 +385,7 @@ export class Controller {
       }
       const cell = cellAt(p.x, p.y);
       if (g && g.cell.col === cell.col && g.cell.row === cell.row && g.kind === view.tool) return;
-      this.makeGhost(view.tool, cell, aims(view.tool) ? this.facingFor(cellCentre(cell)) : 0, false);
+      this.makeGhost(view.tool, cell, aims(view.tool) ? this.facingFor(worksAt(view.tool, cell)) : 0, false);
       return;
     }
     if (view.aiming) {
@@ -339,6 +393,30 @@ export class Controller {
       return;
     }
     view.hover = (this.onHandle(p) ?? this.buildingAt(p))?.id ?? null;
+  }
+
+  private still(p: Vec2): number {
+    return Math.max(STILL.near, STILL.finger / this.renderer.toScreen(p).scale);
+  }
+
+  /**
+   * Where a new light points once the pointer has been dragged to `p`; null where that says nothing.
+   * The press is on the foot, well below the lantern, so an aim begins as the way the pointer is
+   * dragged and only then comes to run from the light through the pointer: no first move swings it.
+   * Back where the press began it is only a press again, and the light faces as it did.
+   */
+  private dragged(light: Vec2, p: Vec2): number | null {
+    const { from } = this;
+    const still = this.still(p);
+    const far = Math.hypot(p.x - from.x, p.y - from.y);
+    if (far < still) {
+      this.lead = 0;
+      return this.began;
+    }
+    this.lead = Math.max(this.lead, Math.min(1, (far - still) / LEAD));
+    const dx = p.x - from.x - (light.x - from.x) * this.lead;
+    const dy = p.y - from.y - (light.y - from.y) * this.lead;
+    return Math.hypot(dx, dy) < still ? null : snap(Math.atan2(dy, dx), this.freeAim);
   }
 
   /** At most once per frame: each aim change re-runs the forecast. */
@@ -349,9 +427,8 @@ export class Controller {
     if (!p) return;
     if (view.ghost?.aiming) {
       const g = view.ghost;
-      if (Math.hypot(p.x - g.x, p.y - g.y) < 14) return;
-      const facing = snap(Math.atan2(p.y - g.y, p.x - g.x), this.freeAim);
-      if (facing !== g.facing) this.makeGhost(g.kind, g.cell, facing, true);
+      const facing = this.dragged(g, p);
+      if (facing !== null && facing !== g.facing) this.makeGhost(g.kind, g.cell, facing, true);
     } else if (view.aiming) {
       const b = this.session.buildings.find((x) => x.id === view.selected);
       if (!b || Math.hypot(p.x - b.x, p.y - b.y) < 14) return;
@@ -365,6 +442,8 @@ export class Controller {
 
   private pressDay(p: Vec2): void {
     const { view } = this;
+    this.from = p;
+    this.lead = 0;
     if (view.tool) {
       this.point(p);
       const g = view.ghost;
@@ -373,6 +452,7 @@ export class Controller {
         return;
       }
       if (aims(g.kind)) view.ghost = { ...g, aiming: true };
+      this.began = g.facing;
       this.placing = true;
       return;
     }
@@ -409,8 +489,8 @@ export class Controller {
   // ── Night ──────────────────────────────────────────────────────────────────
   private pressNight(p: Vec2): void {
     this.following = null;
-    const b = this.buildingAt(p);
-    this.grabbed = b?.kind === 'lamp' ? b : null;
+    this.from = p;
+    this.grabbed = this.lampAt(p);
     if (!this.grabbed) game.hold(this.session, p);
   }
 
@@ -432,13 +512,14 @@ export class Controller {
       if (!g) {
         // Keep an existing hold on target; never start a new one after running dry.
         if (s.night.hold) game.hold(s, p);
-      } else if (Math.hypot(p.x - g.x, p.y - g.y) > GRAB) {
+      } else if (offBuilding(g, p) > GRAB.near && (s.night.hold || Math.hypot(p.x - this.from.x, p.y - this.from.y) > this.still(p))) {
         game.hold(s, p, g.id);
       }
     }
     const held = s.night.hold;
     const e = held && s.night.emitters.find((x) => x.id === held.emitter);
-    const best = p ? pickLamp(s.world, s.night.emitters, p) : null;
+    // Over a tower the pointer takes that lamp; it does not send light to its foot.
+    const best = p && !this.grabbed && !this.lampAt(p) ? pickLamp(s.world, s.night.emitters, p) : null;
     view.reach = e ? { emitter: e, clear: true } : best;
   }
 

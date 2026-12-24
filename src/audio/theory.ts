@@ -8,17 +8,15 @@ export const GRID = BEAT / 8;
 /** Lateness, in grid steps, that still counts as on the grid. */
 const ON_TIME = 0.06;
 
-const D4 = 62;
-const DORIAN = [0, 2, 3, 5, 7, 9, 10];
+export const D4 = 62;
+export const DORIAN = [0, 2, 3, 5, 7, 9, 10];
 const PENTATONIC = [0, 3, 5, 7, 10];
 const LANE_OCTAVE = [0, 1, -1];
 
-/** Four bars each: Dm, G over D, C, Am. */
-export const CHORDS = [[50, 57, 65], [50, 59, 67], [48, 55, 64], [45, 60, 64]] as const;
-export const CHORD_BEATS = 32;
-
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
+
+export const pitchClass = (note: number): number => mod(note, 12);
 
 export const hz = (midi: number): number => 440 * 2 ** ((midi - 69) / 12);
 
@@ -60,8 +58,19 @@ export function handPassed(from: number, to: number, facing: number): boolean {
   return Math.floor((to - at) / PERIOD) > Math.floor((from - at) / PERIOD);
 }
 
-/** 0..1: how worrying a lost ship is. Open water forgives, so nearness to rock matters most. */
-export function worry(lostFor: number, hazard: number): number {
-  if (lostFor <= 0) return 0;
-  return Math.min(1, lostFor / 4) * (0.3 + 0.7 * clamp(1 - (hazard - 6) / 110, 0, 1));
+/** Which notes are in the air and since when, so that nothing adds up to a drone. */
+export class Air {
+  private readonly notes = new Map<number, { since: number; until: number }>();
+
+  add(note: number, t: number, length: number): void {
+    const old = this.notes.get(note);
+    const joined = old && old.until > t ? old : { since: t, until: t };
+    this.notes.set(note, { since: Math.min(joined.since, t), until: Math.max(joined.until, t + length) });
+  }
+
+  /** Seconds for which this note will have sounded without a break at `t`. */
+  held(note: number, t: number): number {
+    const n = this.notes.get(note);
+    return n && n.until > t ? Math.max(0, t - n.since) : 0;
+  }
 }

@@ -1,18 +1,24 @@
 // What the player is looking at and pointing to: everything the renderer, UI and
 // audio need that is not part of the simulation. Owned by the controller.
-import type { BuildKind, Cell, MapDef, SimEvent, Vec2 } from '../game/types';
+import type { BuildKind, Building, Cell, MapDef, SimEvent, Vec2 } from '../game/types';
+import { cellCentre, cellsOf } from '../game/world';
+import { CELL } from '../game/tuning';
 import type { Quote } from '../game/build';
 import type { Forecast } from '../game/forecast';
 import type { Reach } from '../game/night';
 import type { Marks, Session } from '../game/session';
 import type { BoonId } from '../game/endless';
 import type { LensKind } from '../game/types';
+import type { PrintId } from '../themes/prints';
+import type { Theme } from '../themes/theme';
 
 export type Screen = 'title' | 'charts' | 'play';
 
 export interface Ghost {
   readonly kind: BuildKind;
+  /** Where its foot will stand. */
   readonly cell: Cell;
+  /** Where it will work from, as in `Building`. */
   readonly x: number;
   readonly y: number;
   readonly facing: number;
@@ -29,6 +35,8 @@ export interface Settings {
   reducedMotion: boolean;
   /** Softens the paper-white beams. */
   dimLight: boolean;
+  /** The print the player chose, always one they have earned. None chosen means the first. */
+  print?: PrintId;
 }
 
 export interface View {
@@ -47,6 +55,8 @@ export interface View {
   paused: boolean;
   speed: 1 | 2 | 3;
   settings: Settings;
+  /** The print in use, or on its way: not the one chosen in `settings` if that could not be fetched. */
+  print?: PrintId;
 }
 
 /** Progress kept between visits. */
@@ -60,6 +70,8 @@ export interface Progress {
   underway: Record<string, number>;
   /** The coast played most recently, if it is still in progress. */
   resume: { mapId: string; name: string; night: number } | null;
+  /** Earned prints the player has been shown. */
+  printsSeen?: PrintId[];
 }
 
 /** Everything the UI may ask for. */
@@ -81,15 +93,30 @@ export interface Actions {
   setPaused(paused: boolean): void;
   setSpeed(speed: 1 | 2 | 3): void;
   setSettings(next: Partial<Settings>): void;
+  /** The night is lifting off a print just earned. It does that once. */
+  seePrint(id: PrintId): void;
 }
 
 export interface ScreenPoint { readonly x: number; readonly y: number; readonly scale: number }
+/** An upright box, x and y its top left corner. */
+export interface Box { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+/** A piece of the interface over the chart. */
+export interface Panel extends Box {
+  /** There day and night. The rest come and go, so what they hide is only hidden for a while. */
+  readonly always: boolean;
+}
 
 // ── Module contracts ─────────────────────────────────────────────────────────
 export interface IRenderer {
   init(mount: HTMLElement): Promise<void>;
+  /** Settles once the browser can draw: at once, unless it has lost its graphics for now. */
+  ready(): Promise<void>;
+  /** Change to another print between frames. Nothing is drawn before the first one. */
+  wear(theme: Theme): void;
   /** Draw one frame. `alpha` is progress to the next sim step; `dt` real seconds. */
   draw(session: Readonly<Session>, view: Readonly<View>, alpha: number, dt: number): void;
+  /** Print names clear of these. True if that is news, and the frame just drawn is out of date. */
+  clearOf(panels: readonly Panel[]): boolean;
   /** One-shot effects for things that just happened. */
   events(events: readonly SimEvent[], session: Readonly<Session>): void;
   /** CSS pixels <-> world units. */
@@ -97,8 +124,12 @@ export interface IRenderer {
   toScreen(p: Vec2): ScreenPoint;
 }
 export interface IUi {
+  /** Change to another print. Must come before the first update. */
+  wear(theme: Theme): void;
   /** Called every frame; must touch the DOM only when something changed. */
   update(session: Readonly<Session>, view: Readonly<View>, progress: Readonly<Progress>): void;
+  /** Where the panels lie, in css pixels. The same list until the coast, the print or the window changes. */
+  readonly panels: readonly Panel[];
 }
 export type UiSound = 'hover' | 'press' | 'place' | 'refuse' | 'remove' | 'tick' | 'solved' | 'dusk' | 'dawn' | 'won' | 'lost';
 export interface IAudio {
@@ -114,3 +145,10 @@ export interface IAudio {
 export const handleReach = (scale: number): number => Math.max(70, 44 / scale);
 /** World radius within which a press by day picks something up. */
 export const grabRadius = (scale: number): number => Math.max(22, 20 / scale);
+/** How far a point is from the ground a building fills, lantern and foot alike; nothing on it. */
+export function offBuilding(b: Pick<Building, 'kind' | 'cell'>, p: Vec2): number {
+  return Math.min(...cellsOf(b.kind, b.cell).map((c) => {
+    const { x, y } = cellCentre(c);
+    return Math.hypot(Math.max(0, Math.abs(p.x - x) - CELL / 2), Math.max(0, Math.abs(p.y - y) - CELL / 2));
+  }));
+}

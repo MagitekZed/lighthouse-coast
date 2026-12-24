@@ -1,5 +1,6 @@
 // UI harness: every state of the interface over a flat stand-in chart, on a real session.
-// Pick a state from the list or the hash (dev/ui.html#dawn-gifts). window.frame(n) renders on demand.
+// Pick a state from the list or the hash (dev/ui.html#dawn-gifts), and a print with ?print=chart.
+// window.frame(n) renders on demand.
 import type { Actions, Progress, View } from '../src/app/view';
 import type { HintDef, MapDef } from '../src/game/types';
 import { CAMPAIGN } from '../src/game/maps';
@@ -8,6 +9,9 @@ import {
 } from '../src/game/session';
 import { DT, WORLD_H, WORLD_W } from '../src/game/tuning';
 import { createUi } from '../src/ui/ui';
+import { FIRST_PRINT, PRINTS } from '../src/themes/prints';
+import { worksAt } from '../src/game/world';
+import { wearing } from './wearing';
 
 const hints: HintDef[] = [
   { night: 0, when: 'day', text: 'Red bars show where ships will strike. Build a lighthouse where it can see them.', at: { x: 860, y: 540 } },
@@ -43,6 +47,7 @@ const progress: Progress = { marks: {}, unlocked: 0, bestNights: 0, bestHome: 0,
 const freshView = (): View => ({
   screen: 'play', tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null, reach: null,
   paused: false, speed: 1, settings: { music: 0.7, effects: 0.8, reducedMotion: false, dimLight: false },
+  print: PRINTS.find((p) => p.id === document.getElementById('ui')!.dataset['theme'])?.id ?? FIRST_PRINT,
 });
 
 const toScreen = (p: { x: number; y: number }): { x: number; y: number; scale: number } => {
@@ -69,16 +74,22 @@ const ghost = (col: number, row: number, facing = 1.5, kind: 'lamp' | 'mirror' =
   const cell = { col, row };
   const quote = quoteAt(session, kind, cell);
   view.tool = kind;
-  view.ghost = { kind, cell, x: (col + 0.5) * 40, y: (row + 0.5) * 40, facing, quote, aiming: false, forecast: quote.refusal ? null : rehearse(session, kind, cell, facing) };
+  view.ghost = { kind, cell, ...worksAt(kind, cell), facing, quote, aiming: false, forecast: quote.refusal ? null : rehearse(session, kind, cell, facing) };
 };
 const veteran = (): Progress => Object.assign(progress, {
   unlocked: 3, bestNights: 16, bestHome: 142, underway: {}, resume: { mapId: 'x', name: 'Yellow Fields', night: 3 },
   marks: { [CAMPAIGN[0]!.id]: { kept: true, allHome: true, clockwork: true, steadyHand: true }, [CAMPAIGN[1]!.id]: { kept: true, allHome: true, clockwork: false, steadyHand: false } },
 });
 
+const finished = (): void => {
+  veteran();
+  for (const m of CAMPAIGN) progress.marks[m.id] ??= { kept: true, allHome: false, clockwork: false, steadyHand: false };
+};
+
 const STATES: Record<string, () => void> = {
   title: () => { veteran(); view.screen = 'title'; },
   'title-new': () => { view.screen = 'title'; },
+  'title-earned': () => { finished(); view.screen = 'title'; },
   'title-night': () => { veteran(); view.screen = 'title'; lightLamps(session); run(9); },
   charts: () => { veteran(); view.screen = 'charts'; },
   'charts-new': () => { view.screen = 'charts'; },
@@ -106,6 +117,7 @@ const STATES: Record<string, () => void> = {
   'dawn-lost': () => { session = newSession({ ...rich, lives: 12 }); lightLamps(session); until('dawn', 4.5); },
   'dawn-gifts': () => { session = newSession({ ...endless, lives: 8 }); session.lives = 60; for (let i = 0; i < 3; i++) { if (i === 2) session.lives = 6; if (i > 0) beginDay(session); if (i === 0) furnish(); lightLamps(session); until('dawn', 4.5); } },
   won: () => { session = newSession({ ...rich, nights: rich.nights.slice(0, 1), id: CAMPAIGN[0]!.id, name: 'First Light' }); furnish(); lightLamps(session); until('won', 4.5); },
+  'won-last': () => { finished(); STATES['won']!(); },
   lost: () => { session.lives = 2; lightLamps(session); until('lost', 4); },
   'lost-endless': () => { session = newSession(endless); session.lives = 2; lightLamps(session); until('lost', 4); },
   paused: () => { furnish(); lightLamps(session); run(12); view.paused = true; },
@@ -144,9 +156,18 @@ const actions: Actions = {
   restartCoast: () => { session = newSession(session.map); view.paused = false; },
   setPaused: (p) => { view.paused = p; },
   setSpeed: (n) => { view.speed = n; },
-  setSettings: (next) => { Object.assign(view.settings, next); },
+  setSettings: (next) => {
+    Object.assign(view.settings, next);
+    if (next.print) {
+      view.print = next.print;
+      void wear(next.print);
+    }
+  },
+  seePrint: (id) => { progress.printsSeen = [...(progress.printsSeen ?? []), id]; },
 };
 const ui = createUi(document.getElementById('ui')!, actions, toScreen);
+const wear = wearing((theme) => ui.wear(theme));
+await wear();
 
 function frame(steps = 0): void {
   for (let i = 0; i < steps && !view.paused; i++) step(session, DT);
@@ -159,7 +180,7 @@ function enter(): void {
   const name = location.hash.slice(1) || 'title';
   session = newSession(rich);
   view = freshView();
-  Object.assign(progress, { marks: {}, unlocked: 0, bestNights: 0, bestHome: 0, resume: null });
+  Object.assign(progress, { marks: {}, unlocked: 0, bestNights: 0, bestHome: 0, resume: null, printsSeen: [] });
   STATES[name]?.();
   select.value = name;
   frame();
@@ -167,7 +188,7 @@ function enter(): void {
 select.addEventListener('change', () => { location.hash = select.value; });
 addEventListener('hashchange', enter);
 enter();
-Object.assign(window, { frame, dev: { states: Object.keys(STATES), get session() { return session; }, get view() { return view; } } });
+Object.assign(window, { frame, wear, dev: { states: Object.keys(STATES), get session() { return session; }, get view() { return view; } } });
 
 let last = performance.now();
 const loop = (now: number): void => {

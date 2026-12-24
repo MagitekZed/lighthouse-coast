@@ -1,15 +1,17 @@
 // The furniture around the chart: title block, stores, build tray, tonight, dial and speed.
-import type { Actions } from '../app/view';
+import type { Actions, Panel } from '../app/view';
 import type { Session } from '../game/session';
 import { canUse, DAWN_READY, handSeconds, nightUpkeep } from '../game/session';
 import { COST, FIX_TIME } from '../game/tuning';
 import { attr, button, differ, h, show, text, type Part } from './dom';
 import { createDial } from './dial';
-import { icon, lantern } from './icons';
+import { icon, lantern } from './dress';
 import {
   BUILD_NAME, BUILD_ORDER, burnText, convoy, forecastText, inTrouble, nightText, plural, tideText, WEATHER_TEXT,
 } from './words';
 
+/** Css pixels between a panel and the nearest thing printed beside it. */
+const CLEAR = 5;
 const COUNT_STEP = 0.4;
 /** How many of the dawn report's three takings have been counted into the casks. */
 export function counted(s: Readonly<Session>, reduced: boolean): number {
@@ -175,6 +177,8 @@ export interface Hud extends Part {
   readonly furniture: readonly (HTMLElement | SVGElement)[];
   /** All buttons, so nothing can be pointed at through it. */
   readonly tray: HTMLElement | SVGElement;
+  /** Where the pieces over the chart lie by day. */
+  standing(root: HTMLElement): Panel[];
 }
 
 export function createHud(actions: Actions): Hud {
@@ -191,6 +195,18 @@ export function createHud(actions: Actions): Hud {
   const el = h('div', { class: 'hud' }, top, bottom);
   const showBottom = show(bottom);
   return {
+    standing(root) {
+      const o = root.getBoundingClientRect();
+      // Some are put away for the night, but they will be back.
+      const away = [bottom, night.el, build.el].filter((x) => x.hasAttribute('hidden'));
+      for (const x of away) x.removeAttribute('hidden');
+      const out = [title.el, store.el, dial.el, night.el, build.el].map((part, i) => {
+        const r = part.getBoundingClientRect();
+        return { x: r.left - o.left - CLEAR, y: r.top - o.top - CLEAR, w: r.width + CLEAR * 2, h: r.height + CLEAR * 2, always: i < 3 };
+      });
+      for (const x of away) x.setAttribute('hidden', '');
+      return out;
+    },
     el, top, bottom, furniture: [title.el, store.el, night.el, dial.el], tray: build.el,
     update(s, view, progress) {
       showBottom(s.phase === 'day' || s.phase === 'dusk' || s.phase === 'night');

@@ -1,21 +1,21 @@
 // Notes that belong to a place on the chart: the selected building, the ghost's price
 // and the margin hints. All of them stay between the top and bottom furniture.
-import type { Actions, ScreenPoint, View } from '../app/view';
+import type { Actions, Box, ScreenPoint, View } from '../app/view';
 import { handleReach } from '../app/view';
-import type { Building, HintDef, HintWhen, LensKind, Vec2 } from '../game/types';
+import type { Building, Cell, HintDef, HintWhen, LensKind, Vec2 } from '../game/types';
 import type { Mark } from '../game/forecast';
 import type { Night } from '../game/night';
 import type { Session } from '../game/session';
 import { canUse, lensPrice, reachedByLamp, refundFor } from '../game/session';
 import { fieldYield } from '../game/build';
-import { LENS, TAU } from '../game/tuning';
+import { LENS, TAU, WORLD_H } from '../game/tuning';
+import { cellCentre, cellsOf } from '../game/world';
 import { attr, button, differ, h, show, svg, text, type Part } from './dom';
-import { icon } from './icons';
+import { icon } from './dress';
 import type { Hud } from './hud';
 import { BUILD_NAME, compass, LENS_NAME, LENS_TEXT, quoteText, rehearsalText, shareText, UNLIT_SPOT } from './words';
 
 type ToScreen = (p: Vec2) => ScreenPoint;
-interface Box { x: number; y: number; w: number; h: number }
 interface Boxed extends Part { box(): Box | null }
 const MARGIN = 14;
 const NUDGE = TAU / 24;
@@ -29,6 +29,8 @@ function handleOf(b: Vec2 & { readonly facing: number }, toScreen: ToScreen): Sc
   const r = handleReach(toScreen(b).scale);
   return toScreen({ x: b.x + Math.cos(b.facing) * r, y: b.y + Math.sin(b.facing) * r });
 }
+/** The middle of the cell a building stands in, on screen: a tower's is some way below its light. */
+const footOf = (b: { readonly cell: Cell }, toScreen: ToScreen): ScreenPoint => toScreen(cellCentre(b.cell));
 /** The danger marks the chart is showing: tonight's, or tonight's with the ghost built. */
 const dangers = (s: Readonly<Session>, view: Readonly<View>): Mark[] =>
   s.phase === 'day' ? (view.ghost?.forecast ?? s.forecast).lanes.flatMap((l) => l.marks) : [];
@@ -38,15 +40,18 @@ interface Layout {
   free: Box;
   /** Where each piece of furniture stands. */
   panels: { el: HTMLElement | SVGElement; box: Box }[];
+  /** A phone held upright. */
+  phone: boolean;
 }
 
 /** Measured only when something changes size, never per frame. */
 function measureLayout(root: HTMLElement, hud: Hud): () => Layout {
-  const now: Layout = { free: { x: 0, y: 0, w: 0, h: 0 }, panels: [] };
+  const now: Layout = { free: { x: 0, y: 0, w: 0, h: 0 }, panels: [], phone: false };
   const panels = [...hud.furniture, hud.tray];
   const measure = (): void => {
     const top = hud.top.offsetHeight + MARGIN;
     now.free = { x: MARGIN, y: top, w: root.clientWidth - MARGIN * 2, h: root.clientHeight - top - hud.bottom.offsetHeight - MARGIN };
+    now.phone = root.clientWidth <= 760 && root.clientHeight > root.clientWidth;
     const o = root.getBoundingClientRect();
     now.panels = panels.map((el) => {
       const r = el.getBoundingClientRect();
@@ -59,6 +64,13 @@ function measureLayout(root: HTMLElement, hud: Hud): () => Layout {
     if (now.free.w === 0) measure();
     return now;
   };
+}
+
+/** On an upright window, the clear sheet between the chart and the panels along the foot: what is said there hides nothing. */
+function seaBelow(toScreen: ToScreen, { free }: Layout): Box | null {
+  if (window.innerHeight <= window.innerWidth) return null;
+  const y = toScreen({ x: 0, y: WORLD_H }).y + MARGIN;
+  return { ...free, y, h: free.y + free.h - y };
 }
 
 /** First spot that fits; if none does, the first pushed back inside. */
@@ -84,7 +96,7 @@ const what = (s: Readonly<Session>, b: Building): string => {
   return `Gives ${fieldYield(s.buildings, b)} oil every dawn. Better beside other fields.`;
 };
 
-function createCard(actions: Actions, toScreen: ToScreen, area: () => Box): Boxed {
+function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout): Boxed {
   let id = -1;
   const name = h('h2');
   const line = h('p', { class: 'what' });
@@ -159,8 +171,17 @@ function createCard(actions: Actions, toScreen: ToScreen, area: () => Box): Boxe
       const gap = 44 * Math.max(0.6, p.scale);
       const right = { x: p.x + gap, y: p.y - hgt * 0.4 };
       const left = { x: p.x - gap - w, y: right.y };
-      const spots = [right, left, { x: p.x - w / 2, y: p.y + gap }, { x: p.x - w / 2, y: p.y - gap - hgt }];
-      const a = area();
+      const spots = [right, left, { x: p.x - w / 2, y: footOf(b, toScreen).y + gap }, { x: p.x - w / 2, y: p.y - gap - hgt }];
+      const { free: a, phone } = layout();
+      const sea = seaBelow(toScreen, layout());
+      // A phone's chart is no larger than the card, so there it would sooner stand over the panels.
+      if (sea && (sea.h >= hgt || (phone && sea.y + hgt <= window.innerHeight - MARGIN))) {
+        side = '';
+        const at = { x: Math.round(a.x + (a.w - w) / 2), y: Math.round(sea.y) };
+        move(at);
+        box = { ...at, w, h: hgt };
+        return;
+      }
       // Choose a side once per visit, so nudging the lamp never makes the card jump.
       const key = `${b.id} ${view.aiming} ${a.w}`;
       if (key !== side) {
@@ -204,7 +225,9 @@ function createTag(toScreen: ToScreen, area: () => Box): Boxed {
       refused(String(g.quote.refusal !== null));
       setAfter(!g.forecast || g.quote.refusal || g.kind === 'field' ? ''
         : g.kind === 'mirror' && !reachedByLamp(s, g.x, g.y) ? UNLIT_SPOT : rehearsalText(g.forecast, s.forecast));
-      const p = toScreen(g);
+      const foot = footOf(g, toScreen);
+      // A refusal is about the ground; anything else is about the light.
+      const p = g.quote.refusal ? foot : toScreen(g);
       const a = area();
       const gap = 30 * Math.max(0.6, p.scale);
       const w = el.offsetWidth;
@@ -219,11 +242,13 @@ function createTag(toScreen: ToScreen, area: () => Box): Boxed {
       const spots = [[left, above], [left, !above], [!left, above], [!left, !above]].map(([l, up]) => ({
         x: l ? p.x - gap - w : p.x + gap, y: up ? p.y - gap * 0.6 - hgt : p.y + gap * 0.6,
       }));
-      const ends = beam ? [p, handleOf(g, toScreen), g.aiming && view.pointer ? toScreen(view.pointer) : p] : [p];
+      const ends = beam && !g.quote.refusal ? [p, foot, handleOf(g, toScreen), g.aiming && view.pointer ? toScreen(view.pointer) : p] : [p];
       const xs = ends.map((q) => q.x);
       const ys = ends.map((q) => q.y);
       const lit = { x: Math.min(...xs) - gap / 2, y: Math.min(...ys) - gap / 2, w: Math.max(...xs) - Math.min(...xs) + gap, h: Math.max(...ys) - Math.min(...ys) + gap };
-      const at = pushed(spots[fit(spots, w, hgt, a, lit)]!, w, hgt, a);
+      // A long line on a phone has no room to either side, but slid along it can still stand clear above or below.
+      const all = [...spots, ...spots.map((q) => ({ x: pushed(q, w, hgt, a).x, y: q.y }))];
+      const at = pushed(all[fit(all, w, hgt, a, lit)]!, w, hgt, a);
       move(at);
       box = { ...at, w, h: hgt };
     },
@@ -268,14 +293,26 @@ function createHint(toScreen: ToScreen, layout: () => Layout, card: Boxed, tag: 
   let key = '';
   let spot: Vec2 = { x: 0, y: 0 };
   let steered: Night | null = null;
+  /** How far down a note `hgt` high stands clear of the chart altogether, if there is room: under it, or over it. */
+  const docked = (block: Box | null, hgt: number): number | null => {
+    const sea = seaBelow(toScreen, layout());
+    if (!sea) return null;
+    const { free } = layout();
+    const y = block ? Math.max(sea.y, block.y + block.h + 6) : sea.y;
+    if (y + hgt <= sea.y + sea.h) return y;
+    if (free.y + hgt <= toScreen({ x: 0, y: 0 }).y - MARGIN) return free.y;
+    // A short phone has no such place. The coast's name can be spared for as long as a note is read.
+    return layout().phone && hgt < free.y ? MARGIN / 2 : null;
+  };
   /** Where a note hides least of what it is talking about, as an offset from its point. */
   const clearest = (s: Readonly<Session>, p: Vec2, w: number, hgt: number, a: Box, block: Box | null): Vec2 => {
     const busy = [
       ...s.def.ships.flatMap((c) => (s.world.lanes[c.lane]?.points ?? []).filter((_, i) => i % 8 === 0).map((q) => ({ q, cost: 3 }))),
       ...s.world.reefs.map((q) => ({ q, cost: 4 })),
-      ...s.forecast.lanes.flatMap((l) => l.marks.map((q) => ({ q, cost: 8 }))),
-      ...s.buildings.map((q) => ({ q, cost: 6 })),
-    ].map(({ q, cost }) => ({ ...toScreen(q), w: 1, h: 1, cost }));
+      ...s.buildings.flatMap((b) => cellsOf(b.kind, b.cell).map((c) => ({ q: cellCentre(c), cost: 6 }))),
+    ].map(({ q, cost }) => ({ ...toScreen(q), w: 1, h: 1, cost }))
+      // Circle, figure and all: they are what most notes are about.
+      .concat(s.forecast.lanes.flatMap((l) => l.marks.map((q) => ({ ...around(toScreen(q), 30), w: 60, h: 60, scale: 1, cost: 30 }))));
     let best = { x: 0, y: 0 };
     let least = Infinity;
     for (const gap of [46, 100, 170, 250]) {
@@ -313,6 +350,15 @@ function createHint(toScreen: ToScreen, layout: () => Layout, card: Boxed, tag: 
       const w = note.offsetWidth;
       const hgt = note.offsetHeight;
       const { free: a, panels } = layout();
+      const dock = docked(card.box(), hgt);
+      if (dock !== null) {
+        const at = { x: Math.round(a.x + (a.w - w) / 2), y: Math.round(dock) };
+        move(at);
+        yieldTo(view, { ...at, w, h: hgt });
+        // No line where it would have to cross a card or a panel on its way.
+        draw(now.at && dock > a.y && !card.box() ? lead(toScreen(now.at), at, w, hgt, panels) : '');
+        return;
+      }
       if (!now.at) {
         const at = pushed({ x: a.x + (a.w - w) / 2, y: a.y }, w, hgt, a);
         move(at);
@@ -330,18 +376,19 @@ function createHint(toScreen: ToScreen, layout: () => Layout, card: Boxed, tag: 
       const at = pushed({ x: p.x + spot.x, y: p.y + spot.y }, w, hgt, a);
       move(at);
       yieldTo(view, { ...at, w, h: hgt });
-      if (panels.some((f) => overlaps(around(p, 5), f.box))) {
-        draw('');
-        return;
-      }
-      const cx = at.x + w / 2;
-      // Leave from the edge that faces the point, a little in from the corner.
-      const ex = Math.round(Math.max(at.x + 18, Math.min(at.x + w - 18, p.x)));
-      const ey = p.y < at.y ? at.y : p.y > at.y + hgt ? at.y + hgt : at.y + hgt / 2;
-      const inside = p.y >= at.y && p.y <= at.y + hgt;
-      draw(`M${inside ? (p.x < cx ? at.x : at.x + w) : ex} ${ey}L${p.x.toFixed(0)} ${p.y.toFixed(0)}|${p.x.toFixed(0)}|${p.y.toFixed(0)}`);
+      draw(lead(p, at, w, hgt, panels));
     },
   };
+}
+
+/** The line from a note to its point, or none if a panel hides the point. */
+function lead(p: Vec2, at: Vec2, w: number, hgt: number, panels: Layout['panels']): string {
+  if (panels.some((f) => overlaps(around(p, 5), f.box))) return '';
+  // Leave from the edge that faces the point, a little in from the corner.
+  const ex = Math.round(Math.max(at.x + 18, Math.min(at.x + w - 18, p.x)));
+  const ey = p.y < at.y ? at.y : p.y > at.y + hgt ? at.y + hgt : at.y + hgt / 2;
+  const inside = p.y >= at.y && p.y <= at.y + hgt;
+  return `M${inside ? (p.x < at.x + w / 2 ? at.x : at.x + w) : ex} ${ey}L${p.x.toFixed(0)} ${p.y.toFixed(0)}|${p.x.toFixed(0)}|${p.y.toFixed(0)}`;
 }
 
 /** A danger under a panel still counts: its share is flagged at the edge of what covers it. */
@@ -377,19 +424,22 @@ function createCovered(toScreen: ToScreen, layout: () => Layout): Part {
 export function createFloats(root: HTMLElement, hud: Hud, actions: Actions, toScreen: ToScreen): Part {
   const layout = measureLayout(root, hud);
   const area = (): Box => layout().free;
-  const card = createCard(actions, toScreen, area);
+  const card = createCard(actions, toScreen, layout);
   const tag = createTag(toScreen, area);
   const hint = createHint(toScreen, layout, card, tag);
   const covered = createCovered(toScreen, layout);
   const fade = new Map(hud.furniture.map((el) => [el, attr(el, 'data-aside')]));
 
-  /** The spots being worked on: furniture standing over one turns to glass. */
+  /** The spots being worked on, and every ship at sea: furniture standing over one turns to glass. */
   const working = (s: Readonly<Session>, view: Readonly<View>, pointer: Vec2 | null): Vec2[] => {
-    if (s.phase === 'night') return s.night?.hold && pointer ? [pointer] : [];
+    if (s.phase === 'night') {
+      const ships = (s.night?.ships ?? []).filter((x) => x.state === 'sailing' || x.state === 'aground').map(toScreen);
+      return s.night?.hold && pointer ? [pointer, ...ships] : ships;
+    }
     if (s.phase !== 'day') return [];
     const b = view.ghost ?? s.buildings.find((x) => x.id === (view.aiming ? view.selected : view.hover ?? view.selected));
     if (!b) return [];
-    return b.kind === 'lamp' || b.kind === 'mirror' ? [toScreen(b), handleOf(b, toScreen)] : [toScreen(b)];
+    return b.kind === 'lamp' || b.kind === 'mirror' ? [toScreen(b), footOf(b, toScreen), handleOf(b, toScreen)] : [toScreen(b)];
   };
 
   return {

@@ -1,12 +1,13 @@
 // Dawn, the coast kept, and the coast lost: one sheet, written afresh each time.
-import type { Actions } from '../app/view';
+import type { Actions, Progress } from '../app/view';
 import type { NightReport, Session } from '../game/session';
 import { DAWN_READY } from '../game/session';
 import { BOONS } from '../game/endless';
 import { CAMPAIGN, LONG_WATCH } from '../game/maps';
-import { attr, button, differ, h, showDialog, type Part } from './dom';
-import { icon } from './icons';
+import { attr, button, differ, h, showDialog, text, type Part } from './dom';
+import { icon } from './dress';
 import { counted } from './hud';
+import { framed, waitingPrints } from './prints';
 import { MARKS } from './screens';
 import { dawnText, KEEPER_NIGHTS, plural } from './words';
 
@@ -43,7 +44,25 @@ function dawnSheet(s: Readonly<Session>, r: NightReport, actions: Actions): HTML
   return [...out, go];
 }
 
-function wonSheet(s: Readonly<Session>, actions: Actions): HTMLElement[] {
+type News = { el: HTMLElement; update: (progress: Readonly<Progress>) => void };
+/** Word of a print this coast has just earned, and the way to it. */
+function printNews(progress: Readonly<Progress>, openPrints: () => void): News | null {
+  const p = waitingPrints(progress)[0];
+  if (!p) return null;
+  const { el, light } = framed(p);
+  const words = h('strong');
+  const setWords = text(words);
+  return {
+    el: button('plain print-news', openPrints, el, h('span', {}, words, h('span', {}, 'See your prints'))),
+    update: (now) => {
+      const waiting = waitingPrints(now).includes(p);
+      setWords(waiting ? 'A new print is waiting' : `${p.name} is yours`);
+      light(waiting ? 'dark' : 'day');
+    },
+  };
+}
+
+function wonSheet(s: Readonly<Session>, actions: Actions, news: News | null): HTMLElement[] {
   const i = CAMPAIGN.findIndex((m) => m.id === s.map.id);
   const next = CAMPAIGN[i + 1];
   const got = s.marks;
@@ -56,6 +75,7 @@ function wonSheet(s: Readonly<Session>, actions: Actions): HTMLElement[] {
       return h('li', { class: earned ? 'earned' : '' }, icon(m.id),
         h('span', {}, h('strong', {}, m.name), h('span', {}, means)), h('em', {}, earned ? 'Earned' : 'Not this time'));
     })),
+    ...(news ? [news.el] : []),
     button('primary', () => actions.playMap(next ?? LONG_WATCH), next ? `Sail on to ${next.name}` : 'Begin The Long Watch'),
     h('div', { class: 'pair' },
       button('plain', () => actions.restartCoast(), 'Keep it again'), button('plain', () => actions.openCharts(), 'Charts')),
@@ -77,29 +97,32 @@ function lostSheet(s: Readonly<Session>, actions: Actions): HTMLElement[] {
   ];
 }
 
-export function createReport(actions: Actions): Part {
+export function createReport(actions: Actions, openPrints: () => void): Part {
   const sheet = h('section', { class: 'paper report', role: 'region', 'aria-label': 'Report' });
   const heard = h('p', { class: 'sr', 'aria-live': 'polite' });
   const el = h('div', { class: 'report-wrap' }, sheet, heard);
   const visible = showDialog(sheet, () => sheet.querySelector('h2')!);
   let write: () => HTMLElement[] = () => [];
+  let news: News | null = null;
   const setSheet = differ<unknown>((key) => {
+    news = null;
     sheet.replaceChildren(...(key ? write() : []));
     heard.textContent = key ? [...sheet.querySelectorAll('h2,.sentence')].map((x) => x.textContent).join('. ') : '';
   });
   const setCount = attr(sheet, 'data-counted');
   return {
     el,
-    update(s, view) {
+    update(s, view, progress) {
       const r = s.reports[s.reports.length - 1];
       const wait = view.settings.reducedMotion ? 0.5 : s.phase === 'lost' ? LOST_PAUSE : DAWN_READY;
       const ready = view.screen === 'play' && r !== undefined && s.phaseT >= wait
         && (s.phase === 'dawn' || s.phase === 'won' || s.phase === 'lost');
       if (ready) {
-        write = () => (s.phase === 'dawn' ? dawnSheet(s, r, actions) : s.phase === 'won' ? wonSheet(s, actions) : lostSheet(s, actions));
+        write = () => (s.phase === 'dawn' ? dawnSheet(s, r, actions) : s.phase === 'won' ? wonSheet(s, actions, (news = printNews(progress, openPrints))) : lostSheet(s, actions));
         sheet.dataset['kind'] = s.phase;
       }
       setSheet(ready ? r : null);
+      news?.update(progress);
       visible(ready);
       setCount(String(counted(s, view.settings.reducedMotion)));
     },

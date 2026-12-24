@@ -1,5 +1,5 @@
-import type { Cell, Edge, MapDef, Polygon, Reef, Vec2 } from './types';
-import { CELL, COLS, ROWS, WORLD_H, WORLD_W } from './tuning';
+import type { BuildKind, Cell, Edge, MapDef, Polygon, Reef, Vec2 } from './types';
+import { CELL, COLS, LANTERN_UP, ROWS, WORLD_H, WORLD_W } from './tuning';
 import { edgesOf, inAny, naturalise, smoothPath, stampDistance } from './geometry';
 
 /** A lane resampled at even spacing, with tangents. */
@@ -38,6 +38,11 @@ export interface World {
 export const cellIndex = (c: Cell): number => c.row * COLS + c.col;
 export const inBounds = (c: Cell): boolean => c.col >= 0 && c.row >= 0 && c.col < COLS && c.row < ROWS;
 export const cellCentre = (c: Cell): Vec2 => ({ x: (c.col + 0.5) * CELL, y: (c.row + 0.5) * CELL });
+/** The cells a building fills: a tower has its foot in the first and its lantern in the last. */
+export const cellsOf = (kind: BuildKind, foot: Cell): readonly Cell[] =>
+  (kind === 'lamp' ? [foot, { col: foot.col, row: foot.row - LANTERN_UP }] : [foot]);
+/** Where a building does its work: a lamp's light leaves from its lantern, not its foot. */
+export const worksAt = (kind: BuildKind, foot: Cell): Vec2 => cellCentre(cellsOf(kind, foot).at(-1)!);
 export const cellAt = (x: number, y: number): Cell => ({ col: Math.floor(x / CELL), row: Math.floor(y / CELL) });
 
 function buildLane(def: MapDef['lanes'][number]): LanePath {

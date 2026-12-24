@@ -1,36 +1,37 @@
 // The parts of the chart that never move: neat line, graticule, hachures, rocks,
 // compass rose, and all the lettering.
-import { TAU, WORLD_H, WORLD_W } from '../game/tuning';
-import { hash, rng } from '../game/rng';
-import type { MapLabel, Vec2 } from '../game/types';
-import type { World } from '../game/world';
-import { gradient, sample, type Field } from './field';
+import { TAU, WORLD_H, WORLD_W } from '../../game/tuning';
+import { hash, rng } from '../../game/rng';
+import type { MapLabel, Vec2 } from '../../game/types';
+import type { World } from '../../game/world';
+import { gradient, sample, type Field } from '../../render/field';
+import { laneDistance, roseSpot } from '../../render/lay';
+import { clearOfNames, measurer, type Lettering, type Name } from '../../render/names';
+import type { Pen } from '../../render/Pen';
+import type { Page } from '../../render/print';
 import { INK } from './palette';
-import type { Pen } from './Pen';
+import { STANDS, TALLEST } from './symbols';
 
 export const FONT = '"Alegreya Sans", "Gill Sans", "Segoe UI", sans-serif';
 
-const laneDistance = (w: World, x: number, y: number): number => {
-  let d = Infinity;
-  for (const l of w.lanes) {
-    for (let i = 0; i < l.points.length; i += 5) d = Math.min(d, Math.hypot(l.points[i]!.x - x, l.points[i]!.y - y));
-  }
-  return d;
-};
+/** Water in italics, land upright and spread out, `size` high. Italics below 16 px on the screen are set heavier, or they fade into the water. */
+function face(ctx: CanvasRenderingContext2D, l: MapLabel, size: number, scale = 0): string {
+  const water = l.kind === 'water';
+  ctx.font = water ? `italic ${size * scale < 16 ? 500 : 400} ${size}px ${FONT}` : `500 ${size}px ${FONT}`;
+  ctx.letterSpacing = `${size * (water ? 0.045 : 0.2)}px`;
+  return water ? l.text : l.text.toUpperCase();
+}
+export function lettering(): Lettering {
+  const wide = measurer(face);
+  return {
+    size: (l, scale) => Math.max(l.size ?? (l.kind === 'water' ? 27 : 19), 11.5 / scale),
+    measure: (l, size) => ({ hw: (wide(l) * size) / 2 + 5, hh: size * 0.42 + 4 }),
+    stands: STANDS, tallest: TALLEST,
+  };
+}
 
-const labelBox = (l: MapLabel): { hw: number; hh: number } => {
-  const size = labelSize(l);
-  return { hw: l.text.length * size * (l.kind === 'land' ? 0.36 : 0.25) + 14, hh: size * 0.7 + 8 };
-};
-export const labelSize = (l: MapLabel): number => l.size ?? (l.kind === 'water' ? 27 : 19);
-
-const clearOfLabels = (w: World, x: number, y: number, pad: number): boolean =>
-  w.map.labels.every((l) => {
-    const { hw, hh } = labelBox(l);
-    return Math.abs(x - l.x) > hw + pad || Math.abs(y - l.y) > hh + pad;
-  });
-
-export function drawFurniture(pen: Pen, w: World, f: Field): void {
+/** Neat line, graticule, hachures, rocks and compass. Returns the compass's place, for names to keep off. */
+export function drawFurniture(pen: Pen, w: World, f: Field, names: readonly Name[]): { x: number; y: number; r: number } | null {
   pen.begin();
 
   for (let x = 200; x < WORLD_W; x += 200) pen.line(x, 0, x, WORLD_H, 0.9, INK.faint);
@@ -38,7 +39,7 @@ export function drawFurniture(pen: Pen, w: World, f: Field): void {
 
   hachures(pen, w, f);
   for (const r of w.reefs) reef(pen, r.x, r.y, r.r);
-  const rose = roseSpot(w, f);
+  const rose = roseSpot(w, f, names, ROSE, 32);
   if (rose) compass(pen, rose);
 
   // Neat line, with the graduated scale real charts carry in their border.
@@ -61,6 +62,7 @@ export function drawFurniture(pen: Pen, w: World, f: Field): void {
     pen.path([WORLD_W - 5.75, a, WORLD_W - 5.75, b], 4, INK.quiet);
   }
   pen.end();
+  return rose && { ...rose, r: ROSE + 8 };
 }
 
 /** Short strokes running downhill: chart shorthand for ground you cannot see over. */
@@ -122,23 +124,6 @@ function reef(pen: Pen, x: number, y: number, r: number): void {
 }
 
 const ROSE = 62;
-function roseSpot(w: World, f: Field): Vec2 | null {
-  let best: Vec2 | null = null;
-  let score = 0;
-  for (let y = 110; y <= WORLD_H - 110; y += 20) {
-    for (let x = 110; x <= WORLD_W - 110; x += 20) {
-      const room = Math.min(sample(f.land, x, y), sample(f.reef, x, y), laneDistance(w, x, y));
-      if (room < ROSE + 32 || !clearOfLabels(w, x, y, ROSE + 6)) continue;
-      const s = Math.min(room, 150) - Math.hypot(x - WORLD_W / 2, y - WORLD_H / 2) * 0.02;
-      if (s > score) {
-        score = s;
-        best = { x, y };
-      }
-    }
-  }
-  return best;
-}
-
 function compass(pen: Pen, at: Vec2): void {
   pen.alpha(0.4).at(at.x, at.y, -0.06);
   pen.ring(0, 0, ROSE, 1, INK.magenta);
@@ -162,25 +147,25 @@ function compass(pen: Pen, at: Vec2): void {
 }
 
 /** Lettering coverage: red is ink, green is the clearing cut in the contours around it. */
-export function drawLettering(canvas: HTMLCanvasElement, w: World, f: Field, view: { s: number; x: number; y: number }, dpr: number): void {
+export function drawLettering(canvas: HTMLCanvasElement, w: World, f: Field, { fit, dpr }: Page, names: readonly Name[], rose: Vec2 | null): void {
   const ctx = canvas.getContext('2d')!;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  const k = view.s * dpr;
-  ctx.setTransform(k, 0, 0, k, view.x * dpr, view.y * dpr);
+  const k = fit.s * dpr;
+  ctx.setTransform(k, 0, 0, k, fit.x * dpr, fit.y * dpr);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   ctx.globalCompositeOperation = 'lighter';
-  const write = (text: string, x: number, y: number, strength: number): void => {
+  /** Blue lifts a name above the soundings: darker by day, paler by night, clear of the fog. Most on the water, where there is least to print on. */
+  const write = (text: string, x: number, y: number, strength: number, lift = 0): void => {
     ctx.strokeStyle = '#00ff00';
     ctx.lineWidth = 7;
     ctx.strokeText(text, x, y);
-    ctx.fillStyle = `rgba(255,0,0,${strength})`;
+    ctx.fillStyle = `rgba(255,0,${lift},${strength})`;
     ctx.fillText(text, x, y);
   };
 
-  const rose = roseSpot(w, f);
   const r = rng(hash(w.map.id));
   for (let y = 62; y < WORLD_H - 30; y += 78) {
     for (let x = 60; x < WORLD_W - 30; x += 104) {
@@ -189,7 +174,7 @@ export function drawLettering(canvas: HTMLCanvasElement, w: World, f: Field, vie
       const jitter = r();
       const land = sample(f.land, px, py);
       const reefD = sample(f.reef, px, py);
-      if (land < 26 || reefD < 20 || laneDistance(w, px, py) < 24 || !clearOfLabels(w, px, py, 6)) continue;
+      if (land < 26 || reefD < 20 || laneDistance(w, px, py) < 24 || !clearOfNames(names, px, py, 12)) continue;
       if (rose && Math.hypot(px - rose.x, py - rose.y) < ROSE + 20) continue;
       const depth = Math.min(land, reefD * 1.6 + 8) * 0.085 + jitter * 3.2;
       const whole = Math.max(1, Math.floor(depth));
@@ -216,7 +201,7 @@ export function drawLettering(canvas: HTMLCanvasElement, w: World, f: Field, vie
         if (d < top.d && x > 40 && y > 40 && x < WORLD_W - 40 && y < WORLD_H - 40) top = { x, y, d };
       }
     }
-    if (top.d > -16 || !clearOfLabels(w, top.x + 10, top.y, 6)) continue;
+    if (top.d > -16 || !clearOfNames(names, top.x + 10, top.y, 16)) continue;
     ctx.fillStyle = 'rgba(255,0,0,0.85)';
     ctx.beginPath();
     ctx.arc(top.x, top.y, 1.8, 0, TAU);
@@ -225,15 +210,12 @@ export function drawLettering(canvas: HTMLCanvasElement, w: World, f: Field, vie
     write(String(Math.round(90 - top.d * 2.6)), top.x + 13, top.y + 1, 0.85);
   }
 
-  for (const l of w.map.labels) {
-    const size = labelSize(l);
-    const water = l.kind === 'water';
+  for (const n of names) {
+    if (n.hidden) continue;
     ctx.save();
-    ctx.translate(l.x, l.y);
-    if (l.angle) ctx.rotate(l.angle);
-    ctx.font = water ? `italic 400 ${size}px ${FONT}` : `500 ${size}px ${FONT}`;
-    ctx.letterSpacing = `${water ? size * 0.045 : size * 0.2}px`;
-    write(water ? l.text : l.text.toUpperCase(), 0, 0, water ? 0.82 : 1);
+    ctx.translate(n.x, n.y);
+    if (n.angle) ctx.rotate(n.angle);
+    write(face(ctx, n.label, n.size, fit.s), 0, 0, 1, sample(f.land, n.x, n.y) > 0 ? 255 : 190);
     ctx.restore();
   }
 }

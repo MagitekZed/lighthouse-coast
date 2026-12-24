@@ -1,0 +1,85 @@
+/* Where the furniture goes on a small window, the same in every theme: it gives way to the
+   chart. Sizes and type stay in each theme's own panel.css. */
+
+/* Tonight's ticket keeps to three lines, with the button in the last. */
+@media (max-width: 1180px) and (max-height: 760px), (max-width: 1000px) {
+  .lc-ui .tonight { gap: 4px 12px; }
+  .lc-ui .conditions { grid-column: 1 / 3; display: grid; }
+  .lc-ui .verdict { grid-area: 2 / 1; display: block; min-width: 0; }
+  .lc-ui .tonight .primary { grid-area: 2 / 2; }
+}
+/* The same on a wider window once all four tools are out: they leave the ticket no more room. */
+@media (max-width: 1180px) and (min-width: 1001px) and (min-height: 761px) {
+  .lc-ui .bottom:not(:has(.item[hidden])) {
+    & .tonight { gap: 4px 12px; }
+    & .conditions { grid-column: 1 / 3; }
+    & .verdict { grid-area: 2 / 1; display: block; min-width: 0; }
+    & .tonight .primary { grid-area: 2 / 2; font-size: 18px; min-height: 44px; padding: 4px 12px; }
+  }
+}
+/* Where the chart fills the window from top to bottom, the oil and what it buys stand one over
+   the other: every inch this panel gives up is an inch of sea. */
+@media (min-aspect-ratio: 5/4) and (max-width: 1500px) and (min-height: 561px) {
+  .lc-ui .stores { display: grid; grid-auto-flow: column; grid-template-rows: auto auto; gap: 0 7px; }
+  .lc-ui .hud { padding-top: 6px; }
+  .lc-ui .stores .tool { min-height: 36px; }
+  .lc-ui .stores .lantern { width: 20px; height: 28px; }
+  .lc-ui .stores > * { grid-row: 1 / 3; }
+  .lc-ui .stores .oil { grid-row: 1; align-self: end; line-height: 1; }
+  .lc-ui .stores .oil strong { font-size: 21px; }
+  .lc-ui .stores .hand-left { grid-row: 2; align-self: start; margin: 0; min-width: 88px; font-size: 14px; line-height: 1.1; }
+  .lc-ui .stores .lanterns { gap: 1px; margin: 0 2px; }
+}
+/* Short windows: the title keeps its height, so the menu gives up a row and a little of each. */
+@media (max-height: 700px) and (min-height: 561px) and (min-width: 700px) {
+  .lc-ui .menu { width: 364px; grid-template-columns: 4fr 5fr; gap: 4px; padding: 6px 10px; }
+  .lc-ui .menu:not(:has(> .primary ~ .primary)) button.plain { grid-column: auto; }
+  .lc-ui .menu button { font-size: 19px; min-height: 40px; white-space: nowrap; }
+  .lc-ui .menu .primary { font-size: 22px; min-height: 48px; }
+}
+/* A phone held upright: a building's card lies under the chart, and what it does not need
+   makes way for it. */
+@media (max-width: 760px) and (orientation: portrait) {
+  .lc-ui .card { width: calc(100vw - 20px); }
+  .lc-ui .note { width: calc(100vw - 20px); max-width: none; justify-content: space-between; }
+  .lc-ui .play:has(.card:not([hidden])) :is(.tray, .dial, .conditions) { display: none; }
+  .lc-ui .card:has(.lenses:not([hidden])) .what { display: none; }
+}
+/* The same with the browser's own bars showing: only what is acted on. */
+@media (max-width: 760px) and (orientation: portrait) and (max-height: 760px) {
+  .lc-ui .card { gap: 5px; }
+  .lc-ui .card .what, .lc-ui .lens .does { display: none; }
+  .lc-ui .lenses { grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .lc-ui .lens { display: block; padding: 3px 6px; margin: 0; font-size: 14px; }
+  .lc-ui .lens .cost { display: block; }
+  .lc-ui .play .burn:not([data-short='true']) { display: none; }
+}
+/* A phone on its side: the margins either side of the chart take the furniture, and the chart
+   keeps its whole height but for one line along the foot. */
+@media (max-height: 560px) and (min-aspect-ratio: 21/10) {
+  .lc-ui .hud { --side: calc((100vw - 160vh) / 2 - 5px); }
+  .lc-ui .hud > .bar { display: contents; }
+  .lc-ui :is(.title-block, .stores, .tray, .speed, .tonight, .dial) { position: absolute; }
+  .lc-ui .title-block { left: 4px; top: 4px; max-width: var(--side); white-space: normal; }
+  .lc-ui .tray { left: 4px; bottom: 4px; flex-direction: column; width: var(--side); max-width: 104px; }
+  .lc-ui .tray .item { width: 100%; }
+  .lc-ui .speed { left: 4px; bottom: 4px; flex-direction: column; }
+  .lc-ui .stores {
+    right: 4px;
+    top: 4px;
+    width: var(--side);
+    max-width: 112px;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 5px;
+  }
+  .lc-ui .stores .hand-left { margin: 0; min-width: 0; text-align: center; }
+  .lc-ui .stores .lanterns { margin: 0; gap: 1px; }
+  .lc-ui .dial { right: 4px; bottom: 4px; margin: 0; }
+  .lc-ui .tonight { left: calc(var(--side) + 14px); right: calc(var(--side) + 14px); bottom: 4px; }
+  .lc-ui .tonight:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; min-height: 58px; padding-right: 150px; gap: 1px 14px; }
+  .lc-ui .tonight > div { display: contents; }
+  .lc-ui .tonight .ships { order: -1; }
+  .lc-ui .tonight .forecast { order: -1; white-space: nowrap; }
+  .lc-ui .tonight .primary { position: absolute; right: 2px; top: 50%; translate: 0 -50%; }
+}

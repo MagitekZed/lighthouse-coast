@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Building, BuildKind, LensKind } from './types';
 import { COST, JETTY_COST, LENS, MAX_BUOYS, MAX_LAMPS } from './tuning';
-import { fieldYield, harvest, quote, route, upkeep } from './build';
+import { fieldYield, harvest, quote, REFUSAL_TEXT, route, upkeep } from './build';
 import { buildWorld } from './world';
+import { rng } from './rng';
 import { lensPrice, newSession, place, refundFor, remove, setLens, type Session } from './session';
 import { at, building, coast } from './testkit';
 
@@ -36,6 +37,63 @@ describe('what may be built where', () => {
     expect(why('lamp', 14, 3, [], 20)).toBe('oil');
     const many = Array.from({ length: MAX_LAMPS }, (_, i) => building('lamp', at(i * 2, 1)));
     expect(why('lamp', 30, 5, many)).toBe('too-many');
+  });
+
+  it('builds a lighthouse by its foot and refuses where its lantern could not shine', () => {
+    const why = (kind: BuildKind, col: number, row: number, has: Building[] = []) => quote(w, has, 999, kind, at(col, row)).refusal;
+    expect(why('lamp', 12, 0)).toBe('top');
+    expect(why('lamp', 12, 1)).toBeNull();
+    expect(why('lamp', 24, 4)).toBe('shadow'); // low ground, but the ridge ends just above it
+    expect(why('mirror', 24, 4)).toBeNull();
+    expect(why('lamp', 24, 5)).toBeNull();
+    expect(why('lamp', 39, 6)).toBe('harbour');
+    expect(why('mirror', 39, 6)).toBeNull();
+    // The islet's north shore: the foot is dry and the lantern hangs over the water.
+    expect(w.ground[19 * 40 + 7]).toBe('water');
+    expect(why('lamp', 7, 20)).toBeNull();
+    expect(why('lamp', 7, 19)).toBe('water');
+    for (const r of ['top', 'shadow', 'overhead'] as const) expect(REFUSAL_TEXT[r].length).toBeLessThan(40);
+  });
+
+  it('gives a lighthouse both its cells, and no other building more than one', () => {
+    const why = (kind: BuildKind, col: number, row: number, has: Building[]) => quote(w, has, 999, kind, at(col, row)).refusal;
+    const lamp = building('lamp', at(12, 4));
+    for (const kind of ['mirror', 'field'] as const) {
+      expect(why(kind, 12, 4, [lamp])).toBe('taken');
+      expect(why(kind, 12, 3, [lamp])).toBe('taken');
+      expect(why(kind, 12, 2, [lamp])).toBeNull();
+      expect(why(kind, 13, 3, [lamp])).toBeNull();
+    }
+    expect(why('lamp', 12, 3, [lamp])).toBe('taken');
+    expect(why('lamp', 12, 5, [lamp])).toBe('crowded');
+    expect(why('lamp', 12, 6, [lamp])).toBeNull();
+    // The other way about: what is there already keeps a lantern out of its cell.
+    for (const kind of ['mirror', 'field'] as const) {
+      const small = building(kind, at(12, 3));
+      expect(why('lamp', 12, 4, [small])).toBe('overhead');
+      expect(why('lamp', 12, 3, [small])).toBe('taken');
+      expect(why('lamp', 12, 2, [small])).toBeNull();
+    }
+    const shore = building('lamp', at(7, 20));
+    expect(why('buoy', 7, 19, [shore])).toBe('taken');
+    expect(why('buoy', 8, 19, [shore])).toBeNull();
+    expect(why('lamp', 7, 20, [building('buoy', at(7, 19))])).toBe('overhead');
+  });
+
+  it('lets track pass behind a lighthouse', () => {
+    const s = newSession(coast());
+    const lamp = place(s, 'lamp', at(20, 5))!;
+    const other = place(s, 'mirror', at(12, 4))!;
+    expect(route(s.world, [lamp], at(12, 4))!.path).toEqual(other.path);
+    // Hem the lantern's cell in with ridges so that the only way west runs through it.
+    const pass = buildWorld(coast({ ridges: [
+      [{ x: 500, y: -10 }, { x: 560, y: -10 }, { x: 560, y: 120 }, { x: 500, y: 120 }],
+      [{ x: 500, y: 160 }, { x: 560, y: 160 }, { x: 560, y: 300 }, { x: 500, y: 300 }],
+    ] }));
+    const tower = building('lamp', at(14, 4));
+    const q = quote(pass, [tower], 999, 'mirror', at(8, 3));
+    expect(q.refusal).toBeNull();
+    expect(q.path).toContainEqual(at(14, 3));
   });
 
   it('prices track by distance, reuses what is laid, and bridges to islets by jetty', () => {
@@ -104,6 +162,24 @@ describe('refunds', () => {
         expect(total(s)).toBe(200);
       }
       expect(s.oil).toBe(200);
+    }
+  });
+
+  it('give the morning back whatever order a day is undone in, however track is shared with older things', () => {
+    const r = rng(4);
+    for (let turn = 0; turn < 40; turn++) {
+      let s = fresh();
+      const wander = (n: number): void => {
+        for (let i = 0; i < n; i++) place(s, r() < 0.5 ? 'lamp' : 'mirror', at(24 + Math.floor(r() * 15), 1 + Math.floor(r() * 6)));
+      };
+      wander(2);
+      s = tomorrow(s);
+      const morning = [s.oil, s.buildings.map((b) => b.paid)];
+      wander(5);
+      const today = s.buildings.filter((b) => b.builtOn === s.nightIndex);
+      expect(today.length).toBeGreaterThan(1);
+      while (today.length > 0) remove(s, today.splice(Math.floor(r() * today.length), 1)[0]!.id);
+      expect([s.oil, s.buildings.map((b) => b.paid)]).toEqual(morning);
     }
   });
 

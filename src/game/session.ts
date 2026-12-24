@@ -2,8 +2,8 @@
 // The app sends commands in; renderer, UI and audio only read.
 import type { BuildKind, Building, Cell, HintDef, LensKind, MapDef, NightDef, Shoal, Unlock, Vec2 } from './types';
 import { COST, DAWN_TIME, DUSK_TIME, FIX_TIME, HAND_OIL, LENS, PERIOD, TAU, TIRING, TIRING_FROM, TRACK_COST } from './tuning';
-import { buildWorld, cellCentre, cellIndex, type World } from './world';
-import { harvest, quote, trackCells, upkeep, type Quote } from './build';
+import { buildWorld, cellIndex, worksAt, type World } from './world';
+import { harvest, quote, upkeep, type Quote } from './build';
 import { forecastNight, type Forecast } from './forecast';
 import { lineOfSight } from './geometry';
 import { rangeFactor } from './light';
@@ -119,9 +119,8 @@ export function newSession(map: MapDef, seed = hash(map.id), from?: Snapshot): S
   if (!from) {
     for (const p of map.preset ?? []) {
       const q = quote(world, buildings, Infinity, p.kind, p.cell);
-      const c = cellCentre(p.cell);
       buildings.push({
-        id: nextId++, kind: p.kind, cell: p.cell, x: c.x, y: c.y, facing: p.facing ?? 0,
+        id: nextId++, kind: p.kind, cell: p.cell, ...worksAt(p.kind, p.cell), facing: p.facing ?? 0,
         lens: p.lens ?? 'standard', path: q.path, jetty: q.jetty, paid: 0, builtOn: -1, fuelled: true,
       });
     }
@@ -186,9 +185,8 @@ export function rehearse(s: Session, kind: BuildKind, cell: Cell, facing: number
 const turned = (facing: number): number => (Number.isFinite(facing) ? ((facing % TAU) + TAU) % TAU : 0);
 
 function draft(s: Session, kind: BuildKind, cell: Cell, facing: number, q?: Quote): Building {
-  const c = cellCentre(cell);
   return {
-    id: s.nextId, kind, cell, x: c.x, y: c.y, facing: turned(facing), lens: 'standard',
+    id: s.nextId, kind, cell, ...worksAt(kind, cell), facing: turned(facing), lens: 'standard',
     path: q?.path ?? [], jetty: q?.jetty ?? false, paid: q?.cost ?? 0, builtOn: s.nightIndex, fuelled: true,
   };
 }
@@ -211,22 +209,29 @@ const thisMorning = (s: Session, b: Building): Building | undefined =>
 
 /**
  * What removing a building gives back: today's spending in full, older spending by half.
- * Track that something else still runs on stays paid for, and that debt passes to `heir`;
- * otherwise a far lamp could be built, borrowed from and handed back for free.
+ * A stretch of track belongs to the first building that runs on it. If others run on it too it
+ * stays paid for, and that debt passes to the next of them; otherwise a far lamp could be built,
+ * borrowed from and handed back for free. The next was always built later, so nothing spent
+ * today is ever tied to something from before.
  */
-function salvage(s: Session, b: Building): { refund: number; heir: Building | undefined; owed: number } {
+function salvage(s: Session, b: Building): { refund: number; debts: Map<Building, number> } {
   const old = thisMorning(s, b)?.paid ?? 0;
   const worth = Math.max(0, b.paid - old) + Math.floor(Math.min(b.paid, old) / 2);
 
-  const others = s.buildings.filter((x) => x !== b);
-  const kept = trackCells(s.world, others);
-  const shared = new Set(b.path.map(cellIndex).filter((k) => kept.has(k) && k !== cellIndex(s.map.harbour)));
-  const heir = others.filter((x) => x.path.some((c) => shared.has(cellIndex(c)))).at(-1);
+  const harbour = cellIndex(s.map.harbour);
+  const users = (k: number): Building[] => s.buildings.filter((x) => x.path.some((c) => cellIndex(c) === k));
+  const own = b.path.map(cellIndex).filter((k) => k !== harbour).map(users).filter((u) => u[0] === b);
+  const heirs = own.flatMap((u) => u.slice(1, 2));
   const track = b.paid - COST[b.kind] - LENS[b.lens].cost;
-  const freed = b.path.filter((c) => !kept.has(cellIndex(c))).length * TRACK_COST;
-  const tied = heir ? Math.max(0, track - freed) : 0;
+  const freed = (own.length - heirs.length) * TRACK_COST;
+  const tied = heirs.length > 0 ? Math.max(0, track - freed) : 0;
   const owed = old > 0 ? Math.floor(tied / 2) : tied;
-  return { refund: worth - owed, heir, owed };
+  const debts = new Map<Building, number>();
+  heirs.forEach((heir, i) => {
+    const share = Math.floor((owed * (i + 1)) / heirs.length) - Math.floor((owed * i) / heirs.length);
+    debts.set(heir, (debts.get(heir) ?? 0) + share);
+  });
+  return { refund: worth - owed, debts };
 }
 
 export const refundFor = (s: Session, b: Building): number => salvage(s, b).refund;
@@ -234,9 +239,9 @@ export const refundFor = (s: Session, b: Building): number => salvage(s, b).refu
 export function remove(s: Session, id: number): boolean {
   const b = s.buildings.find((x) => x.id === id);
   if (!b || s.phase !== 'day') return false;
-  const { refund, heir, owed } = salvage(s, b);
+  const { refund, debts } = salvage(s, b);
   s.oil += refund;
-  if (heir) heir.paid += owed;
+  for (const [heir, owed] of debts) heir.paid += owed;
   s.buildings = s.buildings.filter((x) => x.id !== id);
   refresh(s);
   return true;

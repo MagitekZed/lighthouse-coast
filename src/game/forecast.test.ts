@@ -8,7 +8,7 @@ import { at, building, calm, coast, nightWith, reefAt, run } from './testkit';
 const TIGHT = 14;
 const tight = buildWorld(coast({ reefs: reefAt(TIGHT) }));
 const wide = buildWorld(coast({ reefs: reefAt(60) }));
-const lamp = (col: number, facing: number, lens: Building['lens'] = 'standard') => building('lamp', at(col, 6), facing, lens);
+const lamp = (col: number, facing: number, lens: Building['lens'] = 'standard') => building('lamp', at(col, 7), facing, lens);
 const trouble = (w: typeof tight, b: Building[], def = calm()) => forecastNight(w, b, def).trouble;
 
 describe('the coast is a clock', () => {
@@ -53,6 +53,8 @@ describe('forecast', () => {
       [tight, [lamp(15, 1), building('mirror', at(19, 6), Math.PI / 2)]],
     ];
     const N = 32;
+    // Feet on the shore, lanterns above it: what the forecast promises is what the night brings.
+    expect(cases[1]![1][0]).toMatchObject({ cell: at(15, 7), x: 620, y: 260 });
     for (const [w, set] of cases) for (const kind of ['sloop', 'packet', 'freighter'] as const) {
       const def = calm({ ships: [{ lane: 0, kind, count: 1 }] });
       // One ship for each 32nd of a turn, nobody lending a hand.
@@ -69,7 +71,7 @@ describe('forecast', () => {
 
   it('knows the weather, the tide and the lamps left without oil', () => {
     const snare = buildWorld(coast({ reefs: [{ x: 500, y: 585, r: 40 }] }));
-    const far = [building('lamp', at(10, 3), 1), building('lamp', at(12, 3), 1 + Math.PI)];
+    const far = [building('lamp', at(10, 4), 1), building('lamp', at(12, 4), 1 + Math.PI)];
     expect(trouble(snare, far)).toBe(0);
     expect(trouble(snare, far, calm({ weather: 'fog' }))).toBe(4);
     expect(trouble(snare, far.map((b) => ({ ...b, fuelled: false })))).toBe(4);

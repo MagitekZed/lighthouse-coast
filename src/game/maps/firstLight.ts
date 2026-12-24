@@ -21,10 +21,10 @@ export const firstLight: MapDef = {
   nights: [
     night(180, 11, 'clear', sail(0, 'sloop', 2)),
     night(180, 12, 'clear', sail(0, 'sloop', 3)),
-    night(150, 18, 'clear', sail(0, 'sloop', 6)),
+    night(135, 20, 'clear', sail(0, 'sloop', 6)),
   ],
   startOil: 30, stipend: 10, lives: 5, unlocks: ['lamp'], steadyLamps: 2, opensAtNight: true,
-  preset: [{ kind: 'lamp', cell: { col: 20, row: 9 }, facing: 1.2 }],
+  preset: [{ kind: 'lamp', cell: { col: 19, row: 9 }, facing: 1.2 }],
   labels: [
     { text: 'Landfall Bay', x: 250, y: 460, kind: 'water', size: 34 },
     { text: 'Gull Head', x: 935, y: 178, kind: 'land', size: 22 },
@@ -38,11 +38,11 @@ export const firstLight: MapDef = {
   hints: [
     { night: 0, when: 'night', text: 'When a ship comes within reach of the lamp, press and hold on her to keep the light there.', at: { x: 520, y: 574 } },
     { night: 0, when: 'aground', text: 'She is aground. Hold the light on her until she floats free.' },
-    { night: 1, when: 'day', text: 'Red crosses are where ships will ground tonight. Build a lighthouse on low land near them.', at: { x: 600, y: 860 } },
-    { night: 1, when: 'placed', text: 'The number by a cross is the share of ships that ground there. Turn the lamp to change it.', at: { x: 620, y: 600 } },
+    { night: 1, when: 'day', text: 'Ships will ground at each red circle tonight. Build a lighthouse on low land near one.', at: { x: 600, y: 860 } },
+    { night: 1, when: 'placed', text: 'The number by a circle is the share of ships grounding there. Turn the lamp to change it.', at: { x: 620, y: 600 } },
     { night: 1, when: 'night', text: 'A ship that sees a light keeps her course for as far as the line ahead of her.' },
     { night: 2, when: 'day', text: 'The current has shifted. Turn your lamps to meet it: aiming afresh costs nothing.' },
-    { night: 2, when: 'day', text: 'Dashes are where ships lose their course but pass clear of the rock.' },
+    { night: 2, when: 'day', text: 'Long dashes are where ships lose their course but pass clear of the rock.' },
     { night: 2, when: 'placed', text: 'Oil you do not spend today is oil for your hand tonight.' },
   ],
 };

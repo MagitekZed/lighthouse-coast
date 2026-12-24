@@ -1,0 +1,207 @@
+/* The Sea Chart's panels: flat chart paper, square corners, no blur. `.lc-ui` here means only
+   while this theme is worn (see `scoped` in ../theme.ts). Layout shared by every theme is in
+   src/ui/ui.css; only what differs belongs here. */
+.lc-ui { font-weight: 400; }
+.lc-ui,
+.lc-ui [data-plate='day'] {
+  --paper: #f7f9f5;
+  --press: #dfe9e8;
+  --water: #eaf1ef;
+  --ink: #1d2b36;
+  --soft: #45555f;
+  --hair: #8fa3a8;
+  --magenta: #a81e63;
+  --on-magenta: #ffffff;
+  --danger: #b52f19;
+  --colza: #f4c20d;
+  --flame: #a81e63;
+}
+.lc-ui[data-plate='night'] {
+  --paper: #0d2833;
+  --press: #1d4a54;
+  --water: #123440;
+  --ink: #e8efe4;
+  --soft: #abc6c4;
+  --hair: #4f7b82;
+  --magenta: #ff7db4;
+  --on-magenta: #0b1e29;
+  --danger: #ff8f75;
+  --flame: #fff3cf;
+}
+/* Chart paper with a neatline: a heavy rule, a gap, a hairline. */
+.lc-ui .paper {
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: inset 0 0 0 2px var(--paper), inset 0 0 0 3px var(--hair);
+  padding: 12px 16px;
+}
+.lc-ui[data-calm='false'] :is(.paper, .paper-disc, .rule) {
+  transition: background-color 0.5s ease-out, color 0.5s ease-out, border-color 0.5s ease-out, box-shadow 0.5s ease-out, fill 0.5s ease-out, stroke 0.5s ease-out, opacity 160ms ease-out;
+}
+.lc-ui .plain,
+.lc-ui .quiet {
+  border-color: var(--hair);
+}
+.lc-ui .primary {
+  font-weight: 800;
+  font-size: 19px;
+  background: var(--magenta);
+  min-height: 44px;
+}
+.lc-ui[data-plate='night'] .primary { background: var(--ink); color: var(--paper); }
+.lc-ui .primary:hover:not(:disabled) { background: var(--ink); }
+.lc-ui[data-plate='night'] .primary:hover:not(:disabled) { background: var(--magenta); color: var(--on-magenta); }
+.lc-ui .primary:disabled { background: none; border-color: var(--hair); }
+/* The one button everybody needs stays solid when its panel turns to glass. */
+.lc-ui .hud .tonight[data-aside='true']:not(:hover) { background: none; border-color: transparent; box-shadow: none; }
+.lc-ui .title-block h1 { font-size: 23px; line-height: 1.1; }
+.lc-ui .title-block { padding-block: 9px 10px; }
+.lc-ui .title-block p { color: var(--soft); }
+.lc-ui .stores { padding: 6px 8px 6px 14px; }
+.lc-ui .oil strong { font-size: 25px; }
+.lc-ui .lantern { width: 20px; height: 28px; }
+.lc-ui .lantern.out .flame { fill: none; }
+.lc-ui .tray { padding: 7px; }
+.lc-ui .item { width: 92px; padding: 8px 2px 6px; }
+.lc-ui .item .icon { width: 38px; height: 38px; }
+.lc-ui .item kbd { font: inherit; font-size: 15px; color: var(--soft); }
+.lc-ui .item .cost { color: var(--soft); font-size: 16px; }
+.lc-ui .item[aria-pressed='true'] { background: var(--press); border-color: var(--magenta); box-shadow: inset 0 0 0 1px var(--magenta); }
+.lc-ui .conditions .fact .icon { width: 22px; height: 22px; margin: 0 2px; }
+.lc-ui .forecast { font-size: 19px; }
+.lc-ui .speed { padding: 5px; }
+.lc-ui .dial { width: 144px; height: 144px; }
+.lc-ui .dial path,
+.lc-ui .dial circle {
+  stroke: var(--ink);
+}
+.lc-ui .dial .paper-disc { fill: var(--paper); }
+.lc-ui .dial .rule { stroke-width: 2; }
+.lc-ui .dial .hair { stroke: var(--hair); }
+.lc-ui .dial .grad { stroke: var(--soft); stroke-width: 1; }
+.lc-ui .dial .petal { fill: var(--hair); stroke: var(--hair); stroke-width: 0.75; }
+.lc-ui .dial .petal-line { stroke: var(--hair); stroke-width: 0.75; }
+.lc-ui .dial .arrivals path { stroke: var(--soft); stroke-width: 1.5; }
+.lc-ui .dial .through { stroke: var(--ink); stroke-width: 5; }
+.lc-ui .dial .lamp { stroke: var(--magenta); stroke-width: 5; }
+.lc-ui .dial .hand path { stroke-width: 2; }
+.lc-ui .dial .hand .tip { fill: var(--ink); stroke: none; }
+.lc-ui .card { width: 316px; }
+.lc-ui .card h2 { font-weight: 800; font-size: 21px; }
+.lc-ui .lens { border-color: var(--hair); margin-top: -1px; }
+.lc-ui .lens[aria-pressed='true'] { box-shadow: inset 5px 0 0 var(--magenta); padding-left: 14px; }
+.lc-ui .tag { padding: 4px 10px 5px; background: var(--paper); border: 1px solid var(--ink); }
+.lc-ui .tag[data-refused='true'] { border-color: var(--danger); }
+.lc-ui .flag {
+  background: var(--paper);
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 22px;
+}
+.lc-ui .flag::after { border-top-color: var(--danger); }
+.lc-ui .leader path { stroke-width: 1.25; }
+.lc-ui .leader .halo { stroke-width: 4; }
+.lc-ui .leader circle { stroke-width: 1.5; }
+.lc-ui .note {
+  max-width: 290px;
+  padding: 2px 2px 2px 14px;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  font-style: italic;
+  font-weight: 500;
+}
+.lc-ui .title .name { left: 0; top: 8%; }
+.lc-ui .title text {
+  font: italic 500 132px 'Alegreya Sans', sans-serif;
+  fill: var(--ink);
+  stroke: var(--water);
+  stroke-opacity: 0.5;
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.lc-ui .menu {
+  left: 7%;
+  bottom: 8%;
+  width: 300px;
+  gap: 8px;
+  padding: 18px;
+}
+.lc-ui .menu .primary span { font-weight: 400; font-size: 17px; line-height: 1.2; }
+.lc-ui .charts { background: var(--water); }
+.lc-ui .index h1 { font-weight: 800; font-size: 32px; line-height: 1.1; }
+.lc-ui .sheet { border: 2px solid var(--ink); }
+.lc-ui .sheet .words strong { font-size: 22px; font-weight: 800; }
+.lc-ui .sheet .no {
+  min-width: 34px;
+  padding: 3px 0;
+  font-weight: 800;
+  font-size: 20px;
+  background: var(--paper);
+  border-width: 0 1px 1px 0;
+}
+.lc-ui .sketch { background: #d2e6e8; border-bottom: 1px solid var(--ink); }
+.lc-ui .sketch .land { fill: #e2c67a; stroke: var(--ink); stroke-width: 5; }
+.lc-ui .sketch .ridge { fill: #d1ae5c; stroke: var(--ink); stroke-width: 3; }
+.lc-ui .sketch .lane { stroke: var(--magenta); stroke-width: 6; stroke-dasharray: 26 16; }
+.lc-ui .sketch .reef { fill: #a7bf93; stroke: var(--ink); stroke-width: 4; }
+.lc-ui .locked { border: 1px dashed var(--hair); color: var(--soft); }
+.lc-ui .veil { background: #0b1e2959; }
+.lc-ui .dialog { width: 340px; gap: 9px; padding: 20px 22px 22px; }
+.lc-ui .dialog h2,
+.lc-ui .report h2 {
+  font-weight: 800;
+  font-size: 27px;
+  line-height: 1.1;
+}
+.lc-ui .report { width: min(430px, 100%); padding: 20px 24px 24px; }
+.lc-ui .ships-tally { border-block: 1px solid var(--hair); padding: 8px 0; }
+.lc-ui .ships-tally dd { font-size: 27px; font-weight: 800; line-height: 1; }
+.lc-ui .takings dd { font-weight: 800; }
+/* Tighter furniture for small windows */
+@media (max-width: 1400px), (max-height: 760px) {
+  .lc-ui { font-size: 16px; }
+  .lc-ui .hud { padding: 10px; }
+  .lc-ui .paper { padding: 9px 13px; }
+  .lc-ui .tray { padding: 6px; }
+  .lc-ui .stores { padding: 4px 6px 4px 12px; }
+  .lc-ui .speed { padding: 5px; }
+  .lc-ui .item { width: 80px; padding-top: 6px; }
+  .lc-ui .item .icon { width: 32px; height: 32px; margin-bottom: 2px; }
+  .lc-ui .dialog { padding: 16px 18px 18px; }
+  .lc-ui .forecast { font-size: 18px; }
+  .lc-ui .dial { width: 124px; height: 124px; }
+  .lc-ui .index h1 { font-size: 26px; }
+  .lc-ui .report { padding: 16px 20px 18px; gap: 9px; }
+  .lc-ui .report-wrap { inset: 66px 10px 10px; }
+}
+@media (max-width: 760px) {
+  .lc-ui .hand-left { min-width: 0; }
+  .lc-ui .conditions { display: flex; gap: 2px 14px; }
+  .lc-ui .verdict { grid-area: 2 / 1; }
+  .lc-ui .item { width: 65px; }
+  .lc-ui .item .cost { font-size: 15px; }
+  .lc-ui .dial { width: 84px; height: 84px; }
+  .lc-ui .title .name { top: 16%; }
+}
+@media (max-height: 560px) {
+  .lc-ui .menu { bottom: 3%; }
+  .lc-ui { font-size: 14px; }
+  .lc-ui .hud { padding: 6px; }
+  .lc-ui .hud .paper { padding: 5px 8px; }
+  .lc-ui .title-block h1 { font-size: 18px; line-height: 1.1; }
+  .lc-ui .hud :is(.tray, .speed) { padding: 3px; }
+  .lc-ui .item { padding: 2px 1px 3px; line-height: 1.1; }
+  .lc-ui .item .icon { width: 24px; height: 24px; margin-bottom: 0; }
+  .lc-ui .item .cost { font-size: 13px; }
+  .lc-ui .oil strong { font-size: 20px; }
+  .lc-ui .lantern { width: 15px; height: 22px; }
+  .lc-ui .ships .icon { width: 20px; height: 20px; }
+  .lc-ui .conditions .fact .icon { width: 17px; height: 17px; }
+  .lc-ui .forecast { font-size: 15px; }
+  .lc-ui .play .burn:not([data-short='true']) { display: none; }
+  .lc-ui .tonight .primary { min-height: 40px; font-size: 16px; padding: 4px 10px; }
+  .lc-ui .dial, .lc-ui .play:has(.speed:not([hidden])) .dial { width: 96px; height: 96px; }
+}

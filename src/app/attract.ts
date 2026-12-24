@@ -1,5 +1,5 @@
 import type { MapDef } from '../game/types';
-import { cellCentre } from '../game/world';
+import { worksAt } from '../game/world';
 import { COLS, ROWS, TAU } from '../game/tuning';
 import { hash, rng } from '../game/rng';
 import { forecastNight } from '../game/forecast';
@@ -21,9 +21,8 @@ export function attractSession(map: MapDef): Session {
       const cell = { col: Math.floor(r() * COLS), row: 2 + Math.floor(r() * (ROWS - 4)) };
       if (quoteAt(s, 'lamp', cell).refusal) continue;
       const facing = r() * TAU;
-      const c = cellCentre(cell);
       const trial = {
-        id: -1, kind: 'lamp' as const, cell, ...c, facing, lens: 'standard' as const,
+        id: -1, kind: 'lamp' as const, cell, ...worksAt('lamp', cell), facing, lens: 'standard' as const,
         path: [], jetty: false, paid: 0, builtOn: 0, fuelled: true,
       };
       const f = forecastNight(s.world, [...s.buildings, trial], s.def, s.mods.fixTime, 3);

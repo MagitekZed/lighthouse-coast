@@ -2,7 +2,8 @@
 // buffer, so the whole vector layer is a single draw call and both plates are
 // handled by the fragment shader.
 import { Buffer, BufferUsage, Geometry, Mesh, type Shader } from 'pixi.js';
-import type { Ink } from './palette';
+import { discardMesh } from './discard';
+import type { Ink } from './ink';
 
 const WORDS = 9; // x, y, along, across, half length, radius, ring, day, night
 const PAD = 1.8;
@@ -18,6 +19,10 @@ export class Pen {
   private index: Uint32Array<ArrayBuffer>;
   private readonly vertices: Buffer;
   private readonly indices: Buffer;
+  /** How much larger than usual towers, ships and crosses are drawn: see `stature` in fit.ts. */
+  stature = 1;
+  /** Line widths and radii are multiplied by this, inside a symbol placed by `stand`. */
+  private thick = 1;
   private quads = 0;
   // Current transform: place symbols, then draw them in their own coordinates.
   private a = 1;
@@ -71,6 +76,13 @@ export class Pen {
     this.d = cos * sy;
     this.tx = x;
     this.ty = y;
+    this.thick = 1;
+    return this;
+  }
+  /** Like `at`, for things that must stay large enough to see on a small chart. */
+  stand(x: number, y: number, turn = 0, sx = 1, sy = sx): this {
+    this.at(x, y, turn, sx * this.stature, sy * this.stature);
+    this.thick = this.stature;
     return this;
   }
   home(): this {
@@ -80,6 +92,11 @@ export class Pen {
   alpha(v: number): this {
     this.strength = v;
     return this;
+  }
+
+  /** The shader is shared between pens, so it is not this one's to destroy. */
+  destroy(): void {
+    discardMesh(this.mesh);
   }
 
   private vertex(o: number, x: number, y: number, lx: number, ly: number, hl: number, r: number, ring: number, day: number, night: number): void {
@@ -118,6 +135,8 @@ export class Pen {
     const mx = (x0 + x1) / 2;
     const my = (y0 + y1) / 2;
     const hl = len / 2;
+    r *= this.thick;
+    ring *= this.thick;
     const e = r + Math.max(0, ring) + PAD;
     const l = hl + e;
     const s = alpha * this.strength;
@@ -139,6 +158,7 @@ export class Pen {
     this.capsule(x, y, x, y, r, 0, ink, alpha);
   }
   ring(x: number, y: number, r: number, width: number, ink: Ink, alpha = 1): void {
+    if (width < 0.1) return;
     this.capsule(x, y, x, y, r, width / 2, ink, alpha);
   }
   /** Soft falloff to nothing at r. */
@@ -150,7 +170,7 @@ export class Pen {
   path(p: readonly number[], width: number, ink: Ink, alpha = 1, alphaEnd = alpha, closed = false): void {
     const n = p.length / 2;
     if (n < 2) return;
-    const hw = width / 2;
+    const hw = (width * this.thick) / 2;
     const e = hw + PAD;
     const X = (i: number): number => this.a * p[i * 2]! + this.c * p[i * 2 + 1]! + this.tx;
     const Y = (i: number): number => this.b * p[i * 2]! + this.d * p[i * 2 + 1]! + this.ty;
@@ -272,6 +292,51 @@ export class Pen {
       put(o + WORDS, i);
       put(o + 2 * WORDS, i + 1);
       put(o + 3 * WORDS, i + 2 < n ? i + 2 : i + 1);
+    }
+  }
+
+  /** One stroke of the knife: pointed where it goes in, fullest a third of the way along. */
+  gouge(x0: number, y0: number, x1: number, y1: number, width: number, ink: Ink, alpha = 1): void {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const l = Math.hypot(dx, dy) || 1;
+    const nx = (-dy / l) * width * 0.5;
+    const ny = (dx / l) * width * 0.5;
+    const at = (t: number, w: number): [number, number] => [x0 + dx * t + nx * w, y0 + dy * t + ny * w];
+    this.fill([x0, y0, ...at(0.3, 1), ...at(0.68, 0.72), x1, y1, ...at(0.68, -0.72), ...at(0.3, -1)], ink, alpha);
+  }
+
+  /** A stroke whose width changes along the way. */
+  brush(p: readonly number[], from: number, to: number, ink: Ink, alpha = 1): void {
+    const n = p.length / 2;
+    let lx = 0;
+    let ly = 0;
+    let rx = 0;
+    let ry = 0;
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - 1) * 2;
+      const b = Math.min(n - 1, i + 1) * 2;
+      const dx = p[b]! - p[a]!;
+      const dy = p[b + 1]! - p[a + 1]!;
+      const k = (from + ((to - from) * i) / Math.max(1, n - 1)) / 2 / (Math.hypot(dx, dy) || 1);
+      const x = p[i * 2]!;
+      const y = p[i * 2 + 1]!;
+      if (i > 0) this.fill([lx, ly, x - dy * k, y + dx * k, x + dy * k, y - dx * k, rx, ry], ink, alpha);
+      lx = x - dy * k;
+      ly = y + dx * k;
+      rx = x + dy * k;
+      ry = y - dx * k;
+    }
+  }
+
+  /** Rays cut outward round a point; `cut` says how long each one is, 0..1. */
+  burst(x: number, y: number, from: number, to: number, count: number, width: number, ink: Ink, cut: (i: number) => number, alpha = 1, turn = 0): void {
+    for (let i = 0; i < count; i++) {
+      const a = turn + (i / count) * Math.PI * 2;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      const r = from + (to - from) * cut(i);
+      this.gouge(x + c * r, y + s * r, x + c * from, y + s * from, width, ink, alpha);
     }
   }
 

@@ -34,9 +34,9 @@ export const equinox: MapDef = {
     night(0, 16, 'clear', sail(0, 'sloop', 4), sail(1, 'sloop', 4)),
     night(180, 14, 'gale', sail(0, 'freighter', 4), sail(1, 'sloop', 6)),
     night(0, 19, 'clear', sail(0, 'packet', 6), sail(1, 'sloop', 6)),
-    night(225, 15, 'gale', sail(0, 'sloop', 7), sail(1, 'freighter', 3), sail(1, 'packet', 4)),
+    night(225, 17, 'gale', sail(0, 'sloop', 7), sail(1, 'freighter', 3), sail(1, 'packet', 4)),
   ],
-  startOil: 48, stipend: 5, lives: 5, unlocks: ['lamp', 'twin', 'long', 'mirror', 'buoy', 'field'], steadyLamps: 3,
+  startOil: 47, stipend: 5, lives: 5, unlocks: ['lamp', 'twin', 'long', 'mirror', 'buoy', 'field'], steadyLamps: 3,
   labels: [
     { text: 'North About', x: 1440, y: 360, kind: 'water', size: 26 },
     { text: 'South About', x: 1430, y: 560, kind: 'water', size: 26 },

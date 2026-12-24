@@ -1,11 +1,13 @@
 // One-shot voices. Each builds its nodes, plays once and is freed by Graph.sweep.
-import type { Bus, Graph } from './Graph';
+import type { Bus, Graph, Voice } from './Graph';
+import type { Tone } from './phrases';
 import { hz } from './theory';
 
 /** Struck glass: a sine whose bright FM edge dies long before the tone does. */
 export function glass(g: Graph, t: number, note: number, pan: number, level: number, bright = false): void {
   const v = g.voice('effects', pan, t);
   if (!v) return;
+  g.air.add(note, t, 3.4);
   const f = hz(note);
   const carrier = v.osc('sine', f, v.strike(level * Math.min(1, Math.sqrt(400 / f)), 0.006, 2.4));
   const edge = v.gain(0, carrier.frequency);
@@ -21,6 +23,7 @@ export function mellow(
 ): void {
   const v = g.voice(bus, pan, t, matters);
   if (!v) return;
+  g.air.add(note, t, decay + 0.3);
   const f = hz(note);
   const amp = v.strike(level, 0.012, decay);
   v.osc('sine', f, amp);
@@ -31,6 +34,8 @@ export function mellow(
 export function horn(g: Graph, t: number, pan: number): void {
   const v = g.voice('effects', pan, t, true);
   if (!v) return;
+  // Its overtones ring on E and A.
+  for (const n of [45, 57, 64]) g.air.add(n, t, 2.4);
   const amp = v.gain(0);
   amp.gain.setValueAtTime(0, t);
   amp.gain.linearRampToValueAtTime(0.17, t + 0.3);
@@ -96,38 +101,172 @@ export function wash(g: Graph, t: number, pan: number, level: number, from: numb
   v.finish(t + length + 0.02);
 }
 
+/** A hull knocking on wood somewhere out in the dark. Short, so that pulses stay apart. */
+export function pulse(g: Graph, t: number, note: number, pan: number, level: number): Voice | null {
+  const v = g.voice('effects', pan, t, true);
+  if (!v) return null;
+  g.air.add(note, t, 0.8);
+  const f = hz(note);
+  v.osc('sine', f, v.strike(level, 0.014, 0.42));
+  v.osc('triangle', f * 2, v.strike(level * 0.3, 0.01, 0.2));
+  v.osc('sine', f * 4, v.strike(level * 0.16, 0.006, 0.09));
+  v.finish(t + 0.45);
+  return v;
+}
+
+// ── Music ────────────────────────────────────────────────────────────────────
+/** From nothing up to one at `rise` of the way, and all the way back to nothing. */
+function arch(rise: number): Float32Array<ArrayBuffer> {
+  const curve = new Float32Array(65);
+  for (let i = 0; i < curve.length; i++) {
+    const k = i / 64;
+    curve[i] = k < rise ? Math.sin((k / rise) * Math.PI / 2) ** 2 : Math.cos(((k - rise) / (1 - rise)) * Math.PI / 2) ** 2.6;
+  }
+  return curve;
+}
+const SLOW = arch(0.38);
+const BREATH = arch(0.2);
+const LATE = arch(0.6);
+
+/** Seconds for which a note lingers in the reverb. */
+const TAIL = 0.6;
+
+/** Would this note, on top of what is already ringing, become a drone? */
+export const drones = (g: Graph, t: number, note: number, length: number): boolean =>
+  Math.max(g.air.held(note, t), g.air.held(note + 12, t)) + length + TAIL > 7;
+
+/** One note of a phrase. Every timbre dies away by itself within `length`. */
+export function sing(g: Graph, t: number, { note, length, level, pan, timbre }: Tone): void {
+  const v = g.voice('music', pan, t);
+  if (!v) return;
+  // The first overtone is loud enough to be a note of its own.
+  g.air.add(note, t, length + TAIL);
+  g.air.add(note + 12, t, length);
+  const f = hz(note);
+  // High notes carry further than low ones.
+  const loud = level * Math.min(1.3, Math.sqrt(300 / f)) * 1.4;
+  const shaped = (peak: number, curve: Float32Array<ArrayBuffer>, dest: AudioNode = v.out): GainNode => {
+    const env = v.gain(0, v.gain(peak, dest));
+    env.gain.setValueCurveAtTime(curve, t, length);
+    return env;
+  };
+  const chorus = (type: OscillatorType, cents: number, dest: AudioNode): void => {
+    for (const d of [-cents, cents]) v.osc(type, f, dest).detune.value = d;
+  };
+  const opening = (from: number, to: number, dest: AudioNode, rise: number): BiquadFilterNode => {
+    const tone = v.filter('lowpass', from, 0.4, dest);
+    tone.frequency.setValueAtTime(from, t);
+    tone.frequency.linearRampToValueAtTime(to, t + length * rise);
+    tone.frequency.linearRampToValueAtTime(from, t + length);
+    return tone;
+  };
+  switch (timbre) {
+    case 'felt': {
+      const amp = v.strike(0.085 * loud, 0.014, length);
+      v.osc('sine', f, amp);
+      v.osc('triangle', f * 2, v.strike(0.18, 0.012, length * 0.35, amp));
+      break;
+    }
+    case 'harp': {
+      const tone = v.filter('lowpass', f * 6, 0.6, v.strike(0.09 * loud, 0.004, length));
+      tone.frequency.setValueAtTime(f * 6, t);
+      tone.frequency.setTargetAtTime(f * 1.4, t, 0.22);
+      chorus('triangle', 3, v.gain(0.5, tone));
+      break;
+    }
+    case 'reed':
+      chorus('sawtooth', 5, opening(f * 1.3, f * 3.6, shaped(0.026 * loud, BREATH), 0.3));
+      break;
+    case 'whistle': {
+      const amp = shaped(0.055 * loud, BREATH);
+      const body = v.osc('sine', f, amp);
+      body.detune.setValueAtTime(-35, t);
+      body.detune.linearRampToValueAtTime(0, t + 0.14);
+      // The player's breath starts to tremble only once the note is settled.
+      const tremble = v.gain(0, body.detune);
+      tremble.gain.setValueAtTime(0, t + length * 0.3);
+      tremble.gain.linearRampToValueAtTime(11, t + length * 0.6);
+      v.osc('sine', 4.7, tremble);
+      v.osc('sine', f * 2, v.gain(0.13, amp));
+      v.hiss(v.filter('bandpass', f * 2, 3, v.gain(0.3, amp)));
+      break;
+    }
+    case 'bow':
+      chorus('triangle', 6, opening(f, f * 4.5, shaped(0.034 * loud, SLOW), 0.45));
+      break;
+    case 'air':
+      chorus('sine', 3, shaped(0.034 * loud, SLOW));
+      v.osc('sine', f * 2, shaped(0.012 * loud, LATE));
+      v.osc('sine', f * 3, shaped(0.005 * loud, SLOW));
+      break;
+  }
+  v.finish(t + length + 0.05);
+}
+
+// ── The keeper's hand ────────────────────────────────────────────────────────
 const HOLD = 0.55;
+/** After the first warmth: which note is touched next, and how many seconds later. */
+const TOUCHES: readonly (readonly [part: 'low' | 'note' | 'sus' | 'high', wait: number])[] =
+  [['sus', 4.5], ['low', 5], ['high', 4], ['note', 5.5], ['sus', 6], ['high', 4.5], ['low', 5.5]];
 
 export interface HoldTone {
+  /** Called every frame: a long hold is touched now and then, never droned. */
+  tend(now: number): void;
   /** Quieten while paused. */
   hush(on: boolean, now: number): void;
   resolve(now: number): void;
 }
 
-/** The keeper's hand: a warm suspended pair over a breath of burning oil. */
+/** A warm suspended pair that fades by itself, over a breath of burning oil that stays. */
 export function holdTone(
   g: Graph, t: number, pan: number, notes: { note: number; sus: number; third: number },
 ): HoldTone | null {
   const v = g.voice('effects', pan, t, true);
   if (!v) return null;
-  const amp = v.gain(0);
-  amp.gain.setTargetAtTime(HOLD, t, 0.09);
-  const warm = v.filter('lowpass', 950, 0.4, amp);
-  v.osc('triangle', hz(notes.note), v.gain(0.075, warm));
-  v.osc('sine', hz(notes.note - 12), v.gain(0.045, warm));
-  const upper = v.osc('triangle', hz(notes.sus), v.gain(0.03, warm));
-  v.hiss(v.filter('bandpass', 3600, 0.7, v.gain(0.022, amp)));
+  const breath = v.gain(0);
+  breath.gain.setTargetAtTime(HOLD, t, 0.09);
+  v.hiss(v.filter('bandpass', 3600, 0.7, v.gain(0.022, breath)));
+
+  const pitch = { low: notes.note - 12, note: notes.note, sus: notes.sus, high: notes.note + 12 };
+  let ringing: Voice[] = [];
+  const touch = (at: number, note: number, level: number, length: number, matters = false): void => {
+    const w = !matters && drones(g, at, note, length) ? null : g.voice('effects', pan, at, matters);
+    if (!w) return;
+    g.air.add(note, at, length);
+    const f = hz(note);
+    const amp = w.gain(0);
+    amp.gain.setTargetAtTime(level, at, 0.07);
+    amp.gain.setTargetAtTime(0, at + 0.5, length / 7);
+    w.osc('triangle', f, w.filter('lowpass', 950, 0.4, amp));
+    w.finish(at + length);
+    ringing = [...ringing.filter((x) => x.end > at), w];
+  };
+  touch(t, pitch.note, 0.05, 3.6, true);
+  touch(t, pitch.low, 0.026, 3.6);
+  touch(t + 0.02, pitch.sus, 0.022, 3.2);
+
   let quiet = false;
+  let count = 0;
+  let next = t + TOUCHES[0]![1];
   return {
+    tend(now) {
+      if (quiet || now < next) return;
+      touch(now, pitch[TOUCHES[count % TOUCHES.length]![0]], 0.026, 2.6);
+      count++;
+      next = now + TOUCHES[count % TOUCHES.length]![1];
+    },
     hush(on, now) {
       if (on === quiet) return;
       quiet = on;
-      amp.gain.setTargetAtTime(on ? HOLD * 0.15 : HOLD, now, 0.2);
+      next = Math.max(next, now + 1);
+      breath.gain.setTargetAtTime(on ? HOLD * 0.15 : HOLD, now, 0.2);
     },
     resolve(now) {
-      upper.frequency.setTargetAtTime(hz(notes.third), now, 0.03);
-      amp.gain.cancelScheduledValues(now);
-      amp.gain.setTargetAtTime(0, now + 0.12, 0.3);
+      for (const w of ringing) if (w.end > now) w.cut(now);
+      touch(now, pitch.note, 0.036, 2.2, true);
+      touch(now + 0.06, notes.third, 0.034, 2.4, true);
+      breath.gain.cancelScheduledValues(now);
+      breath.gain.setTargetAtTime(0, now + 0.12, 0.3);
       v.finish(now + 2.4);
     },
   };

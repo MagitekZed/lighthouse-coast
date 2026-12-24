@@ -7,7 +7,7 @@ import type { Polygon, Vec2 } from '../src/game/types';
 import { CAMPAIGN, LONG_WATCH } from '../src/game/maps';
 import { inAny } from '../src/game/geometry';
 import { CELL, HULL, PILOT, WORLD_H, WORLD_W } from '../src/game/tuning';
-import { buildWorld, cellCentre, hazardDistance, laneAt, LANE_STEP, type World } from '../src/game/world';
+import { buildWorld, cellCentre, hazardDistance, laneAt, LANE_STEP, worksAt, type World } from '../src/game/world';
 
 type Rgb = readonly [number, number, number];
 
@@ -102,7 +102,10 @@ function draw(w: World): Canvas {
   });
   const h = w.harbour;
   c.outline([{ x: h.x - 16, y: h.y - 16 }, { x: h.x + 16, y: h.y - 16 }, { x: h.x + 16, y: h.y + 16 }, { x: h.x - 16, y: h.y + 16 }], INK, 2);
-  for (const b of w.map.preset ?? []) c.dot(cellCentre(b.cell), 9, [168, 30, 99]);
+  for (const b of w.map.preset ?? []) {
+    c.line(cellCentre(b.cell), worksAt(b.kind, b.cell), INK, 3);
+    c.dot(worksAt(b.kind, b.cell), 9, [168, 30, 99]);
+  }
   for (const l of w.map.labels) {
     const len = (l.text.length * (l.size ?? 22) * 0.5) / 2;
     const a = l.angle ?? 0;

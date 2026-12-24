@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { MapDef } from './types';
+import type { Building, MapDef } from './types';
 import { DT, FIX_TIME, HAND_OIL, HULL, LENS, SHOALS_FROM, TIRING, TIRING_FROM } from './tuning';
-import { BOONS, boonsFor, endlessNight, type BoonId } from './endless';
+import { BOONS, boonsFor, endlessNight, risingShoals, type BoonId } from './endless';
 import {
   beginDay, handSeconds, hold, lightLamps, newSession, nightUpkeep, place, rehearse, release, remove, retryNight,
   setFacing, setLens, step, takeBoon, type Session, type Snapshot,
 } from './session';
 import { at, building, calm, coast, reefAt, until } from './testkit';
+import { cellAt } from './world';
 
 const SNARE = [{ x: 500, y: 585, r: 40 }];
 const DARK = coast({ reefs: SNARE, nights: [calm({ ships: [{ lane: 0, kind: 'sloop', count: 2 }] })] });
@@ -233,6 +234,26 @@ describe('the Long Watch', () => {
     const back = newSession(watch, s.seed, JSON.parse(JSON.stringify(s.dayStart)) as Snapshot);
     expect(back.shoals).toEqual(s.shoals);
     expect(back.world.reefs).toEqual(s.world.reefs);
+  });
+
+  it('raises no shoal under a lantern that hangs over the water', () => {
+    // A cape just north of the lane, so that a tower on it leans out over the shoals' ground.
+    const cape = coast({
+      endless: true, nights: [calm({ currentDir: -Math.PI / 2 })],
+      lanes: [{ name: 'Lane', points: [{ x: 0, y: 400 }, { x: 750, y: 400 }, { x: 1480, y: 400 }] }],
+    });
+    const w = newSession(cape).world;
+    const rise = (seed: number, b: Building[]) => risingShoals(w, cape.nights[0]!, seed, SHOALS_FROM, 0, b);
+    let moved = 0;
+    for (let seed = 1; seed < 40; seed++) {
+      const [free] = rise(seed, []);
+      if (!free) continue;
+      const under = cellAt(free.x, free.y);
+      const lamp = building('lamp', { col: under.col, row: under.row + 1 });
+      for (const q of rise(seed, [lamp])) expect(Math.hypot(q.x - lamp.x, q.y - lamp.y)).toBeGreaterThanOrEqual(q.r + 29);
+      if (rise(seed, [lamp])[0]?.x !== free.x) moved++;
+    }
+    expect(moved).toBeGreaterThan(5);
   });
 
   it('tires the crews from the sixth night, and never on a campaign coast', () => {

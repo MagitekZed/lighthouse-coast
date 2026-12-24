@@ -1,6 +1,18 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
+const keepOut = (...patterns) => ({ 'no-restricted-imports': ['error', { patterns }] });
+const PIXI = { group: ['pixi.js', 'pixi.js/**'], message: 'Only src/render and src/themes draw with Pixi.' };
+/** The registry, src/themes/prints.ts, loads themes on demand; an ordinary import would load them all. */
+const ONE_THEME = {
+  group: ['**/themes/linocut', '**/themes/linocut/**', '**/themes/chart', '**/themes/chart/**', './linocut', './linocut/**', './chart', './chart/**'],
+  message: 'Nothing outside a theme may depend on that theme. Go through src/themes/prints.ts.',
+};
+const WRITERS = {
+  group: ['**/app/controller', '**/app/save', '**/app/dresser', '**/audio/**'],
+  message: 'Themes only draw: they read the session and view.',
+};
+
 export default tseslint.config(
   {
     ignores: ['dist', 'node_modules', 'spikes', '*.config.js', '*.config.ts'],
@@ -17,31 +29,33 @@ export default tseslint.config(
       ],
     },
   },
+  // THE ARCHITECTURE BOUNDARY (inviolable): see CLAUDE.md. For each file only the last
+  // block that matches it counts, so each one lists everything that is out of bounds there.
   {
-    // THE ARCHITECTURE BOUNDARY (inviolable).
-    // src/game/** is the renderer-agnostic simulation. It must NEVER import
-    // 'pixi.js' (or anything under src/render/). Only src/render/** may touch Pixi.
+    files: ['src/**/*.ts'],
+    rules: keepOut(PIXI, ONE_THEME),
+  },
+  {
+    files: ['src/render/**/*.ts'],
+    rules: keepOut(ONE_THEME),
+  },
+  {
+    files: ['src/themes/*.ts'],
+    rules: keepOut(WRITERS, ONE_THEME),
+  },
+  {
+    files: ['src/themes/linocut/**/*.ts'],
+    rules: keepOut(WRITERS, { group: ['**/chart/**'], message: 'Themes do not share art. What both need belongs in src/render or src/ui.' }),
+  },
+  {
+    files: ['src/themes/chart/**/*.ts'],
+    rules: keepOut(WRITERS, { group: ['**/linocut/**'], message: 'Themes do not share art. What both need belongs in src/render or src/ui.' }),
+  },
+  {
     files: ['src/game/**/*.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [
-            {
-              name: 'pixi.js',
-              message:
-                'src/game/** is renderer-agnostic: it must not import pixi.js. Move rendering into src/render/.',
-            },
-          ],
-          patterns: [
-            {
-              group: ['**/render/**', '**/render'],
-              message:
-                'src/game/** must not import from src/render/**. The renderer reads GameState; the sim never knows about it.',
-            },
-          ],
-        },
-      ],
-    },
+    rules: keepOut(PIXI, {
+      group: ['**/app/**', '**/audio/**', '**/render/**', '**/themes/**', '**/ui/**'],
+      message: 'src/game is the simulation: it knows nothing of what reads it.',
+    }),
   },
 );

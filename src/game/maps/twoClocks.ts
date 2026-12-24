@@ -22,7 +22,7 @@ export const twoClocks: MapDef = {
     { name: 'Orrin Sound', points: pts(1600, 235, 1400, 215, 1200, 175, 1000, 141, 800, 140, 640, 185, 500, 290, 280, 375), opens: 2 },
   ],
   nights: [
-    night(0, 12, 'clear', sail(0, 'sloop', 3)),
+    night(0, 12.6, 'clear', sail(0, 'sloop', 3)),
     night(0, 13, 'clear', sail(0, 'sloop', 5)),
     night(0, 15, 'clear', sail(0, 'sloop', 4), sail(1, 'sloop', 4)),
   ],
@@ -39,7 +39,7 @@ export const twoClocks: MapDef = {
     { text: 'Hallow Down', x: 610, y: 870, kind: 'land', size: 26 },
   ],
   hints: [
-    { night: 0, when: 'day', text: 'The arrow shows the current. Tonight it sets north, onto the Tines.', at: { x: 916, y: 472 } },
+    { night: 0, when: 'day', text: 'Lost ships drift with the current. Tonight it sets north, onto the Tines.', at: { x: 916, y: 472 } },
     { night: 0, when: 'placed', text: 'One lamp leaves each spot dark for seven seconds. By the Tines that is too long.', at: { x: 886, y: 520 } },
     { night: 1, when: 'day', text: 'Aim a second lamp half a turn from the first. Their ticks stand opposite on the dial.' },
     { night: 1, when: 'placed', text: 'Orrin Sound opens tomorrow, north of the island.', at: { x: 912, y: 140 } },

@@ -1,8 +1,9 @@
 import { newSession, resumeToday, type Session, type Snapshot, type Today } from '../game/session';
 import type { MapDef } from '../game/types';
+import { allowedPrint } from '../themes/prints';
 import type { Progress, Settings } from './view';
 
-const KEY = 'lighthouse-coast:2';
+const KEY = 'lighthouse-coast:3';
 
 /** A coast in progress: how the day began, and what has been built since. */
 export interface Saved {
@@ -34,7 +35,10 @@ export function load(): SaveFile {
     const progress = { ...base.progress, ...data.progress };
     progress.marks ??= {};
     progress.underway ??= {};
-    return { progress, settings: { ...base.settings, ...data.settings }, coasts: data.coasts ?? {} };
+    if (!Array.isArray(progress.printsSeen)) progress.printsSeen = [];
+    const settings = { ...base.settings, ...data.settings };
+    settings.print = allowedPrint(settings.print, progress);
+    return { progress, settings, coasts: data.coasts ?? {} };
   } catch {
     return base;
   }

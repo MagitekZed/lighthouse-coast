@@ -5,8 +5,10 @@ import type { Marks } from '../game/session';
 import { CAMPAIGN, LONG_WATCH } from '../game/maps';
 import { naturalise, smoothPath } from '../game/geometry';
 import { WORLD_H, WORLD_W } from '../game/tuning';
+import { PRINTS } from '../themes/prints';
 import { attr, button, differ, h, show, showDialog, svg, text, type Part } from './dom';
-import { icon } from './icons';
+import { icon, onDress } from './dress';
+import { waitingPrints } from './prints';
 import { KEEPER_NIGHTS, plural } from './words';
 
 export const MARKS = [
@@ -15,30 +17,38 @@ export const MARKS = [
   { id: 'steadyHand', name: 'Steady Hand', means: 'Finished with few lighthouses' },
 ] as const satisfies readonly { id: keyof Marks; name: string; means: string }[];
 
-export function createTitle(actions: Actions, openSettings: () => void): Part {
-  // Lettered along a curve, the way a chart names a stretch of water.
-  const name = svg('0 0 1440 420',
-    '<path id="lc-swell" d="M70 300C420 200 640 262 860 246S1220 170 1400 178" fill="none"/>'
-    + '<text textLength="1290" lengthAdjust="spacing"><textPath href="#lc-swell">Lighthouse Coast</textPath></text>', 'name');
+export function createTitle(actions: Actions, openPrints: () => void, openSettings: () => void): Part {
+  const name = svg('0 0 1440 900', '', 'name');
+  let stretch: (wide: number) => void = () => {};
+  onDress(({ title }) => {
+    name.setAttribute('viewBox', title.box);
+    name.setAttribute('preserveAspectRatio', title.fit);
+    stretch = differ((wide) => { name.innerHTML = title.draw(wide); });
+  });
   const where = h('span');
   const resume = button('primary', () => actions.resume(), 'Continue', where);
   const campaign = button('plain', () => actions.openCharts(), 'Campaign');
+  const news = h('span', { class: 'news' }, 'New');
   const el = h('main', { class: 'title' },
     h('h1', { class: 'sr' }, 'Lighthouse Coast'), name,
     h('nav', { class: 'paper menu', 'aria-label': 'Main menu' }, resume,
       campaign,
       button('plain', () => actions.playMap(LONG_WATCH), 'The Long Watch'),
-      button('plain', openSettings, 'Settings')));
+      button('plain half', openPrints, 'Prints', news),
+      button('plain half', openSettings, 'Settings')));
   const visible = show(el);
   const canResume = show(resume);
+  const hasNews = show(news);
   const setResume = text(where);
   const setCampaign = attr(campaign, 'class');
   return {
     el,
     update(_s, view, progress) {
       visible(view.screen === 'title');
+      if (view.screen === 'title') stretch(Math.max(0, Math.round(((window.innerWidth / window.innerHeight) * 900 - 1440) / 20) * 20));
       const r = progress.resume;
       canResume(r !== null);
+      hasNews(waitingPrints(progress).length > 0);
       if (r) setResume(`${r.name}, night ${r.night}`);
       // Everything the game teaches, it teaches on the first coast.
       setCampaign(r === null && !progress.marks[CAMPAIGN[0]!.id]?.kept ? 'primary' : 'plain');
@@ -48,9 +58,10 @@ export function createTitle(actions: Actions, openSettings: () => void): Part {
 
 const poly = (p: readonly { x: number; y: number }[]): string => `M${p.map((q) => `${q.x.toFixed(0)} ${q.y.toFixed(0)}`).join('L')}`;
 
+/** A small print of a coast. The sea is a drawing of the theme's; its CSS colours the rest. */
 function sketch(map: MapDef): SVGSVGElement {
   const outline = (ps: MapDef['land'], k: number): string => ps.map((p) => `${poly(naturalise(p, k, WORLD_W, WORLD_H))}Z`).join('');
-  const el = svg(`0 0 ${WORLD_W} ${WORLD_H}`, `<path class="land" d="${outline(map.land, 0.42)}"/>`
+  const el = svg(`0 0 ${WORLD_W} ${WORLD_H}`, `<g class="sea"></g><path class="land" d="${outline(map.land, 0.42)}"/>`
     + `<path class="ridge" d="${outline(map.ridges, 0.3)}"/>`
     + map.lanes.map((l) => `<path class="lane" d="${poly(smoothPath(l.points))}"/>`).join('')
     + map.reefs.map((r) => `<circle class="reef" cx="${r.x}" cy="${r.y}" r="${r.r}"/>`).join(''), 'sketch');
@@ -61,6 +72,12 @@ function sketch(map: MapDef): SVGSVGElement {
 function sheet(map: MapDef, i: number, actions: Actions): { el: HTMLElement; set: (key: string) => void } {
   const no = String(i + 1);
   const el = h('li');
+  let sea = '';
+  const flood = (): void => { for (const g of el.querySelectorAll('.sea')) g.innerHTML = sea; };
+  onDress((d) => {
+    sea = d.sketchSea;
+    flood();
+  });
   const set = differ<string>((key) => {
     const [state, night, ...earned] = key.split(' ');
     if (state === 'locked') {
@@ -77,6 +94,7 @@ function sheet(map: MapDef, i: number, actions: Actions): { el: HTMLElement; set
           g.classList.toggle('unearned', !got.includes(m));
           return g;
         })))));
+    flood();
   });
   return { el, set };
 }
@@ -108,7 +126,7 @@ export function createCharts(actions: Actions): Part {
   };
 }
 
-export function createSettings(actions: Actions, close: () => void, isOpen: () => boolean): Part {
+export function createSettings(actions: Actions, openPrints: () => void, close: () => void, isOpen: () => boolean): Part {
   const slider = (key: 'music' | 'effects', label: string): { el: HTMLElement; set: (s: Settings) => void } => {
     const input = h('input', { type: 'range', min: '0', max: '1', step: '0.05' });
     input.addEventListener('input', () => actions.setSettings({ [key]: Number(input.value) }));
@@ -130,19 +148,24 @@ export function createSettings(actions: Actions, close: () => void, isOpen: () =
     toggle('reducedMotion', 'Reduced motion', 'Short fades instead of sweeps'),
     toggle('dimLight', 'Dim the light', 'Softer beams at night'),
   ];
+  const print = h('small');
+  const setPrint = text(print);
   const el = h('div', { class: 'veil' }, h('section', { class: 'paper dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Settings' },
-    h('h2', {}, 'Settings'), ...rows.map((r) => r.el), button('primary', close, 'Done')));
+    h('h2', {}, 'Settings'), ...rows.map((r) => r.el), 
+    h('div', { class: 'row' }, h('span', {}, 'Print', print), Object.assign(button('plain', openPrints, 'Change'), { ariaLabel: 'Change the print' })),
+    button('primary', close, 'Done')));
   const visible = showDialog(el, () => el.querySelector('input')!);
   return {
     el,
-    update(_s, view) {
+    update(_s, view, progress) {
       visible(isOpen());
       for (const r of rows) r.set(view.settings);
+      setPrint(waitingPrints(progress).length > 0 ? 'A new one is waiting' : PRINTS.find((p) => p.id === view.print)!.name);
     },
   };
 }
 
-export function createPause(actions: Actions, openSettings: () => void, settingsOpen: () => boolean): Part {
+export function createPause(actions: Actions, openSettings: () => void, covered: () => boolean): Part {
   const resume = button('primary', () => actions.setPaused(false), 'Resume');
   const again = button('plain', () => actions.retryNight(), 'Start this day again');
   const restart = button('plain', () => {
@@ -168,7 +191,7 @@ export function createPause(actions: Actions, openSettings: () => void, settings
   return {
     el,
     update(_s, view) {
-      const v = view.screen === 'play' && view.paused && !settingsOpen();
+      const v = view.screen === 'play' && view.paused && !covered();
       if (!v) ask(false);
       visible(v);
     },

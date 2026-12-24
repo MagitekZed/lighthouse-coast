@@ -29,13 +29,13 @@ export const haar: MapDef = {
     { name: 'Selkie Gut', points: pts(1010, 0, 1070, 100, 1130, 230, 1160, 360, 1140, 480, 1060, 570, 955, 500), opens: 4 },
   ],
   nights: [
-    night(135, 14, 'clear', sail(0, 'sloop', 3)),
+    night(135, 13.5, 'clear', sail(0, 'sloop', 3)),
     night(135, 14, 'fog', sail(0, 'sloop', 4)),
     night(135, 16, 'clear', sail(0, 'packet', 4), sail(1, 'sloop', 3)),
     night(135, 16, 'fog', sail(0, 'sloop', 4), sail(1, 'freighter', 4)),
     night(135, 17, 'fog', sail(0, 'packet', 4), sail(1, 'sloop', 3), sail(2, 'sloop', 4)),
   ],
-  startOil: 39, stipend: 12, lives: 5, unlocks: ['lamp', 'twin', 'long', 'mirror', 'buoy', 'field'], steadyLamps: 3,
+  startOil: 39, stipend: 14, lives: 5, unlocks: ['lamp', 'twin', 'long', 'mirror', 'buoy', 'field'], steadyLamps: 3,
   labels: [
     { text: 'West Sound', x: 180, y: 530, kind: 'water', size: 28 },
     { text: 'The Haaf', x: 1440, y: 390, kind: 'water', size: 28 },

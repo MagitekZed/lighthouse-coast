@@ -9,9 +9,9 @@ import {
 import { lineOfSight } from '../src/game/geometry';
 import { rangeFactor } from '../src/game/light';
 import { seaOf } from '../src/game/night';
-import { quote, trackCells } from '../src/game/build';
+import { quote, siteRefusal, trackCells } from '../src/game/build';
 import { canUse, place, setFacing, setLens, type Session } from '../src/game/session';
-import { cellCentre, cellIndex, hazardDistance, laneAt, type World } from '../src/game/world';
+import { cellCentre, cellIndex, cellsOf, hazardDistance, laneAt, worksAt, type World } from '../src/game/world';
 
 export interface Item {
   kind: Building['kind'];
@@ -93,7 +93,7 @@ export class Chart {
       sin[k] = Math.sin(b.facing + turn * k);
     }
     return {
-      ...cellCentre(b.cell), site: cellIndex(b.cell), cos, sin, twin: lens.beams === 2,
+      ...worksAt(b.kind, b.cell), site: cellIndex(cellsOf(b.kind, b.cell).at(-1)!), cos, sin, twin: lens.beams === 2,
       edge: Math.cos(lens.halfArc) ** 2, reach: (lens.range * this.fog) ** 2, on: null,
     };
   }
@@ -165,6 +165,7 @@ export class Chart {
 interface Beam {
   readonly x: number;
   readonly y: number;
+  /** The cell the light leaves from. */
   readonly site: number;
   readonly cos: Float32Array;
   readonly sin: Float32Array;
@@ -221,14 +222,14 @@ function trackDistance(w: World, buildings: readonly Building[]): Map<number, nu
   return dist;
 }
 
-/** Legal cells within `reach` of tonight's lanes. */
-export function sites(s: Session, ground: 'land' | 'water', reach: number): Cell[] {
+/** Cells where this may stand and would work within `reach` of tonight's lanes. */
+export function sites(s: Session, kind: Building['kind'], reach: number): Cell[] {
   const lanes = s.def.ships.map((c) => s.world.lanes[c.lane]!);
   const out: Cell[] = [];
-  s.world.ground.forEach((g, k) => {
+  s.world.ground.forEach((_, k) => {
     const cell = { col: k % COLS, row: Math.floor(k / COLS) };
-    if (g !== ground || k === cellIndex(s.map.harbour) || s.buildings.some((b) => cellIndex(b.cell) === k)) return;
-    const p = cellCentre(cell);
+    if (siteRefusal(s.world, s.buildings, kind, cell)) return;
+    const p = worksAt(kind, cell);
     if (lanes.some((l) => l.points.some((q, i) => i % 8 === 0 && Math.hypot(q.x - p.x, q.y - p.y) < reach))) out.push(cell);
   });
   return out;
@@ -237,24 +238,24 @@ export function sites(s: Session, ground: 'land' | 'water', reach: number): Cell
 /**
  * Plan and build tonight. The search table is coarse, so when the session's own
  * forecast is worse than planned, plan again giving the rocks a wider berth
- * and trusting the bells less.
+ * and trusting the bells less. If the table is still fooled, by a course that only just
+ * holds from one flash to the next, the last pass counts on crews to forget sooner.
  */
 export function build(s: Session, style: Style, r: () => number): void {
-  for (const berth of [3, 8, 14]) {
-    const planned = search(s, style, r, berth);
+  for (const [berth, forget] of [[3, 0], [8, 0], [14, 0], [14, 0.4]] as const) {
+    const planned = search(s, style, r, berth, forget);
     if (s.forecast.trouble <= planned + 0.4) return;
   }
 }
 
 /** Anneal, build the best plan found, and return the trouble it expects. */
-function search(s: Session, style: Style, r: () => number, berth: number): number {
+function search(s: Session, style: Style, r: () => number, berth: number, forget: number): number {
   const w = s.world;
-  const chart = new Chart(w, s.def, s.mods.fixTime, berth);
+  const chart = new Chart(w, s.def, s.mods.fixTime - forget, berth);
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
-  const land = sites(s, 'land', 420);
-  const shore = sites(s, 'land', 240);
-  const water = sites(s, 'water', 70);
-  const kinds = style.kinds.filter((k) => canUse(s, k) && k !== 'field' && (k === 'buoy' ? water : land).length > 0);
+  const pool = { lamp: sites(s, 'lamp', 420), mirror: sites(s, 'mirror', 420), buoy: sites(s, 'buoy', 70), field: [] };
+  const shore = sites(s, 'mirror', 240);
+  const kinds = style.kinds.filter((k) => canUse(s, k) && (k === 'mirror' ? shore : pool[k]).length > 0);
   const lenses = (['standard', 'twin', 'long'] as const).filter((l) => l === 'standard' || canUse(s, l));
   const lanes = s.def.ships.map((c) => w.lanes[c.lane]!);
   const track = trackDistance(w, s.buildings);
@@ -269,7 +270,7 @@ function search(s: Session, style: Style, r: () => number, berth: number): numbe
   const burn = (items: readonly Item[]): number =>
     Math.max(0, items.reduce((n, b) => n + (b.kind === 'lamp' ? LENS[b.lens].upkeep : 0), 0) - s.mods.upkeepOff);
   const legal = (items: readonly Item[], b: Item): boolean => items.every((o) => o === b
-    || (near(o.cell, b.cell) > 0 && (o.kind !== 'lamp' || b.kind !== 'lamp' || near(o.cell, b.cell) >= 2)));
+    || (!cellsOf(o.kind, o.cell).some((c) => cellsOf(b.kind, b.cell).some((d) => near(c, d) === 0)) && (o.kind !== 'lamp' || b.kind !== 'lamp' || near(o.cell, b.cell) >= 2)));
   const energy = (items: readonly Item[]): number => {
     const j = chart.judge(items);
     return style.clockwork * j.score + (style.clockwork < 1 ? 1.5 * j.hidden : 0)
@@ -277,12 +278,12 @@ function search(s: Session, style: Style, r: () => number, berth: number): numbe
   };
   const fresh = (): Item => {
     const kind = pick(kinds);
-    const cell = pick(kind === 'buoy' ? water : kind === 'mirror' ? shore : land);
+    const cell = pick(kind === 'mirror' ? shore : pool[kind]);
     return { kind, cell, facing: aim(kind, cell), lens: 'standard', id: null };
   };
   const aim = (kind: Item['kind'], cell: Cell): number => {
     if (kind !== 'mirror') return r() * TAU;
-    const at = cellCentre(cell);
+    const at = worksAt(kind, cell);
     const lane = pick(lanes);
     const p = pick(lane.points);
     return Math.atan2(p.y - at.y, p.x - at.x);
@@ -313,8 +314,7 @@ function search(s: Session, style: Style, r: () => number, berth: number): numbe
     } else if (roll < 0.6 && mine.length > 0) {
       const b = pick(mine);
       const step = { col: b.cell.col + Math.floor(r() * 3) - 1, row: b.cell.row + Math.floor(r() * 3) - 1 };
-      const pool = b.kind === 'buoy' ? water : land;
-      if (r() < 0.6 && pool.some((c) => near(c, step) === 0)) b.cell = step;
+      if (r() < 0.6 && pool[b.kind].some((c) => near(c, step) === 0)) b.cell = step;
       else Object.assign(b, fresh());
     } else if (roll < 0.7 && lenses.length > 1) {
       const lampsNow = next.filter((b) => b.kind === 'lamp');

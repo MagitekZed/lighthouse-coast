@@ -81,6 +81,8 @@ export const FIELD_YIELD = 3;
 /** Extra yield per neighbouring field, up to two neighbours. */
 export const FIELD_NEIGHBOUR = 1;
 export const MAX_LAMPS = 10;
+/** A tower's lantern shines from this many cells above the one its foot stands in. */
+export const LANTERN_UP = 1;
 export const MAX_BUOYS = 6;
 /** The Long Watch: from this night index crews tire, losing this much fix a day. */
 export const TIRING_FROM = 5;

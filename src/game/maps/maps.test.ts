@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { CAMPAIGN, LONG_WATCH, mapById } from './index';
 import { inAny, inPolygon, signedDistance } from '../geometry';
-import { quote } from '../build';
+import { quote, siteRefusal } from '../build';
 import { endlessNight } from '../endless';
 import { forecastNight } from '../forecast';
 import { rng } from '../rng';
+import { newSession, reachedByLamp } from '../session';
 import { building } from '../testkit';
 import { JETTY_COST, PILOT, TAU, WORLD_H, WORLD_W } from '../tuning';
-import { buildWorld, cellCentre, cellIndex, hazardDistance, inBounds, LANE_STEP } from '../world';
+import { buildWorld, cellAt, cellCentre, cellIndex, hazardDistance, inBounds, LANE_STEP, worksAt } from '../world';
 
 const ALL = [...CAMPAIGN, LONG_WATCH];
 /** Rough width of a letter against its size, enough to keep a label on its own ground. */
@@ -59,10 +60,27 @@ describe.each(ALL.map((map) => ({ name: map.name, map })))('$name', ({ map }) =>
     // Routes cost the most to work out, so sample the land rather than sweep it.
     for (const cell of land.filter((_, i) => i % 9 === 0 || map.preset?.length)) {
       if (cellIndex(cell) === cellIndex(map.harbour)) continue;
-      const q = quote(w, [], Infinity, 'lamp', cell);
+      const q = quote(w, [], Infinity, 'mirror', cell);
       expect(q.refusal).toBeNull();
       if (q.jetty) expect(q.cost).toBeGreaterThanOrEqual(JETTY_COST);
       else expect(q.path.length).toBeGreaterThan(1);
+    }
+  });
+
+  it('takes a lighthouse on low land unless its lantern would be hidden, off the chart or over the harbour', () => {
+    let legal = 0;
+    for (const { col, row } of land) {
+      if (cellIndex({ col, row }) === cellIndex(map.harbour)) continue;
+      const above = { col, row: row - 1 };
+      const why = row === 0 ? 'top' : cellIndex(above) === cellIndex(map.harbour) ? 'harbour'
+        : w.ground[cellIndex(above)] === 'ridge' ? 'shadow' : null;
+      expect(siteRefusal(w, [], 'lamp', { col, row })).toBe(why);
+      if (!why) legal++;
+    }
+    expect(legal).toBeGreaterThan(200);
+    // Nor can any legal lantern be walled in on every side.
+    for (const { x, y } of land.filter((c) => !siteRefusal(w, [], 'lamp', c)).map((c) => worksAt('lamp', c))) {
+      expect(inAny(x, y, w.ridges)).toBe(false);
     }
   });
 
@@ -86,6 +104,18 @@ describe.each(ALL.map((map) => ({ name: map.name, map })))('$name', ({ map }) =>
       expect(quote(w, [], Infinity, p.kind, p.cell).refusal).toBeNull();
     }
     if (map.opensAtNight) expect(map.preset?.length).toBeGreaterThan(0);
+  });
+
+  it('points at ground a lighthouse can take when it says to build one', () => {
+    for (const h of map.hints) if (/Build a lighthouse/.test(h.text)) {
+      const cell = cellAt(h.at!.x, h.at!.y);
+      expect(siteRefusal(w, [], 'lamp', cell)).toBeNull();
+      // And it does some good there, however it is aimed.
+      const def = map.nights[h.night]!;
+      const kept = newSession(map).buildings;
+      const alone = forecastNight(w, kept, def).trouble;
+      for (const facing of [0, 2, 4]) expect(forecastNight(w, [...kept, building('lamp', cell, facing)], def).trouble).toBeLessThan(alone / 2);
+    }
   });
 
   it('sends ships only down open lanes, more of them as the nights go by', () => {
@@ -139,6 +169,7 @@ describe.each(ALL.map((map) => ({ name: map.name, map })))('$name', ({ map }) =>
     const nights = map.endless ? Array.from({ length: 16 }, (_, i) => map.nights[i] ?? endlessNight(map, 7, i)) : map.nights;
     const r = rng(11);
     const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
+    const feet = land.filter((c) => !siteRefusal(w, [], 'lamp', c));
     const buoyed = w.ground.flatMap((g, k) => {
       const cell = { col: k % 40, row: Math.floor(k / 40) };
       const c = cellCentre(cell);
@@ -148,7 +179,7 @@ describe.each(ALL.map((map) => ({ name: map.name, map })))('$name', ({ map }) =>
       for (let n = 0; n < 16; n++) {
         const built = Array.from({ length: n % 4 }, () => (map.unlocks.includes('buoy') && r() < 0.5
           ? building('buoy', pick(buoyed))
-          : building('lamp', pick(land), r() * TAU, map.unlocks.includes('long') && r() < 0.5 ? 'long' : 'standard')));
+          : building('lamp', pick(feet), r() * TAU, map.unlocks.includes('long') && r() < 0.5 ? 'long' : 'standard')));
         for (const lane of forecastNight(w, built, def, undefined, 6).lanes) {
           for (const m of lane.marks) expect(Math.min(m.x, m.y, WORLD_W - m.x, WORLD_H - m.y)).toBeGreaterThan(20);
         }
@@ -175,4 +206,19 @@ it('never lets one lucky buoy empty the first nights of the long watch', () => {
     const left = LONG_WATCH.nights.map((def) => forecastNight(w, [buoy], def, undefined, 4).trouble);
     expect(Math.max(...left)).toBeGreaterThanOrEqual(1);
   }
+});
+
+it('opens the first coast with a lamp that can answer the hand', () => {
+  const map = CAMPAIGN[0]!;
+  const s = newSession(map);
+  const [lamp] = s.buildings;
+  expect(s.buildings).toHaveLength(1);
+  expect(s.world.ground[cellIndex(lamp!.cell)]).toBe('land');
+  expect({ x: lamp!.x, y: lamp!.y }).toEqual(worksAt('lamp', lamp!.cell));
+  const [marks] = s.forecast.lanes.map((l) => l.marks);
+  expect(marks!.length).toBeGreaterThan(0);
+  for (const m of marks!) expect(reachedByLamp(s, m.x, m.y)).toBe(true);
+  // The first note stands where the lamp's reach begins.
+  const at = map.hints.find((h) => h.night === 0 && h.when === 'night')!.at!;
+  expect(reachedByLamp(s, at.x, at.y)).toBe(true);
 });

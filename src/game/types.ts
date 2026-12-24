@@ -69,7 +69,9 @@ export type Unlock = BuildKind | 'twin' | 'long';
 export interface Building {
   readonly id: number;
   readonly kind: BuildKind;
+  /** Where its foot stands. */
   readonly cell: Cell;
+  /** Where it works from: a lamp's lantern, otherwise the middle of the cell. */
   readonly x: number;
   readonly y: number;
   /** Lamps: bearing at nightfall (the phase). Mirrors: fixed throw direction. */
@@ -143,6 +145,7 @@ export interface HintDef {
 }
 export interface PresetBuilding {
   readonly kind: BuildKind;
+  /** Where its foot stands. */
   readonly cell: Cell;
   readonly facing?: number;
   readonly lens?: LensKind;

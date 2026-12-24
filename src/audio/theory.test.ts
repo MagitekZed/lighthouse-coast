@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BEAT, CHORDS, GRID, handPassed, holdNotes, homeNotes, hz, lampNote, panAt, pentatonic, quantise, worry,
+  Air, BEAT, GRID, handPassed, holdNotes, homeNotes, hz, lampNote, panAt, pentatonic, quantise,
 } from './theory';
 
 const DORIAN = new Set([2, 4, 5, 7, 9, 11, 0]);
@@ -19,7 +19,7 @@ describe('pitch', () => {
   });
 
   it('keeps every note in D dorian and in a comfortable range', () => {
-    const notes: number[] = CHORDS.flat();
+    const notes: number[] = [];
     for (let i = 0; i < 10; i++) {
       for (let lane = 0; lane < 6; lane++) notes.push(lampNote(i, lane));
       notes.push(...Object.values(holdNotes(i)), ...homeNotes(i));
@@ -81,17 +81,23 @@ describe('time', () => {
   });
 });
 
-describe('space and danger', () => {
+describe('space', () => {
   it('pans with the chart but never hard to one side', () => {
     expect(panAt(800)).toBe(0);
     expect(panAt(-500)).toBeCloseTo(-0.7);
     expect(panAt(9999)).toBeCloseTo(0.7);
   });
+});
 
-  it('worries more the longer a ship is lost and the nearer the rock', () => {
-    expect(worry(0, 10)).toBe(0);
-    expect(worry(4, 300)).toBeCloseTo(0.3);
-    expect(worry(4, 6)).toBe(1);
-    expect(worry(1, 6)).toBeLessThan(worry(3, 6));
+describe('what is in the air', () => {
+  it('counts a note struck again before it has died as one long note', () => {
+    const air = new Air();
+    air.add(62, 10, 2);
+    air.add(62, 11.5, 2);
+    expect(air.held(62, 13)).toBe(3);
+    expect(air.held(62, 14)).toBe(0);
+    expect(air.held(65, 13)).toBe(0);
+    air.add(62, 20, 2);
+    expect(air.held(62, 21)).toBe(1);
   });
 });

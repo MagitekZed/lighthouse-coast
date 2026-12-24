@@ -13,7 +13,7 @@ lamps turn, ships sail past on their own courses, and you have one pair of hands
    light lands matters as much as where.
 3. **What you don't build with, you can burn by hand.** One resource joins both halves.
 4. **Calm, never idle.** Tension comes from seeing trouble early, not from reflexes.
-5. **Drawn in code.** One font file is the only asset.
+5. **Drawn in code.** One font is the only asset.
 
 ## The core rule
 - A ship touched by light **knows its course** for a few seconds. The line drawn ahead of its
@@ -56,6 +56,11 @@ Ships bring it, building costs it, lamps burn it, and your hand burns it.
 
 Track runs from the harbour and is priced by distance, so remote headlands cost more.
 
+**A lighthouse stands where you put its foot, and shines from its lantern**, one square further
+north. The foot needs low ground, and track is priced to it; reach and shadow are measured from the
+lantern, which may hang over water. It fills both squares, though track may pass behind it. It
+cannot stand where high ground would swallow the lantern, or at the very top of the chart.
+
 Two ways to win, both real: **a strong build** that runs itself, or **few lamps and full
 casks**, flown by hand. Each coast awards marks for both (Clockwork, Steady Hand) and one for
 losing nobody (All Home).
@@ -87,11 +92,52 @@ ships keep their course a little less long each night, so every watch ends. Fift
 
 Every coast must pass the headless solver before it ships (`npm run solve`).
 
-## Art direction: the two-plate chart
-The coast is a printed sea chart with two plates. The **day plate** is a real Admiralty-style
-chart. The **night plate** is the same chart overprinted in deep teal ink. A lamp does not add
-glow: **it cuts the night plate away**, so inside the beam you see daytime. Shadow is simply
-where night was not removed. Real charts print lights in **magenta**, so that is our accent.
+## Art direction: two prints of one coast
+Every picture in the game follows one idea: the coast is **printed, on two plates**, one for day
+and one for night. A lamp does not add glow: **it cuts the night plate away**, so inside the beam
+you see what daylight would show. Shadow is simply where night was not removed. Nothing else on
+screen is as pale as light at night, so light owns the eye.
+
+A **print** is one way of drawing the whole game, chosen from the prints on the title or in the settings. It changes the drawing
+and the panels, never what is on screen, where it sits or what it says. A locked print only hints
+at itself: a dark sheet, one lamp, and a narrow beam that crosses it now and then and shows a
+sliver of the style, with one line saying how to earn it. The coast that earns it says a new print is
+waiting, and the first time the player looks, the beam opens until the night is off the whole picture.
+
+### Linocut: the look of the game
+Bold cuts in a block, five inks, no greys and no gradients. Each light cuts the same carving to a
+different depth, so the sea and the mountains are one drawing by day, by night and in a beam.
+
+| Ink | Day | Night |
+|---|---|---|
+| Black, the key block | `#15130F` | `#07090B` |
+| Paper | `#F4E9CF` | `#F1E6CA` |
+| Sea blue | `#5AA0A0` | `#3F8088` |
+| Yellow, the light | `#F2AB27` | `#FFBE3D` |
+| Red, the danger | `#CF3019` | `#FF4F2E` |
+
+- **Day** is a surface to plan on: calm blue water with white cuts only round hazards, black land
+  gouged in ochre. **Night** is almost black, with the waves scored faintly in teal.
+- **A beam** is paper and yellow, its edges torn into rays. High ground that stops one catches it on
+  the faces turned to the lamp.
+- **Things stand up** from the chart, as on an old picture map: striped towers, houses, ships in
+  profile. A ship that knows its course is pale and solid; a lost one is hollow and red.
+- **The sheet round the chart** is part of the picture: open sky with the sun or moon, and a carved
+  sea below that runs with tonight's tide. The moon fills as the coast's nights run out. The chart
+  sits in a ruled frame with a scale along its edge.
+- **Type**: Gouge, a poster face of straight knife cuts made in code, for names, numbers and
+  headings; Alegreya Sans for everything read as a sentence.
+- **Panels** are labels pulled from small blocks of their own: rough black edges, with the second
+  colour slipped a little out of line behind them.
+- **Motion** is cut, not faded. Night comes in as long carved teeth from the west. Rays are redrawn
+  a few times a second, the way an animated print shivers. Arrivals, rescues and wrecks burst
+  outward and ring through the waves, and a few are cried out: *Afloat!*, *Aground!*, *Lost*.
+  Reduced motion stills the sea and the shiver, and turns dusk and dawn into short fades.
+
+### Sea Chart: the second print
+Earned by keeping every coast of the campaign. The **day plate** is a real Admiralty-style chart;
+the **night plate** is the same chart overprinted in deep teal ink, never black. Real charts print
+lights in **magenta**, so that is its accent.
 
 | Day | | Night | |
 |---|---|---|---|
@@ -107,8 +153,7 @@ where night was not removed. Real charts print lights in **magenta**, so that is
 | Magenta | `#A81E63` | Magenta | `#FF7DB4` |
 | Danger | `#C8371F` | Danger | `#FF7A5C` |
 
-Light = the day plate, warmed by `#FFF3CF`. Nothing else on screen is that pale at night, so
-light owns the eye. Night is teal, never black.
+Light = the day plate, warmed by `#FFF3CF`.
 
 - **Line** (at 1280 wide): coast 2, contours 0.75, hachures 1, lane 1.25, course line 2.25, ship 1.5.
 - **Type**: Alegreya Sans. Names of water are italic, names of land upright and letter-spaced.
@@ -121,4 +166,8 @@ light owns the eye. Night is teal, never black.
 ## Sound: the coast plays itself
 All synthesised. 60 bpm, one turn is one 8-beat bar in D dorian. A lamp sounds its note when its
 beam finds a ship, so lamps that alternate make a pattern and lamps in step clash together.
-Trouble is one bowed drone that rises with the worst drift. Everything heard is also visible.
+
+Music comes in short phrases with only the sea between them; no tone is held. By night it answers
+the lamps, settling when the coast is safe and hanging when it is not. Each coast has its own four
+notes, falling at dusk and climbing at dawn. A lost ship is silent until rock is seven seconds
+away; then soft knocks quicken and climb until it is lit. Everything heard is also visible.

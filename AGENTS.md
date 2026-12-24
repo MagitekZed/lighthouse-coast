@@ -5,12 +5,18 @@
 
 ## Stack
 TypeScript (strict) + Vite, PixiJS v8 (WebGL only), DOM + CSS for the interface, WebAudio for
-sound, Vitest, ESLint. No game framework. The only asset is one font (Alegreya Sans, via npm).
+sound, Vitest, ESLint. No game framework. The only asset is one font (Alegreya Sans, via npm);
+Linocut's poster face is cut in code at start-up (`src/themes/linocut/gouge.ts`).
 
 ## The architecture boundary (inviolable, enforced by ESLint)
 - `src/game/**` is the simulation. It never imports Pixi, touches the DOM or audio, or imports
   anything outside `src/game/`. It must run headless.
-- `src/render/**` is the only place that imports `pixi.js`.
+- Only `src/render/**` and `src/themes/**` import `pixi.js`.
+- **Themes are a swap, not a fork.** `src/render` and `src/ui` decide what is on screen, where it
+  sits, when it shows and what it says. `src/themes/<id>/` decides only how it is drawn. A new mark
+  goes in `Marks` (`src/render/print.ts`), a new picture in `Dress` (`src/ui/dress.ts`), and every
+  theme then has to supply it. Nothing outside a theme imports it; only `themes/prints.ts` loads one.
+- The simulation never imports from `src/themes`. Themes only read the session and view.
 - Renderer, UI and audio **read** `Session` and `View` and never change them. The UI asks for
   things through `Actions`. Only `src/app/controller.ts` writes to the session.
 - `src/game/light.ts` decides what is lit. The renderer draws the same emitters against the same
@@ -21,7 +27,8 @@ sound, Vitest, ESLint. No game framework. The only asset is one font (Alegreya S
 ```
 src/
   main.ts             composition root
-  app/                controller (input, clock, commands), save, attract, view (module contracts)
+  app/                controller (input, clock, commands), save, attract, view (module contracts),
+                      dresser (changes the print)
   game/               the simulation
     tuning.ts         every number            types.ts     shared types
     world.ts          map -> geometry         geometry.ts  polygons, line of sight
@@ -29,11 +36,24 @@ src/
     night.ts          one night               forecast.ts  the chart's verdict on tonight
     build.ts          placement and prices    session.ts   day, dusk, night, dawn; economy
     endless.ts        The Long Watch          maps/        one file per coast
-  render/             the chart: shaders, beams, symbols, day and night marks
-  ui/                 chart furniture: HUD, cards, reports, menus
+  render/             the chart, whatever the print: canvas, passes, order of marks
+    print.ts          what a print must supply       PixiRenderer.ts  what is drawn, and when
+    plan.ts           day: lanes, reach, spots       sailing.ts       night: wakes, courses, the hand
+    beams.ts          what a lamp can see            field.ts         distance to shore, reef, ridge
+    names.ts         where names are printed          shares.ts        where the forecast's percentages are
+    landing.ts       tracks to the shore, and where jetties start
+    quality.ts       coarser printing when frames stay slow
+    Pen.ts, Triangles.ts, Layer.ts, Notes.ts         tools for drawing
+  ui/                 chart furniture: HUD, cards, reports, menus; ui.css is the shared layout
+    dress.ts          pictures in the panels that change with the theme
+    prints.ts         the chooser; it hangs whatever `themes/prints.ts` lists
+  themes/             prints.ts (which exist, how each is earned, loading), theme.ts (the interface)
+    linocut/          the look of the game
+    compact.css       where the furniture goes on small windows, for every theme
+    chart/            the Sea Chart, earned by keeping every campaign coast
   audio/              the coast plays itself
 tools/                solver, planner, map previews
-dev/                  render.html and ui.html harnesses (dev server only)
+dev/                  render.html and ui.html harnesses (dev server only); ?print=chart picks a print
 spikes/               the original prototypes, kept for history; not built
 ```
 
@@ -43,15 +63,28 @@ spikes/               the original prototypes, kept for history; not built
 | `npm run dev` | Dev server on :5173. `window.coast` is the controller; `coast.advance(10)` skips 10 s |
 | `npm run build` | Typecheck, then build to `dist` |
 | `npm run typecheck` / `lint` / `test` | Run all three before committing |
-| `npm run solve <coast> [runs]` | Bots play a coast start to finish and check the shipping gates |
+| `npm run solve <coast> [runs] [seedSet]` | Bots play a coast start to finish and check the shipping gates |
 | `npx vite-node tools/preview.ts <dir> [coast]` | PNG previews of the maps |
 
 ## Rules of thumb
 - **Changed a number, a rule or a map? Run the solver** on every coast it touches (they can run
   side by side). A strong build and a light build flown by hand must both be able to win.
+  Tune on one seed set, then confirm with 27 runs on another (`1`, `2`...): starting oil has cliffs.
 - The forecast must run the real ship rule. Never give it a shortcut the night does not take.
 - World space is 1600 x 1000, y down. Buildings snap to 40u cells; everything else is continuous.
+- `Building.cell` is where the foot stands; `x, y` is where it works from. A lamp's lantern is one cell
+  up: use `cellsOf` and `worksAt` (`world.ts`), and never write the offset again.
 - Coastlines are authored coarse and roughened at load, so collision, shadow and picture share
   one shape.
 - Keep to about 10 lamps and 18 ships.
+- Changed something shared in `render/` or `ui/`? Look at it in both prints.
+- Hints, cards and labels must be true in every print: name what a thing is, not its colour or hatching.
+- A theme owns its GPU resources and gives them all back in `destroy()`: use `discardMesh`, and
+  never render a container of its own as a root if it holds text or sprites.
+- Labels in a map say roughly where a name belongs; `render/names.ts` finds it a clear place. A name
+  moves only when something is built, or rises, on it.
+- A symbol that must be seen on a phone is placed with `pen.stand`, not `pen.at`.
+- Slow machines: `src/render/quality.ts`. Try it with `lc.renderer.quality.hold(0..4)` in the harness.
+- In a theme's `panel.css`, `.lc-ui` already means "while this theme is worn". Avoid shorthands
+  such as `font:` on the root: they undo what `ui.css` sets.
 - Comments explain a non-obvious *why*, briefly.

@@ -1,0 +1,132 @@
+// Night: ships, what they know, what the sea is doing to them, and the keeper's hand.
+import type { Night } from '../../game/night';
+import { TAU } from '../../game/tuning';
+import type { Pen } from '../../render/Pen';
+import type { Marks } from '../../render/print';
+import { plight, trimStart, type Afloat, type Effect, type EffectLives, type HandPose, type Wake } from '../../render/sailing';
+import { chevrons } from './day';
+import { INK } from './palette';
+import { hull, HULL_LENGTH } from './symbols';
+
+/** Never quite gone, even with the whole forecast printed over them. */
+export const lanes: Marks['lanes'] = (pen, all, alpha) => {
+  for (const { lane, path, used } of all) {
+    const a = Math.max(0.4, alpha) * (used ? 1 : 0.4);
+    pen.path(path, 1.5, INK.quiet, a * 0.75);
+    if (used) chevrons(pen, lane, a * 0.5);
+  }
+};
+
+export function wake(pen: Pen, { points: pts, age }: Wake, length: number, alpha: number): void {
+  const n = pts.length / 2;
+  const beam = length * 0.13;
+  for (const side of [-1, 1]) {
+    const p: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - 1) * 2;
+      const b = Math.min(n - 1, i + 1) * 2;
+      const dx = pts[b]! - pts[a]!;
+      const dy = pts[b + 1]! - pts[a + 1]!;
+      const l = Math.hypot(dx, dy) || 1;
+      const spread = side * (beam + age(i) * 1.6);
+      p.push(pts[i * 2]! - (dy / l) * spread, pts[i * 2 + 1]! + (dx / l) * spread);
+    }
+    pen.path(p, 1.3, INK.main, 0, 0.6 * alpha);
+  }
+}
+
+/** Barred where knowledge runs out. */
+export function course(pen: Pen, path: readonly number[], length: number, short: boolean): void {
+  const tone = short ? INK.danger : INK.main;
+  const p = trimStart(path, length / 2 + 4);
+  if (p.length < 4) return;
+  pen.path(p, 2.8 * pen.stature, tone);
+  const e = p.length - 2;
+  const dx = p[e]! - p[e - 2]!;
+  const dy = p[e + 1]! - p[e - 1]!;
+  const k = (5.2 * pen.stature) / (Math.hypot(dx, dy) || 1);
+  pen.line(p[e]! - dy * k, p[e + 1]! + dx * k, p[e]! + dy * k, p[e + 1]! - dx * k, 2.4 * pen.stature, tone);
+}
+
+export const drift = (pen: Pen, path: readonly number[], length: number): void =>
+  pen.dash(trimStart(path, length / 2 + 5), 1.9 * pen.stature, INK.danger, 2.4, 5.5, 0.85);
+
+export function ship(pen: Pen, { ship, x, y, heading }: Afloat, n: Night, moving: boolean): void {
+  const length = HULL_LENGTH[ship.kind];
+  if (ship.state === 'home') {
+    pen.alpha(Math.max(0, 1 - ship.goneFor / 1.2));
+    hull(pen, ship.kind, x, y, heading, 0, 1);
+    pen.alpha(1);
+    return;
+  }
+  const aground = ship.state === 'aground';
+  const lost = Math.min(1, ship.lostFor / 0.8);
+  const yaw = moving && lost > 0 && !aground ? Math.sin(n.t * 2.1 + ship.id * 2) * 0.2 * lost : 0;
+  const h = heading + yaw + (aground ? 0.22 : 0);
+  hull(pen, ship.kind, x, y, h, aground ? 0.7 : 0, aground ? 0.75 : 1 - lost * 0.9);
+
+  const bright = aground ? (ship.lit ? 0.9 : 0.25) : Math.min(1, ship.fix / n.sea.fixTime);
+  const bx = x + Math.cos(h) * (length / 2 - 1) * pen.stature;
+  const by = y + Math.sin(h) * (length / 2 - 1) * pen.stature;
+  pen.glow(bx, by, (9 + 12 * bright) * pen.stature, INK.lantern, 0.12 + 0.5 * bright);
+  pen.disc(bx, by, (1.6 + 1.1 * bright) * pen.stature, INK.lantern, 0.35 + 0.65 * bright);
+
+  if (aground) {
+    const r = length / 2 + 11;
+    const { left, saved } = plight(ship);
+    pen.stand(x, y);
+    pen.disc(0, 0, r + 5, INK.danger, 0.09);
+    pen.ring(0, 0, r, 1.1, INK.danger, 0.45);
+    if (left > 0) pen.arc(0, 0, r, 3.8, -Math.PI / 2, -Math.PI / 2 + TAU * left, INK.danger);
+    if (saved > 0) pen.arc(0, 0, r - 6, 4.2, -Math.PI / 2, -Math.PI / 2 + TAU * saved, INK.lantern);
+    pen.home();
+  }
+}
+
+export function hand(pen: Pen, { x, y, holding, lamp: e }: HandPose, clock: number): void {
+  if (e) {
+    const { cos: c, sin: s, far, line } = e;
+    if (e.clear) pen.path(line, holding ? 2 : 1.3, INK.magenta, holding ? 0.95 : 0.7);
+    else {
+      pen.dash(line, holding ? 2 : 1.6, INK.magenta, 2.2, 5.5, 0.8);
+      // The stop: a small bar across the line where the light ends.
+      pen.line(e.x + c * far - s * 6, e.y + s * far + c * 6, e.x + c * far + s * 6, e.y + s * far - c * 6, 2.2, INK.magenta);
+    }
+    pen.ring(e.x, e.y, 14.5, holding ? 2.2 : 1.4, INK.magenta, 0.9);
+    pen.at(x, y);
+    const r = holding ? 9 + Math.sin(clock * 6) * 0.7 : 10;
+    pen.ring(0, 0, r, holding ? 2.4 : 1.6, INK.magenta, e.clear ? 1 : 0.6);
+    if (holding) pen.disc(0, 0, 2.2, INK.magenta);
+  } else pen.at(x, y);
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * TAU;
+    const [from, to] = holding ? [11.5, 15.5] : [14, 19];
+    pen.line(Math.cos(a) * from, Math.sin(a) * from, Math.cos(a) * to, Math.sin(a) * to, holding ? 2 : 1.4, INK.magenta, e ? 0.95 : 0.5);
+  }
+  pen.home();
+}
+
+export const LIFE = {
+  flash: 0.7, home: 1.8, refloat: 1.1, foundered: 1.4, aground: 0.9, lost: 0.8,
+} as const satisfies EffectLives;
+
+export function effect(pen: Pen, e: Effect, t: number, out: number): void {
+  const a = 1 - t;
+  if (e.type === 'flash') pen.ring(e.x, e.y, 13 + 15 * out, 1.8, INK.lantern, a * 0.9);
+  else if (e.type === 'lost') pen.ring(e.x, e.y, 24 - 8 * out, 1.5, INK.danger, a * 0.8);
+  else if (e.type === 'home') {
+    for (const k of [0, 0.22]) if (t > k) pen.ring(e.x, e.y, 12 + 34 * (1 - (1 - (t - k)) ** 3), 1.6, INK.main, (1 - t) * 0.8);
+  } else if (e.type === 'refloat') {
+    pen.ring(e.x, e.y, 18 + 24 * out, 2.6, INK.lantern, a);
+    for (let i = 0; i < 12; i++) {
+      const q = (i / 12) * TAU;
+      const r = 24 + 22 * out;
+      pen.line(e.x + Math.cos(q) * r, e.y + Math.sin(q) * r, e.x + Math.cos(q) * (r + 7 * a), e.y + Math.sin(q) * (r + 7 * a), 1.6, INK.lantern, a);
+    }
+  } else if (e.type === 'aground') {
+    for (const k of [0, 1]) pen.ring(e.x, e.y, 14 + (30 + k * 16) * out, 2.4 - k, INK.danger, a);
+  } else {
+    // The stamp coming down.
+    pen.ring(e.x, e.y, 52 - 32 * out, 2.4, INK.danger, a);
+  }
+}
