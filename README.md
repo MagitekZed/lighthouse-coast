@@ -1,0 +1,32 @@
+# Lighthouse Coast
+
+Keep the lights on a dangerous coast. Build by day, guide ships by night.
+
+**Play it: [zedtlabs.dev/lighthouse-coast](https://zedtlabs.dev/lighthouse-coast/)**
+
+![A night on the first coast: three lighthouses turning, one ship drifting toward the rocks](docs/images/night.png)
+
+By day you spend oil on lighthouses, mirrors, buoys and fields, and the chart shows where
+tonight's ships will run into trouble. By night the lamps turn, the ships sail their own
+courses, and whatever oil you kept lets you swing a light by hand.
+
+- **Campaign:** six coasts, each with a new danger.
+- **The Long Watch:** one coast, for as long as you can hold it.
+- **Drawn in code:** the art, music and sound are all made as the game runs. The only asset is one font.
+
+It is still in testing, so an update may reset saved games.
+
+![The same coast by day, with the forecast printed along the shipping lane](docs/images/day.png)
+
+## Running it yourself
+Needs a recent version of Node (24 is what it is tested with).
+
+```sh
+npm install
+npm run dev      # http://localhost:5173
+npm test
+npm run build    # to dist/
+```
+
+Built with TypeScript, Vite and PixiJS. [DESIGN.md](DESIGN.md) explains how the game works and
+why; [CLAUDE.md](CLAUDE.md) covers how the code is laid out.
