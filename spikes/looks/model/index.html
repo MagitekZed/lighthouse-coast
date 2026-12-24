@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#060d18" />
+    <meta name="description" content="Keep the lights on a dangerous coast. Build by day, guide ships by night." />
+    <title>Lighthouse Coast</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23123440'/%3E%3Cpath d='M12 20 30 6v12z' fill='%23eaf1ef'/%3E%3Ccircle cx='11' cy='20' r='5' fill='%23ff7db4'/%3E%3C/svg%3E"
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #060d18;
+        overscroll-behavior: none;
+      }
+      #chart {
+        position: fixed;
+        inset: 0;
+        touch-action: none;
+      }
+      #chart canvas {
+        display: block;
+      }
+      #furniture {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+      }
+      .boot-error {
+        position: fixed;
+        inset: 0;
+        margin: auto;
+        width: min(32rem, 80vw);
+        height: fit-content;
+        color: #e8efe4;
+        font: 18px/1.5 system-ui, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="chart"></div>
+    <div id="furniture"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
