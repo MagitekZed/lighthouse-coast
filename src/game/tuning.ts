@@ -1,0 +1,95 @@
+import type { BuildKind, LensKind, ShipKind } from './types';
+
+export const WORLD_W = 1600;
+export const WORLD_H = 1000;
+export const CELL = 40;
+export const COLS = WORLD_W / CELL;
+export const ROWS = WORLD_H / CELL;
+
+export const TAU = Math.PI * 2;
+const deg = (d: number): number => (d * Math.PI) / 180;
+
+/** Fixed simulation step. */
+export const DT = 1 / 60;
+/** Every lamp turns once per bar. One turn = 8 beats of the music. */
+export const PERIOD = 8;
+export const OMEGA = TAU / PERIOD;
+
+/** Seconds a ship keeps its course after the light leaves it. */
+export const FIX_TIME = 4.2;
+/** Fix a ship carries in from the open sea. */
+export const ENTRY_FIX = 6.5;
+/** Seconds for the current to take full hold of a lost ship. */
+export const DRIFT_RAMP = 1;
+/** Fraction of cruising speed a fully lost ship keeps. */
+export const LOST_SPEED = 0.6;
+/** Speed at which a ship with a fix works back to its lane, u/s. */
+export const RECOVER = 26;
+/** Hull radius for touching rock. */
+export const HULL = 6;
+/** Final stretch of every lane where the harbour pilot takes over. */
+export const PILOT = 90;
+/** Seconds a grounded ship holds together. */
+export const FOUNDER = 12;
+/** Refloating progress lost per second in the dark, so passing beams never add up to a rescue. */
+export const REFLOAT_FADE = 0.25;
+
+/** How fast a hand-held or rejoining lamp can swing, rad/s. */
+export const SLEW = deg(130);
+/** Oil per second while holding a lamp. */
+export const HAND_OIL = 0.5;
+
+export const FOG_RANGE = 0.66;
+export const GALE_CURRENT = 1.45;
+export const BUOY_RADIUS = 64;
+export const MIRROR = { halfArc: deg(20), range: 270 };
+
+export interface LensSpec {
+  readonly beams: number;
+  readonly halfArc: number;
+  readonly range: number;
+  readonly cost: number;
+  readonly upkeep: number;
+}
+export const LENS: Readonly<Record<LensKind, LensSpec>> = {
+  standard: { beams: 1, halfArc: deg(16), range: 440, cost: 0, upkeep: 2 },
+  twin: { beams: 2, halfArc: deg(16), range: 330, cost: 14, upkeep: 4 },
+  long: { beams: 1, halfArc: deg(11), range: 640, cost: 14, upkeep: 3 },
+};
+
+export interface ShipSpec {
+  readonly speed: number;
+  readonly pay: number;
+  /** Seconds of light to refloat. */
+  readonly refloat: number;
+}
+export const SHIP: Readonly<Record<ShipKind, ShipSpec>> = {
+  sloop: { speed: 46, pay: 5, refloat: 2 },
+  packet: { speed: 68, pay: 6, refloat: 2 },
+  freighter: { speed: 34, pay: 10, refloat: 3 },
+};
+
+export const COST: Readonly<Record<BuildKind, number>> = {
+  lamp: 20,
+  mirror: 12,
+  buoy: 20,
+  field: 12,
+};
+export const TRACK_COST = 1;
+export const JETTY_COST = 10;
+export const FIELD_YIELD = 3;
+/** Extra yield per neighbouring field, up to two neighbours. */
+export const FIELD_NEIGHBOUR = 1;
+export const MAX_LAMPS = 10;
+export const MAX_BUOYS = 6;
+/** The Long Watch: from this night index crews tire, losing this much fix a day. */
+export const TIRING_FROM = 5;
+export const TIRING = 0.3;
+/** The Long Watch: first night index with a new shoal, and with two a night. */
+export const SHOALS_FROM = 3;
+export const SHOALS_DOUBLE = 9;
+export const MAX_SHOALS = 28;
+
+/** Transition lengths, seconds. */
+export const DUSK_TIME = 3.4;
+export const DAWN_TIME = 2.6;

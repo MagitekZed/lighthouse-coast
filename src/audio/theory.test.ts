@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BEAT, CHORDS, GRID, handPassed, holdNotes, homeNotes, hz, lampNote, panAt, pentatonic, quantise, worry,
+} from './theory';
+
+const DORIAN = new Set([2, 4, 5, 7, 9, 11, 0]);
+
+describe('pitch', () => {
+  it('tunes to A440', () => {
+    expect(hz(69)).toBe(440);
+    expect(hz(57)).toBeCloseTo(220);
+  });
+
+  it('climbs the pentatonic by build order and keeps lanes an octave apart', () => {
+    expect([0, 1, 2, 3, 4, 5].map((i) => lampNote(i, 0))).toEqual([62, 65, 67, 69, 72, 74]);
+    expect(lampNote(2, 1) - lampNote(2, 0)).toBe(12);
+    expect(lampNote(2, 2) - lampNote(2, 0)).toBe(-12);
+    expect(pentatonic(-1)).toBe(60);
+  });
+
+  it('keeps every note in D dorian and in a comfortable range', () => {
+    const notes: number[] = CHORDS.flat();
+    for (let i = 0; i < 10; i++) {
+      for (let lane = 0; lane < 6; lane++) notes.push(lampNote(i, lane));
+      notes.push(...Object.values(holdNotes(i)), ...homeNotes(i));
+    }
+    for (const n of notes) {
+      expect(DORIAN.has(n % 12)).toBe(true);
+      expect(hz(n)).toBeGreaterThan(100);
+      expect(hz(n)).toBeLessThan(2200);
+    }
+  });
+
+  it('resolves a held lamp onto the third above its note', () => {
+    for (let i = 0; i < 5; i++) {
+      const { note, sus, third } = holdNotes(i);
+      expect([3, 4]).toContain(third - note);
+      expect(sus).toBeGreaterThanOrEqual(third);
+    }
+  });
+
+  it('raises the arrival chime with each safe ship, up to a ceiling', () => {
+    expect(homeNotes(2)[0]).toBeGreaterThan(homeNotes(1)[0]);
+    expect(homeNotes(50)).toEqual(homeNotes(8));
+    for (let i = 1; i < 9; i++) expect(homeNotes(i)[1]).toBeGreaterThan(homeNotes(i)[0]);
+  });
+});
+
+describe('time', () => {
+  it('has eight grid steps to a one-second beat', () => {
+    expect(BEAT).toBe(1);
+    expect(GRID).toBe(0.125);
+  });
+
+  it('only ever moves an event forward, by less than one grid step', () => {
+    for (let i = 0; i < 2000; i++) {
+      const now = 1000 + i * 0.00713;
+      const t = quantise(now, 3.21);
+      expect(t).toBeGreaterThanOrEqual(now);
+      expect(t - now).toBeLessThan(GRID);
+      if (t > now) expect(Math.abs(((t - 3.21) / GRID) % 1 - Math.round(((t - 3.21) / GRID) % 1))).toBeLessThan(1e-6);
+    }
+  });
+
+  it('plays at once when on the grid or a hair late', () => {
+    expect(quantise(2.5, 0)).toBe(2.5);
+    expect(quantise(2.505, 0)).toBe(2.505);
+    expect(quantise(2.52, 0)).toBe(2.625);
+  });
+
+  it('strikes each lamp once a turn, opposite lamps half a bar apart', () => {
+    const hits = (facing: number): number[] => {
+      const out: number[] = [];
+      for (let k = 0; k < 24 * 60; k++) if (handPassed(k / 60, (k + 1) / 60, facing)) out.push(Math.round(k / 60));
+      return out;
+    };
+    expect(hits(Math.PI / 2)).toEqual([2, 10, 18]);
+    expect(hits(-Math.PI / 2)).toEqual([6, 14, 22]);
+    expect(handPassed(5, 5, 1)).toBe(false);
+    expect(handPassed(9, 1, 1)).toBe(false);
+  });
+});
+
+describe('space and danger', () => {
+  it('pans with the chart but never hard to one side', () => {
+    expect(panAt(800)).toBe(0);
+    expect(panAt(-500)).toBeCloseTo(-0.7);
+    expect(panAt(9999)).toBeCloseTo(0.7);
+  });
+
+  it('worries more the longer a ship is lost and the nearer the rock', () => {
+    expect(worry(0, 10)).toBe(0);
+    expect(worry(4, 300)).toBeCloseTo(0.3);
+    expect(worry(4, 6)).toBe(1);
+    expect(worry(1, 6)).toBeLessThan(worry(3, 6));
+  });
+});

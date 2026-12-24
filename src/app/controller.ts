@@ -1,0 +1,584 @@
+// Turns input into commands, runs the fixed-step clock, and tells everyone else
+// what happened. The only module that writes to the session.
+import type { BuildKind, Building, Cell, MapDef, Ship, Vec2 } from '../game/types';
+import { DT, TAU, WORLD_H, WORLD_W } from '../game/tuning';
+import { cellAt, cellCentre } from '../game/world';
+import { pickLamp } from '../game/night';
+import { CAMPAIGN, LONG_WATCH, mapById } from '../game/maps';
+import * as game from '../game/session';
+import { attractSession } from './attract';
+import { load, restore, saveDay, store, type SaveFile, type Saved } from './save';
+import { grabRadius, handleReach, type Actions, type IAudio, type IRenderer, type IUi, type View } from './view';
+
+const MAX_FRAME = 0.25;
+/** Aim snaps to eighths of a second of the turn; hold Shift for free aim. */
+const AIM_STOPS = 64;
+/** Pressing this close to a lamp at night takes that lamp. */
+const GRAB = 22;
+
+const snap = (a: number, free: boolean): number =>
+  free ? a : (Math.round((a / TAU) * AIM_STOPS) / AIM_STOPS) * TAU;
+const aims = (k: BuildKind): boolean => k === 'lamp' || k === 'mirror';
+
+export class Controller {
+  readonly view: View;
+  private readonly save: SaveFile = load();
+  private readonly attract: game.Session;
+  private session: game.Session;
+  private renderer!: IRenderer;
+  private ui!: IUi;
+  private audio!: IAudio;
+
+  private accumulator = 0;
+  private last = 0;
+  private lastPhase: game.Phase = 'day';
+  /** Who is pressing on the chart: one pointer, or the space bar. Everyone else waits. */
+  private press: number | 'space' | null = null;
+  private freeAim = false;
+  private aimDirty = false;
+  /** The press began on a good spot with a tool in hand; letting go will build. */
+  private placing = false;
+  /** Lamp grabbed directly at night: aim only once the pointer leaves the tower. */
+  private grabbed: Building | null = null;
+  /** Keyboard play: the pointer rides on this ship. */
+  private following: number | null = null;
+
+  constructor() {
+    this.attract = attractSession(LONG_WATCH);
+    this.session = this.attract;
+    this.view = {
+      screen: 'title', tool: null, ghost: null, selected: null, hover: null, aiming: false,
+      pointer: null, reach: null, paused: false, speed: 1, settings: this.save.settings,
+    };
+  }
+
+  readonly actions: Actions = {
+    openTitle: () => this.leave('title'),
+    openCharts: () => this.leave('charts'),
+    playMap: (map) => this.open(map),
+    resume: () => {
+      const map = mapById(this.save.progress.resume?.mapId ?? '');
+      if (map) this.open(map);
+    },
+    chooseTool: (kind) => {
+      if (this.session.phase !== 'day') return;
+      this.press = null;
+      this.placing = false;
+      this.view.tool = this.view.tool === kind ? null : kind;
+      this.view.selected = null;
+      this.view.ghost = null;
+      this.audio.play('press');
+      this.point(this.view.pointer);
+    },
+    select: (id) => { this.view.selected = id; },
+    setLens: (id, lens) => {
+      this.changeBuild(() => game.setLens(this.session, id, lens), 'place');
+    },
+    remove: (id) => {
+      this.changeBuild(() => game.remove(this.session, id), 'remove');
+      this.view.selected = null;
+      this.view.hover = null;
+    },
+    turn: (id, by) => {
+      const b = this.session.buildings.find((x) => x.id === id);
+      if (b) this.changeBuild(() => { game.setFacing(this.session, id, snap(b.facing + by, false)); return true; }, 'tick');
+    },
+    lightLamps: () => {
+      if (this.session.phase !== 'day') return;
+      this.clearDay();
+      game.lightLamps(this.session);
+      this.audio.play('dusk');
+    },
+    beginDay: () => { game.beginDay(this.session); this.view.speed = 1; },
+    takeBoon: (id) => {
+      game.takeBoon(this.session, id);
+      this.persist(this.saved());
+      this.audio.play('place');
+    },
+    retryNight: () => this.begin(game.retryNight(this.session)),
+    restartCoast: () => this.begin(game.newSession(this.session.map, this.seedFor(this.session.map))),
+    setPaused: (paused) => { this.view.paused = paused; if (paused) this.letGo(); },
+    // The speed control appears where the dusk button was: a double click must not reach it.
+    setSpeed: (speed) => { if (this.session.phase !== 'dusk') this.view.speed = speed; },
+    setSettings: (next) => { Object.assign(this.view.settings, next); this.persist(); },
+  };
+
+  start(mount: HTMLElement, renderer: IRenderer, ui: IUi, audio: IAudio): void {
+    this.renderer = renderer;
+    this.ui = ui;
+    this.audio = audio;
+    this.listen(mount);
+    this.last = performance.now();
+    const loop = (now: number): void => {
+      requestAnimationFrame(loop); // first, so one bad frame can't stop the clock
+      const dt = Math.min(MAX_FRAME, Math.max(0, (now - this.last) / 1000));
+      this.last = now;
+      this.frame(dt);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  /** Dev only: skip ahead without waiting for real time. */
+  advance(seconds: number): void {
+    for (let t = 0; t < seconds; t += DT) this.tick();
+    this.frame(0);
+  }
+  get current(): game.Session { return this.session; }
+
+  private seedFor(map: MapDef): number {
+    // Campaign nights are the same for everyone; each Long Watch is its own year.
+    return map.endless ? Math.floor(Math.random() * 1e9) : map.id.length * 7919 + 17;
+  }
+
+  // ── Frame ──────────────────────────────────────────────────────────────────
+  private frame(dt: number): void {
+    const { view } = this;
+    if (!view.paused) {
+      this.accumulator += dt * (this.session.phase === 'night' && view.screen === 'play' ? view.speed : 1);
+      while (this.accumulator >= DT) {
+        this.accumulator -= DT;
+        this.tick();
+      }
+    }
+    if (this.aimDirty) this.applyAim();
+    this.trackNight();
+    const s = this.session;
+    const events = s.night?.events ?? [];
+    if (events.length > 0) {
+      this.renderer.events(events, s);
+      this.audio.events(events, s);
+      s.night!.events = [];
+    }
+    // Only a running night moves between steps; anything else would tremble.
+    this.renderer.draw(s, view, s.phase === 'night' ? this.accumulator / DT : 1, dt);
+    this.ui.update(s, view, this.save.progress);
+    this.audio.update(s, view, dt);
+  }
+
+  private tick(): void {
+    game.step(this.session, DT);
+    if (this.view.screen !== 'play') {
+      // The title coast never sleeps: roll straight into another quiet night.
+      if (this.session.phase !== 'night') {
+        const again = attractRestart(this.attract);
+        this.session = again;
+      }
+      return;
+    }
+    if (this.session.phase !== this.lastPhase) this.onPhase(this.lastPhase, this.session.phase);
+  }
+
+  private onPhase(from: game.Phase, to: game.Phase): void {
+    this.lastPhase = to;
+    const s = this.session;
+    if (from === 'night') this.letGo();
+    // A press begun at dusk takes hold as soon as the lamps are lit.
+    if (from === 'dusk' && this.press === 'space') this.holdNext();
+    else if (from === 'dusk' && this.press !== null && this.view.pointer) this.pressNight(this.view.pointer);
+    if (to === 'day') this.persist(this.saved());
+    if (to === 'dawn') this.audio.play('dawn');
+    if (to === 'won' || to === 'lost') this.audio.play(to);
+    if (to === 'dawn' || to === 'won' || to === 'lost') this.record(s, to);
+  }
+
+  private record(s: game.Session, phase: 'dawn' | 'won' | 'lost'): void {
+    const { progress } = this.save;
+    if (s.map.endless) {
+      const nights = s.reports.length - (phase === 'lost' ? 1 : 0);
+      const home = s.reports.reduce((a, r) => a + r.home, 0);
+      progress.bestNights = Math.max(progress.bestNights, nights);
+      progress.bestHome = Math.max(progress.bestHome, home);
+    } else if (phase === 'won' && s.marks) {
+      const old = progress.marks[s.map.id];
+      progress.marks[s.map.id] = {
+        kept: true,
+        allHome: s.marks.allHome || (old?.allHome ?? false),
+        clockwork: s.marks.clockwork || (old?.clockwork ?? false),
+        steadyHand: s.marks.steadyHand || (old?.steadyHand ?? false),
+      };
+      const next = CAMPAIGN.indexOf(s.map) + 1;
+      progress.unlocked = Math.max(progress.unlocked, Math.min(CAMPAIGN.length - 1, next));
+    }
+    if (phase === 'won' || (phase === 'lost' && s.map.endless)) this.forget(s.map);
+    else this.persist(this.saved());
+  }
+
+  private saved(): Saved {
+    const s = this.session;
+    return s.phase === 'dawn' ? { morning: game.dawnSnapshot(s), today: null } : saveDay(s);
+  }
+
+  private persist(saved?: Saved): void {
+    const map = saved && mapById(saved.morning.mapId);
+    if (saved && map) {
+      const night = saved.morning.nightIndex + 1;
+      this.save.coasts[map.id] = saved;
+      this.save.progress.underway[map.id] = night;
+      this.save.progress.resume = { mapId: map.id, name: map.name, night };
+    }
+    store(this.save);
+  }
+
+  private forget(map: MapDef): void {
+    const { progress, coasts } = this.save;
+    delete coasts[map.id];
+    delete progress.underway[map.id];
+    if (progress.resume?.mapId === map.id) progress.resume = null;
+    store(this.save);
+  }
+
+  /** Pick a coast up where it was left, or start it. */
+  private open(map: MapDef): void {
+    const saved = this.save.coasts[map.id];
+    const session = saved && restore(map, saved);
+    if (saved && !session) this.forget(map);
+    this.begin(session ?? game.newSession(map, this.seedFor(map)));
+  }
+
+  private begin(session: game.Session): void {
+    this.session = session;
+    this.lastPhase = session.phase;
+    this.accumulator = 0;
+    this.clearDay();
+    Object.assign(this.view, { screen: 'play', paused: false, speed: 1, reach: null });
+    this.persist(this.saved());
+    this.audio.play(session.phase !== 'dusk' ? 'dawn' : 'dusk');
+  }
+
+  private leave(screen: 'title' | 'charts'): void {
+    if (this.view.screen === 'play') {
+      const s = this.session;
+      if (s.phase === 'day') this.persist(this.saved());
+      this.letGo();
+      this.clearDay();
+      this.session = this.attract.phase === 'night' ? this.attract : attractRestart(this.attract);
+    }
+    Object.assign(this.view, { screen, paused: false, speed: 1, reach: null });
+  }
+
+  private clearDay(): void {
+    Object.assign(this.view, { tool: null, ghost: null, selected: null, hover: null, aiming: false });
+    this.press = null;
+    this.placing = false;
+    this.aimDirty = false;
+  }
+
+  /** Run a build command, with the right sound, and note when it settles the chart. */
+  private changeBuild(command: () => unknown, sound: 'place' | 'remove' | 'tick'): boolean {
+    const before = this.session.forecast.trouble;
+    const ok = Boolean(command());
+    this.audio.play(ok ? sound : 'refuse');
+    if (ok && before >= 0.5 && this.session.forecast.trouble < 0.1) this.audio.play('solved');
+    if (ok) this.persist(this.saved());
+    return ok;
+  }
+
+  // ── Day ────────────────────────────────────────────────────────────────────
+  /** Facing a new light should start with: toward the nearest lane in use. */
+  private facingFor(p: Vec2): number {
+    let best = Infinity;
+    let at: Vec2 = { x: WORLD_W / 2, y: WORLD_H / 2 };
+    for (const c of this.session.def.ships) {
+      for (const q of this.session.world.lanes[c.lane]?.points ?? []) {
+        const d = Math.hypot(q.x - p.x, q.y - p.y);
+        if (d < best) { best = d; at = q; }
+      }
+    }
+    return snap(Math.atan2(at.y - p.y, at.x - p.x), false);
+  }
+
+  private makeGhost(kind: BuildKind, cell: Cell, facing: number, aiming: boolean): void {
+    const s = this.session;
+    const quote = game.quoteAt(s, kind, cell);
+    this.view.ghost = {
+      kind, cell, ...cellCentre(cell), facing, quote, aiming,
+      forecast: quote.refusal && quote.refusal !== 'oil' ? null : game.rehearse(s, kind, cell, facing),
+    };
+  }
+
+  private buildingAt(p: Vec2): Building | null {
+    let best: Building | null = null;
+    let d = this.session.phase === 'day' ? grabRadius(this.renderer.toScreen(p).scale) : GRAB;
+    for (const b of this.session.buildings) {
+      const k = Math.hypot(b.x - p.x, b.y - p.y);
+      if (k < d) { d = k; best = b; }
+    }
+    return best;
+  }
+
+  private onHandle(p: Vec2): Building | null {
+    const b = this.session.buildings.find((x) => x.id === this.view.selected);
+    if (!b || !aims(b.kind)) return null;
+    const { scale } = this.renderer.toScreen(p);
+    const hx = b.x + Math.cos(b.facing) * handleReach(scale);
+    const hy = b.y + Math.sin(b.facing) * handleReach(scale);
+    return Math.hypot(hx - p.x, hy - p.y) < grabRadius(scale) ? b : null;
+  }
+
+  private point(p: Vec2 | null): void {
+    const { view } = this;
+    view.pointer = p;
+    if (view.screen !== 'play' || this.session.phase !== 'day') return;
+    if (!p) {
+      if (this.press === null) { view.ghost = null; view.hover = null; }
+      return;
+    }
+    if (view.tool) {
+      const g = view.ghost;
+      if (g?.aiming) {
+        this.aimDirty = true;
+        return;
+      }
+      const cell = cellAt(p.x, p.y);
+      if (g && g.cell.col === cell.col && g.cell.row === cell.row && g.kind === view.tool) return;
+      this.makeGhost(view.tool, cell, aims(view.tool) ? this.facingFor(cellCentre(cell)) : 0, false);
+      return;
+    }
+    if (view.aiming) {
+      this.aimDirty = true;
+      return;
+    }
+    view.hover = (this.onHandle(p) ?? this.buildingAt(p))?.id ?? null;
+  }
+
+  /** At most once per frame: each aim change re-runs the forecast. */
+  private applyAim(): void {
+    this.aimDirty = false;
+    const { view } = this;
+    const p = view.pointer;
+    if (!p) return;
+    if (view.ghost?.aiming) {
+      const g = view.ghost;
+      if (Math.hypot(p.x - g.x, p.y - g.y) < 14) return;
+      const facing = snap(Math.atan2(p.y - g.y, p.x - g.x), this.freeAim);
+      if (facing !== g.facing) this.makeGhost(g.kind, g.cell, facing, true);
+    } else if (view.aiming) {
+      const b = this.session.buildings.find((x) => x.id === view.selected);
+      if (!b || Math.hypot(p.x - b.x, p.y - b.y) < 14) return;
+      const facing = snap(Math.atan2(p.y - b.y, p.x - b.x), this.freeAim);
+      const now = ((facing % TAU) + TAU) % TAU;
+      if (Math.abs(now - b.facing) > 1e-6) {
+        this.changeBuild(() => { game.setFacing(this.session, b.id, facing); return true; }, 'tick');
+      }
+    }
+  }
+
+  private pressDay(p: Vec2): void {
+    const { view } = this;
+    if (view.tool) {
+      this.point(p);
+      const g = view.ghost;
+      if (!g || g.quote.refusal) {
+        this.audio.play('refuse');
+        return;
+      }
+      if (aims(g.kind)) view.ghost = { ...g, aiming: true };
+      this.placing = true;
+      return;
+    }
+    if (this.onHandle(p)) {
+      view.aiming = true;
+      return;
+    }
+    const b = this.buildingAt(p);
+    if (b && b.id !== view.selected) this.audio.play('press');
+    view.selected = b?.id ?? null;
+  }
+
+  private releaseDay(): void {
+    const { view } = this;
+    if (this.aimDirty) this.applyAim();
+    view.aiming = false;
+    const g = view.ghost;
+    const placing = this.placing;
+    this.placing = false;
+    if (!placing || !g || g.kind !== view.tool) return;
+    let placed: Building | null = null;
+    this.changeBuild(() => (placed = game.place(this.session, g.kind, g.cell, g.facing)), 'place');
+    view.ghost = null;
+    if (!placed) return;
+    // Fields and buoys come in runs; a lamp is one considered decision.
+    if (aims(g.kind)) {
+      view.tool = null;
+      view.selected = (placed as Building).id;
+    } else {
+      this.point(view.pointer);
+    }
+  }
+
+  // ── Night ──────────────────────────────────────────────────────────────────
+  private pressNight(p: Vec2): void {
+    this.following = null;
+    const b = this.buildingAt(p);
+    this.grabbed = b?.kind === 'lamp' ? b : null;
+    if (!this.grabbed) game.hold(this.session, p);
+  }
+
+  private trackNight(): void {
+    const { view, session: s } = this;
+    if (view.screen !== 'play' || s.phase !== 'night' || !s.night) {
+      view.reach = null;
+      return;
+    }
+    if (this.following !== null) {
+      const ship = this.afloat().find((x) => x.id === this.following);
+      if (ship) view.pointer = { x: ship.x, y: ship.y };
+      else if (this.press === 'space') this.holdNext();
+      else this.following = null;
+    }
+    const p = view.pointer;
+    if (this.press !== null && p) {
+      const g = this.grabbed;
+      if (!g) {
+        // Keep an existing hold on target; never start a new one after running dry.
+        if (s.night.hold) game.hold(s, p);
+      } else if (Math.hypot(p.x - g.x, p.y - g.y) > GRAB) {
+        game.hold(s, p, g.id);
+      }
+    }
+    const held = s.night.hold;
+    const e = held && s.night.emitters.find((x) => x.id === held.emitter);
+    const best = p ? pickLamp(s.world, s.night.emitters, p) : null;
+    view.reach = e ? { emitter: e, clear: true } : best;
+  }
+
+  private letGo(): void {
+    this.press = null;
+    this.grabbed = null;
+    game.release(this.session);
+  }
+
+  private afloat(): Ship[] {
+    return (this.session.night?.ships ?? []).filter((x) => x.state === 'sailing' || x.state === 'aground');
+  }
+
+  /** Keyboard: go to the ship in most trouble; if already there, step to the next. */
+  private followNext(): void {
+    const ships = this.afloat().sort((a, b) => worry(b) - worry(a));
+    const i = ships.findIndex((x) => x.id === this.following);
+    const worst = ships[0];
+    this.following = (worst && i > 0 && worry(worst) >= LOST ? worst : ships[(i + 1) % ships.length])?.id ?? null;
+  }
+
+  /** Space bar: put a light on the ship in most trouble and keep it there. */
+  private holdNext(): void {
+    game.release(this.session);
+    if (!this.afloat().some((x) => x.id === this.following)) {
+      this.following = null;
+      this.followNext();
+    }
+    const ship = this.afloat().find((x) => x.id === this.following);
+    if (!ship) return this.letGo();
+    this.view.pointer = { x: ship.x, y: ship.y };
+    game.hold(this.session, this.view.pointer);
+  }
+
+  // ── Listeners ──────────────────────────────────────────────────────────────
+  private listen(mount: HTMLElement): void {
+    const at = (e: PointerEvent): Vec2 => {
+      const r = mount.getBoundingClientRect();
+      return this.renderer.toWorld(e.clientX - r.left, e.clientY - r.top);
+    };
+    const playing = (): boolean => this.view.screen === 'play' && !this.view.paused;
+
+    mount.addEventListener('pointerdown', (e) => {
+      this.audio.unlock();
+      if (!playing() || e.button !== 0 || this.press !== null) return;
+      mount.setPointerCapture(e.pointerId);
+      this.press = e.pointerId;
+      this.freeAim = e.shiftKey;
+      const p = at(e);
+      this.view.pointer = p;
+      if (this.session.phase === 'day') this.pressDay(p);
+      else if (this.session.phase === 'night') this.pressNight(p);
+    });
+    mount.addEventListener('pointermove', (e) => {
+      if (!playing() || (this.press !== null && this.press !== e.pointerId)) return;
+      this.freeAim = e.shiftKey;
+      this.following = null;
+      this.point(at(e));
+    });
+    mount.addEventListener('pointerup', (e) => {
+      if (this.press !== e.pointerId) return;
+      if (this.session.phase === 'day') this.releaseDay();
+      this.letGo();
+    });
+    mount.addEventListener('pointercancel', (e) => {
+      if (this.press !== e.pointerId) return;
+      this.view.aiming = false;
+      this.view.ghost = null;
+      this.placing = false;
+      this.letGo();
+    });
+    mount.addEventListener('pointerleave', () => { if (this.press === null) this.point(null); });
+    mount.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (this.view.tool) this.actions.chooseTool(null);
+    });
+    window.addEventListener('pointerdown', () => this.audio.unlock(), { capture: true });
+
+    window.addEventListener('keydown', (e) => this.key(e));
+    window.addEventListener('keyup', (e) => { if (e.code === 'Space' && this.press === 'space') this.letGo(); });
+    window.addEventListener('chart-lost', () => { if (this.view.screen === 'play') this.actions.setPaused(true); });
+    window.addEventListener('blur', () => this.letGo());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.view.screen === 'play' && this.session.phase === 'night') this.actions.setPaused(true);
+    });
+  }
+
+  private key(e: KeyboardEvent): void {
+    this.audio.unlock();
+    const { view, session: s, actions } = this;
+    if (view.screen !== 'play' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target instanceof HTMLInputElement) return;
+    const onButton = e.target instanceof HTMLButtonElement;
+    if (e.key === 'Escape') {
+      if (view.paused) actions.setPaused(false);
+      else if (view.tool) actions.chooseTool(null);
+      else if (view.selected !== null) actions.select(null);
+      else actions.setPaused(true);
+      return;
+    }
+    if (view.paused) return;
+    if (e.key === 'p' || e.key === 'P') return actions.setPaused(true);
+    if (s.phase === 'day') {
+      const kinds = (['lamp', 'mirror', 'buoy', 'field'] as const).filter((k) => game.canUse(s, k));
+      const kind = kinds[Number(e.key) - 1];
+      if (kind) actions.chooseTool(kind);
+      const id = view.selected;
+      if (id === null) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') actions.remove(id);
+      if (e.key === 'ArrowLeft') actions.turn(id, -TAU / AIM_STOPS);
+      if (e.key === 'ArrowRight') actions.turn(id, TAU / AIM_STOPS);
+    } else if (s.phase === 'dusk' || s.phase === 'night') {
+      if (e.key === '1' || e.key === '2' || e.key === '3') actions.setSpeed(Number(e.key) as 1 | 2 | 3);
+      if (e.key === 'f' || e.key === 'F') this.followNext();
+      if (e.code === 'Space' && !onButton) {
+        e.preventDefault();
+        if (e.repeat || this.press !== null) return;
+        this.press = 'space';
+        if (s.phase === 'night') this.holdNext();
+      }
+    }
+  }
+}
+
+const LOST = 50;
+/** How badly a ship needs the light. LOST or more means it is already in trouble. */
+function worry(ship: Ship): number {
+  return ship.state === 'aground' ? 2 * LOST + ship.groundT : ship.lostFor > 0 ? LOST + ship.lostFor : -ship.fix;
+}
+
+/** Same coast, same lamps, another night. */
+function attractRestart(s: game.Session): game.Session {
+  s.phase = 'day';
+  s.night = null;
+  s.reports = [];
+  s.wrecks = [];
+  s.boons = [];
+  s.lives = s.map.lives;
+  s.oil = 9999;
+  game.lightLamps(s);
+  s.phase = 'night';
+  return s;
+}

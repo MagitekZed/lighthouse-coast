@@ -1,34 +1,25 @@
-// Composition root: wires the game loop -> renderer.draw(state).
-// This is the ONLY place where the simulation (src/game) and the renderer
-// (src/render) meet. The loop owns simulation stepping; the renderer only draws.
-
-import { createGameState, update } from './game/GameState';
-import { createGameLoop } from './game/loop';
+// Composition root: the only place simulation, renderer, interface and sound meet.
+import { Controller } from './app/controller';
+import { CoastAudio } from './audio/CoastAudio';
 import { PixiRenderer } from './render/PixiRenderer';
+import { createUi } from './ui/ui';
 
-async function bootstrap(): Promise<void> {
-  const mount = document.getElementById('app');
-  if (!mount) throw new Error('#app mount element not found');
-
-  const state = createGameState();
-
-  // Inspectable proof of the authoring -> occluder-edge-list pipeline.
-  console.info(
-    `[Lighthouse Coast] booted "${state.grid.cols}x${state.grid.rows}" grid; ` +
-      `terrain polygons: ${state.terrain.length}; ` +
-      `occluder edges: ${state.occluders.length}`,
-  );
-
+async function boot(): Promise<void> {
+  const chart = document.getElementById('chart')!;
+  const furniture = document.getElementById('furniture')!;
+  const controller = new Controller();
   const renderer = new PixiRenderer();
-  await renderer.init(mount, state);
-
-  const loop = createGameLoop(state, {
-    update,
-    draw: (s, dt) => renderer.draw(s, dt),
-  });
-  loop.start();
+  await renderer.init(chart);
+  const ui = createUi(furniture, controller.actions, (p) => renderer.toScreen(p));
+  controller.start(chart, renderer, ui, new CoastAudio());
+  if (import.meta.env.DEV) Object.assign(window, { coast: controller });
 }
 
-bootstrap().catch((err) => {
-  console.error('[Lighthouse Coast] failed to start', err);
+boot().catch((err: unknown) => {
+  console.error(err);
+  const note = document.createElement('p');
+  note.className = 'boot-error';
+  note.textContent =
+    'The chart could not be drawn. Lighthouse Coast needs WebGL: turn on hardware acceleration in your browser settings, then reload.';
+  document.body.append(note);
 });

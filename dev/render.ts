@@ -1,0 +1,195 @@
+/// <reference types="vite/client" />
+// Render harness: jump to any state and look at it. Not part of the game build.
+//   lc.go('night')          build a state from the real simulation
+//   lc.run(3)               advance the simulation by seconds, drawing as it goes
+//   lc.frame(n)             draw n frames without the simulation
+//   lc.play(true)           run live
+import { PixiRenderer } from '../src/render/PixiRenderer';
+import type { View } from '../src/app/view';
+import { DAWN_TIME, DT, DUSK_TIME } from '../src/game/tuning';
+import { hold, lightLamps, newSession, place, quoteAt, rehearse, release, setLens, step, type Session } from '../src/game/session';
+import { pickLamp } from '../src/game/night';
+import { CAMPAIGN, LONG_WATCH } from '../src/game/maps/index';
+import type { BuildKind, MapDef, Weather } from '../src/game/types';
+
+const coast: MapDef = {
+  id: 'harness', name: 'Harness', blurb: '',
+  land: [
+    [{ x: -10, y: -10 }, { x: 1610, y: -10 }, { x: 1610, y: 330 }, { x: 1480, y: 300 }, { x: 1300, y: 210 }, { x: 1090, y: 230 }, { x: 980, y: 380 }, { x: 860, y: 400 }, { x: 770, y: 270 }, { x: 540, y: 210 }, { x: 260, y: 280 }, { x: 120, y: 190 }, { x: -10, y: 220 }],
+    [{ x: 380, y: 1010 }, { x: 470, y: 850 }, { x: 740, y: 790 }, { x: 980, y: 850 }, { x: 1120, y: 1010 }],
+    [{ x: 1290, y: 700 }, { x: 1400, y: 670 }, { x: 1450, y: 760 }, { x: 1370, y: 830 }, { x: 1280, y: 790 }],
+  ],
+  ridges: [
+    [{ x: 560, y: 50 }, { x: 770, y: 70 }, { x: 790, y: 190 }, { x: 610, y: 165 }],
+    [{ x: 880, y: 250 }, { x: 960, y: 260 }, { x: 950, y: 350 }, { x: 870, y: 350 }],
+    [{ x: 620, y: 880 }, { x: 800, y: 855 }, { x: 880, y: 940 }, { x: 640, y: 960 }],
+  ],
+  meadows: [[{ x: 1030, y: 40 }, { x: 1290, y: 30 }, { x: 1300, y: 160 }, { x: 1040, y: 170 }]],
+  reefs: [{ x: 640, y: 660, r: 34 }, { x: 690, y: 676, r: 22 }, { x: 1150, y: 560, r: 32 }, { x: 330, y: 470, r: 26 }],
+  harbour: { col: 37, row: 6 },
+  lanes: [
+    { name: 'The Approach', points: [{ x: 0, y: 600 }, { x: 420, y: 560 }, { x: 860, y: 530 }, { x: 1220, y: 460 }, { x: 1478, y: 306 }] },
+    { name: 'South Channel', points: [{ x: 0, y: 860 }, { x: 260, y: 800 }, { x: 560, y: 740 }, { x: 1000, y: 700 }, { x: 1230, y: 560 }, { x: 1380, y: 420 }, { x: 1484, y: 306 }] },
+  ],
+  nights: ['clear', 'fog', 'gale'].map((weather) => ({
+    ships: [
+      { lane: 0, kind: 'sloop' as const, count: 5 }, { lane: 0, kind: 'freighter' as const, count: 3 },
+      { lane: 1, kind: 'packet' as const, count: 5 },
+    ],
+    currentDir: 1.35, currentSpeed: 13, weather: weather as Weather,
+  })),
+  startOil: 400, stipend: 10, lives: 5, unlocks: ['lamp', 'mirror', 'buoy', 'field', 'twin', 'long'], steadyLamps: 2,
+  labels: [
+    { text: 'The Approach', x: 250, y: 660, kind: 'water' }, { text: 'Gull Head', x: 330, y: 160, kind: 'land' },
+    { text: 'South Channel', x: 1050, y: 790, kind: 'water', size: 22 }, { text: 'Hob', x: 1362, y: 730, kind: 'land', size: 15 },
+    { text: 'St Brannoc', x: 560, y: 925, kind: 'land', size: 17 },
+  ],
+  hints: [],
+};
+
+const view: View = {
+  screen: 'play', tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null, reach: null,
+  paused: false, speed: 1, settings: { music: 0, effects: 0, reducedMotion: false, dimLight: false },
+};
+const renderer = new PixiRenderer();
+let s: Session;
+
+function fresh(built = true, weather = 0, map: MapDef = coast): void {
+  s = newSession({ ...map, nights: map.nights.slice(weather) });
+  Object.assign(view, { tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null, reach: null, paused: false });
+  if (!built) return;
+  const put = (kind: BuildKind, col: number, row: number, facing = 0): number => place(s, kind, { col, row }, facing)?.id ?? -1;
+  put('lamp', 8, 5, 1.2);
+  setLens(s, put('lamp', 19, 5, 2.4), 'long');
+  setLens(s, put('lamp', 13, 23, 4.6), 'twin');
+  put('lamp', 34, 18, 3.6);
+  put('mirror', 24, 6, 1.9);
+  put('buoy', 25, 15);
+  put('field', 28, 2);
+  put('field', 29, 2);
+  put('field', 29, 3);
+}
+function ghost(kind: BuildKind, col: number, row: number, facing: number, aiming: boolean): void {
+  const cell = { col, row };
+  const quote = quoteAt(s, kind, cell);
+  view.tool = kind;
+  view.ghost = {
+    kind, cell, x: col * 40 + 20, y: row * 40 + 20, facing, quote, aiming,
+    forecast: quote.refusal ? null : rehearse(s, kind, cell, facing),
+  };
+}
+function run(seconds: number, draw = true): void {
+  for (let i = 0; i < Math.round(seconds / DT); i++) {
+    step(s, DT);
+    if (s.night) {
+      if (draw) renderer.events(s.night.events);
+      s.night.events.length = 0;
+      view.reach = view.pointer ? pickLamp(s.world, s.night.emitters, view.pointer) : null;
+    }
+    if (draw && i % 2 === 0) renderer.draw(s, view, 1, DT * 2);
+  }
+}
+function frame(n = 1): void {
+  for (let i = 0; i < n; i++) renderer.draw(s, view, 1, 1 / 60);
+}
+function toNight(seconds: number): void {
+  frame();
+  lightLamps(s);
+  run(DUSK_TIME + seconds - 8, false);
+  run(8);
+}
+function until(test: () => boolean, max = 200): void {
+  for (let i = 0; i < max * 4 && !test(); i++) run(0.25);
+}
+
+const states: Record<string, () => void> = {
+  empty: () => fresh(false),
+  day: () => fresh(),
+  select: () => { fresh(); view.selected = s.buildings[1]!.id; view.hover = s.buildings[3]!.id; },
+  ghost: () => { fresh(); ghost('lamp', 30, 4, 2.2, true); },
+  refused: () => { fresh(); ghost('lamp', 16, 3, 0, false); },
+  field: () => { fresh(); ghost('field', 28, 3, 0, false); },
+  buoy: () => { fresh(); ghost('buoy', 18, 15, 0, false); },
+  dusk: () => { fresh(); frame(); lightLamps(s); run(1.6); },
+  night: () => { fresh(); toNight(38); },
+  hold: () => { fresh(); toNight(30); view.pointer = { x: 700, y: 560 }; hold(s, view.pointer); run(1.6); },
+  aim: () => { fresh(); toNight(30); view.pointer = { x: 700, y: 560 }; run(0.1); },
+  blocked: () => { fresh(true); s.buildings = s.buildings.filter((b) => b.id === 2); toNight(10); view.pointer = { x: 1010, y: 460 }; run(0.1); },
+  aground: () => { fresh(false); toNight(10); until(() => s.night!.ships.some((x) => x.state === 'aground')); run(5); },
+  foundered: () => { fresh(false); toNight(10); until(() => s.night!.wrecks.length > 0); run(0.1); },
+  fog: () => { fresh(true, 1); frame(200); toNight(38); },
+  fogday: () => { fresh(true, 1); frame(300); },
+  gale: () => { fresh(true, 2); toNight(38); },
+  dawn: () => { fresh(); toNight(38); s.phase = 'dawn'; s.phaseT = 0; run(1.2); },
+  dawned: () => { fresh(); toNight(38); s.phase = 'dawn'; s.phaseT = 0; run(DAWN_TIME + 1); },
+  first: () => { fresh(false, 0, CAMPAIGN[0]!); run(DUSK_TIME + 14); },
+};
+
+for (const map of [...CAMPAIGN, LONG_WATCH]) {
+  states[map.id] = () => fresh(false, Math.max(0, Math.min(2, map.nights.length - 1)), { ...map, opensAtNight: false });
+}
+
+let live = false;
+let last = 0;
+function loop(now: number): void {
+  if (!live) return;
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  run(dt);
+  requestAnimationFrame(loop);
+}
+
+const lc = {
+  states: Object.keys(states), view, renderer, run, frame, release: () => release(s), session: () => s,
+  go(name: string): string {
+    states[name]!();
+    frame(s.phase === 'day' ? 40 : 2);
+    return `${name}: ${s.phase} ${s.phaseT.toFixed(1)}`;
+  },
+  /** Magnify around a world point; no arguments to go back. */
+  look(x?: number, y = 0, scale = 3): void {
+    const app = document.querySelector<HTMLElement>('#app')!;
+    if (x === undefined) { app.style.transform = ''; return; }
+    const p = renderer.toScreen({ x, y });
+    app.style.transformOrigin = '0 0';
+    app.style.transform = `translate(${innerWidth / 2 - p.x * scale}px,${innerHeight / 2 - p.y * scale}px) scale(${scale})`;
+  },
+  play(on: boolean): void {
+    live = on;
+    last = performance.now();
+    if (on) requestAnimationFrame(loop);
+  },
+  /** Mean CPU ms per draw, and per draw with the GPU made to finish. */
+  bench(n = 120): { cpu: number; total: number } {
+    const gl = (document.querySelector('#app canvas') as HTMLCanvasElement).getContext('webgl2')!;
+    const px = new Uint8Array(4);
+    let cpu = 0;
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) {
+      step(s, DT);
+      const t = performance.now();
+      renderer.draw(s, view, 1, DT);
+      cpu += performance.now() - t;
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    }
+    return { cpu: cpu / n, total: (performance.now() - t0) / n };
+  },
+};
+// Edits elsewhere must not wipe the state being looked at; reload by hand instead.
+import.meta.hot?.on('vite:beforeFullReload', () => { throw new Error('harness: reload held'); });
+
+declare global { interface Window { lc: typeof lc } }
+
+const t0 = performance.now();
+await renderer.init(document.querySelector<HTMLElement>('#app')!);
+for (const name of lc.states) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.onclick = () => { lc.go(name); lc.play(true); };
+  document.querySelector('#bar')!.append(b);
+}
+if (location.hash.includes('bare')) document.body.classList.add('bare');
+window.lc = lc;
+const t1 = performance.now();
+lc.go('day');
+console.log(`init ${Math.round(t1 - t0)} ms, first state ${Math.round(performance.now() - t1)} ms, page ${Math.round(performance.now())} ms`);

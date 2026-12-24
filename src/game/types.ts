@@ -1,119 +1,216 @@
-// Renderer-agnostic core types. NOTHING under src/game/ may import pixi.js.
+// Core types for the simulation. Nothing under src/game/ may import Pixi, the
+// DOM, audio, or anything outside src/game/ (enforced by ESLint).
 //
-// Coordinate convention (matches the validated spikes): continuous world space,
-// y-DOWN, origin at top-left. Terrain, occluders, ships and lights all live in
-// world coordinates; only buildings will snap to the grid (later phases).
+// World space is continuous, y-down, 1600 x 1000 units. Buildings snap to 40u cells.
 
-/** A point in continuous world space (pixels, y-down). */
 export interface Vec2 {
   readonly x: number;
   readonly y: number;
 }
-
-/**
- * One occluder edge in world space: the segment a->b.
- * The lit-test's clear-line-of-sight clause (DESIGN.md) tests a light->ship ray
- * against every edge in a single flat list. We flatten authored polygons into
- * this representation up front so consumers never re-walk polygon structure.
- */
-export interface OccluderEdge {
+export type Polygon = readonly Vec2[];
+export interface Edge {
   readonly ax: number;
   readonly ay: number;
   readonly bx: number;
   readonly by: number;
 }
-
-/**
- * A closed polygon in world space (authoring form for terrain / coastline).
- * The last vertex is implicitly connected back to the first.
- */
-export type Polygon = readonly Vec2[];
-
-/**
- * Lamp configuration — DATA, so "lamp tiers" can be added later without surgery
- * (DESIGN.md finding 2: beam geometry is a first-class progression lever). The
- * default lamp is double-ended (beamCount: 2) — the validated baseline that makes
- * the placement puzzle solvable.
- *
- * `sweepSpeed` is the SAME for every lighthouse (locked design rule); it lives on
- * the lamp config purely so the demo can construct cones from one source of truth.
- * Per-lighthouse variation is ONLY position + initial bearing (a stable phase
- * offset), never speed.
- */
-export interface LampConfig {
-  /** Number of equally-spaced beams. 1 = single wedge, 2 = double-ended (default). */
-  readonly beamCount: number;
-  /** Half the angular width of each beam wedge, radians. */
-  readonly halfArc: number;
-  /** Maximum lit distance from the lamp, world units. */
-  readonly range: number;
-  /** Angular sweep rate, rad/s. IDENTICAL across all lighthouses. */
-  readonly sweepSpeed: number;
+export interface Cell {
+  readonly col: number;
+  readonly row: number;
 }
 
-/**
- * A lighthouse: a sweeping lamp at a fixed origin. `bearing` is the live swept
- * angle of the primary beam; the lamp's other beams are derived from it
- * (`beamCount` equally-spaced around the circle). `bearing` is advanced every
- * tick by the sweep system at the shared `lamp.sweepSpeed`.
- *
- * Initial `bearing` IS the placement phase offset (DESIGN.md): two lighthouses
- * with the same speed but different initial bearings keep a stable offset forever,
- * producing different coverage rhythms.
- */
-export interface Lighthouse {
-  readonly origin: Vec2;
-  /** Live bearing of the primary beam, radians, wrapped to [0, 2π). */
-  bearing: number;
-  /** Bearing on the previous sim step, for render interpolation. */
-  prevBearing: number;
-  readonly lamp: LampConfig;
-}
+// ── Ships ────────────────────────────────────────────────────────────────────
+export type ShipKind = 'sloop' | 'packet' | 'freighter';
+export type ShipState = 'sailing' | 'aground' | 'home' | 'foundered';
 
-/** A ship's lifecycle status. */
-export type ShipStatus = 'sailing' | 'arrived' | 'wrecked';
-
-/**
- * A ship following a lane polyline via a lightweight steering model (steer toward
- * the next waypoint at a bounded turn rate — not instant lerp, not free seeking).
- * Positions are simulated at the fixed step; the renderer lerps prev->current.
- */
 export interface Ship {
-  /** Index of the lane this ship follows (into GameState.lanes). */
-  readonly laneIndex: number;
-  position: Vec2;
-  /** Position on the previous sim step, for render interpolation. */
-  prevPosition: Vec2;
-  /** Heading, radians (direction of travel). */
+  readonly id: number;
+  readonly kind: ShipKind;
+  /** Index into World.lanes. */
+  readonly lane: number;
+  state: ShipState;
+  /** Distance travelled along the lane. */
+  s: number;
+  /** How far the current has carried the ship off its lane, world units. */
+  offX: number;
+  offY: number;
+  x: number;
+  y: number;
   heading: number;
-  /** Previous heading, for render interpolation. */
-  prevHeading: number;
-  /** Constant cruising speed for this ship, world units/s. */
-  readonly speed: number;
-  /** Index of the next waypoint this ship is steering toward. */
-  targetWaypoint: number;
-  /** Authoritative lit flag this step (set by the lit-test). */
+  /** Previous step, for render interpolation. */
+  px: number;
+  py: number;
+  pHeading: number;
+  /** Seconds for which the ship still knows its course. Refilled by light. */
+  fix: number;
+  /** Seconds since the fix ran out (0 while the ship knows its course). */
+  lostFor: number;
+  /** In a beam this step. */
   lit: boolean;
-  /** Continuous time spent unlit, seconds. Reset to 0 whenever lit. */
-  darkTime: number;
-  status: ShipStatus;
-  /** Crash FX countdown, seconds; >0 means the wreck ring is still animating. */
-  wreckFx: number;
+  /** Within earshot of a bell buoy this step. */
+  heard: boolean;
+  /** Seconds spent aground this grounding. */
+  groundT: number;
+  /** Seconds of light received while aground; fades slowly in the dark. */
+  refloatT: number;
+  /** Has been aground at least once (arrives at half pay). */
+  scraped: boolean;
+  /** Easing back to the lane after being refloated; cannot ground meanwhile. */
+  returning: boolean;
+  /** Seconds since the ship left play (home / foundered), for exit effects. */
+  goneFor: number;
 }
 
-/**
- * A lane: a fixed polyline ships follow, plus a deterministic spawn schedule.
- * The player never draws routes — lanes are authored map data.
- */
-export interface Lane {
-  /** Ordered waypoints; the last is the harbor (arrival). World-space. */
-  readonly waypoints: readonly Vec2[];
-  /** Number of ships to spawn on this lane. */
-  readonly count: number;
-  /** Cruising speed of each ship, world units/s. */
-  readonly speed: number;
-  /** Seconds between consecutive spawns. */
-  readonly interval: number;
-  /** Seconds before the first spawn. */
-  readonly startOffset: number;
+// ── Buildings ────────────────────────────────────────────────────────────────
+export type BuildKind = 'lamp' | 'mirror' | 'buoy' | 'field';
+export type LensKind = 'standard' | 'twin' | 'long';
+export type Unlock = BuildKind | 'twin' | 'long';
+
+export interface Building {
+  readonly id: number;
+  readonly kind: BuildKind;
+  readonly cell: Cell;
+  readonly x: number;
+  readonly y: number;
+  /** Lamps: bearing at nightfall (the phase). Mirrors: fixed throw direction. */
+  facing: number;
+  /** Lamps only. */
+  lens: LensKind;
+  /** Track cells from the harbour, inclusive. Empty for buoys and islets. */
+  readonly path: readonly Cell[];
+  /** Reached by jetty rather than track. */
+  readonly jetty: boolean;
+  /** Total oil spent on this building, for refunds. */
+  paid: number;
+  /** Night index of the day it was built (same-day removal is free). */
+  readonly builtOn: number;
+  /** Lamps only: false when there is no oil to light it tonight. Kept current all day. */
+  fuelled: boolean;
 }
+
+// ── Maps ─────────────────────────────────────────────────────────────────────
+export interface Reef {
+  readonly x: number;
+  readonly y: number;
+  readonly r: number;
+}
+/** A reef the sea has thrown up during a Long Watch. */
+export interface Shoal extends Reef {
+  /** Night index it first appeared. */
+  readonly from: number;
+}
+export interface LaneDef {
+  readonly name: string;
+  /** Coarse control points; smoothed at load. Ends at a harbour. */
+  readonly points: readonly Vec2[];
+  /** First night index on which ships use this lane (default 0). */
+  readonly opens?: number;
+}
+export type Weather = 'clear' | 'fog' | 'gale';
+export interface Convoy {
+  readonly lane: number;
+  readonly kind: ShipKind;
+  readonly count: number;
+}
+export interface NightDef {
+  readonly ships: readonly Convoy[];
+  /** Direction the water moves (radians, y-down). */
+  readonly currentDir: number;
+  /** World units per second. */
+  readonly currentSpeed: number;
+  readonly weather: Weather;
+}
+export interface MapLabel {
+  readonly text: string;
+  readonly x: number;
+  readonly y: number;
+  /** Chart convention: water names are italic, land names upright. */
+  readonly kind: 'water' | 'land';
+  readonly size?: number;
+  readonly angle?: number;
+}
+export type HintWhen =
+  | 'day' // from the start of the day
+  | 'night' // from the start of the night
+  | 'placed' // day, once something has been built today
+  | 'aground'; // night, while a ship is aground
+export interface HintDef {
+  readonly night: number;
+  readonly when: HintWhen;
+  readonly text: string;
+  /** World point the note's leader line points to. */
+  readonly at?: Vec2;
+}
+export interface PresetBuilding {
+  readonly kind: BuildKind;
+  readonly cell: Cell;
+  readonly facing?: number;
+  readonly lens?: LensKind;
+}
+export interface MapDef {
+  readonly id: string;
+  readonly name: string;
+  /** One line on the chart index. */
+  readonly blurb: string;
+  /** Low ground: buildable, ships ground on it, light passes over it. */
+  readonly land: readonly Polygon[];
+  /** High ground inside the land: unbuildable, BLOCKS LIGHT. */
+  readonly ridges: readonly Polygon[];
+  /** Flat inland ground where colza grows. */
+  readonly meadows: readonly Polygon[];
+  readonly reefs: readonly Reef[];
+  /** Harbour: the root of every track. Must be on land beside the water. */
+  readonly harbour: Cell;
+  readonly lanes: readonly LaneDef[];
+  readonly nights: readonly NightDef[];
+  readonly startOil: number;
+  readonly stipend: number;
+  readonly lives: number;
+  readonly unlocks: readonly Unlock[];
+  readonly preset?: readonly PresetBuilding[];
+  /** Skip the first day and open at nightfall (the opening tutorial). */
+  readonly opensAtNight?: boolean;
+  /** Lamp count at or under which the Steady Hand mark is earned. */
+  readonly steadyLamps: number;
+  readonly labels: readonly MapLabel[];
+  readonly hints: readonly HintDef[];
+  /** Share of the usual pay ships bring on this coast (default 1). */
+  readonly pay?: number;
+  /** Endless coast: nights beyond the list are generated. */
+  readonly endless?: boolean;
+}
+
+// ── Light ────────────────────────────────────────────────────────────────────
+/** Anything throwing light this step. The renderer draws exactly these. */
+export interface Emitter {
+  /** Building id. */
+  readonly id: number;
+  readonly kind: 'lamp' | 'mirror';
+  x: number;
+  y: number;
+  /** Bearing of beam 0; others are evenly spaced. */
+  bearing: number;
+  prevBearing: number;
+  beams: number;
+  halfArc: number;
+  range: number;
+  /** Lamps: always true when fuelled. Mirrors: struck by a beam this step. */
+  on: boolean;
+  /** Smoothed 0..1 brightness, for the renderer. */
+  glow: number;
+  /** Lamps: under the keeper's hand. */
+  held: boolean;
+}
+
+// ── Events (drained by audio and effects) ────────────────────────────────────
+export type SimEvent =
+  | { readonly type: 'flash'; readonly emitter: number; readonly ship: number; readonly x: number; readonly y: number }
+  | { readonly type: 'spawn'; readonly ship: number; readonly x: number; readonly y: number }
+  | { readonly type: 'lost'; readonly ship: number; readonly x: number; readonly y: number }
+  | { readonly type: 'aground'; readonly ship: number; readonly x: number; readonly y: number }
+  | { readonly type: 'refloat'; readonly ship: number; readonly x: number; readonly y: number }
+  | { readonly type: 'home'; readonly ship: number; readonly x: number; readonly y: number; readonly pay: number }
+  | { readonly type: 'foundered'; readonly ship: number; readonly x: number; readonly y: number }
+  | { readonly type: 'hold'; readonly emitter: number }
+  | { readonly type: 'release'; readonly emitter: number }
+  | { readonly type: 'dry' };

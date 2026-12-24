@@ -1,0 +1,178 @@
+import { describe, expect, it } from 'vitest';
+import { CAMPAIGN, LONG_WATCH, mapById } from './index';
+import { inAny, inPolygon, signedDistance } from '../geometry';
+import { quote } from '../build';
+import { endlessNight } from '../endless';
+import { forecastNight } from '../forecast';
+import { rng } from '../rng';
+import { building } from '../testkit';
+import { JETTY_COST, PILOT, TAU, WORLD_H, WORLD_W } from '../tuning';
+import { buildWorld, cellCentre, cellIndex, hazardDistance, inBounds, LANE_STEP } from '../world';
+
+const ALL = [...CAMPAIGN, LONG_WATCH];
+/** Rough width of a letter against its size, enough to keep a label on its own ground. */
+const LETTER = 0.42;
+/** What the interface covers by day in a 1440 x 900 window: left, top, right, bottom. */
+const PANELS = [
+  [15, 15, 170, 95], [1145, 15, 1585, 75], [15, 855, 445, 985], [735, 865, 1410, 985], [1425, 825, 1585, 985],
+] as const;
+
+describe('the set', () => {
+  it('has six coasts and the long watch, each findable by id', () => {
+    expect(CAMPAIGN).toHaveLength(6);
+    expect(new Set(ALL.map((m) => m.id)).size).toBe(7);
+    for (const m of ALL) expect(mapById(m.id)).toBe(m);
+  });
+
+  it('never takes a tool away, and only the last map is endless', () => {
+    for (let i = 1; i < ALL.length; i++) {
+      for (const u of ALL[i - 1]!.unlocks) expect(ALL[i]!.unlocks).toContain(u);
+    }
+    expect(ALL.filter((m) => m.endless)).toEqual([LONG_WATCH]);
+    expect(CAMPAIGN.map((m) => m.nights.length)).toEqual([3, 3, 4, 5, 5, 6]);
+  });
+});
+
+describe.each(ALL.map((map) => ({ name: map.name, map })))('$name', ({ map }) => {
+  const w = buildWorld(map);
+  const land = w.ground.flatMap((g, k) => (g === 'land' ? [{ col: k % 40, row: Math.floor(k / 40) }] : []));
+
+  it('has its harbour on land, with every lane ending in the water beside it', () => {
+    expect(w.ground[cellIndex(map.harbour)]).toBe('land');
+    for (const lane of w.lanes) {
+      const end = lane.points[lane.points.length - 1]!;
+      expect(Math.hypot(end.x - w.harbour.x, end.y - w.harbour.y)).toBeLessThan(90);
+      expect(hazardDistance(w, end.x, end.y)).toBeGreaterThan(6);
+    }
+  });
+
+  it('starts lanes at the chart edge and keeps them clear of rock', () => {
+    for (const lane of w.lanes) {
+      const start = lane.points[0]!;
+      expect(Math.min(start.x, start.y, WORLD_W - start.x, WORLD_H - start.y)).toBeLessThanOrEqual(1);
+      const open = lane.points.slice(0, -Math.ceil(PILOT / LANE_STEP));
+      expect(Math.min(...open.map((p) => hazardDistance(w, p.x, p.y)))).toBeGreaterThanOrEqual(14);
+    }
+  });
+
+  it('prices every low site by track or by jetty', () => {
+    // Routes cost the most to work out, so sample the land rather than sweep it.
+    for (const cell of land.filter((_, i) => i % 9 === 0 || map.preset?.length)) {
+      if (cellIndex(cell) === cellIndex(map.harbour)) continue;
+      const q = quote(w, [], Infinity, 'lamp', cell);
+      expect(q.refusal).toBeNull();
+      if (q.jetty) expect(q.cost).toBeGreaterThanOrEqual(JETTY_COST);
+      else expect(q.path.length).toBeGreaterThan(1);
+    }
+  });
+
+  it('keeps ridges and meadows inside the land', () => {
+    for (const ridge of w.ridges) {
+      const home = w.land.find((p) => inPolygon(ridge[0]!.x, ridge[0]!.y, p))!;
+      expect(home).toBeDefined();
+      for (const p of ridge) expect(signedDistance(p.x, p.y, home)).toBeLessThan(0);
+    }
+    for (const m of map.meadows) for (const p of m) expect(inAny(p.x, p.y, w.land)).toBe(true);
+    if (map.unlocks.includes('field')) expect(w.meadowCells.size).toBeGreaterThanOrEqual(8);
+  });
+
+  it('keeps reefs off the land', () => {
+    for (const r of map.reefs) expect(inAny(r.x, r.y, w.land)).toBe(false);
+  });
+
+  it('has legal presets', () => {
+    for (const p of map.preset ?? []) {
+      expect(inBounds(p.cell)).toBe(true);
+      expect(quote(w, [], Infinity, p.kind, p.cell).refusal).toBeNull();
+    }
+    if (map.opensAtNight) expect(map.preset?.length).toBeGreaterThan(0);
+  });
+
+  it('sends ships only down open lanes, more of them as the nights go by', () => {
+    const count = (i: number): number => map.nights[i]!.ships.reduce((n, c) => n + c.count, 0);
+    map.nights.forEach((n, i) => {
+      for (const c of n.ships) expect(w.lanes[c.lane]!.opens).toBeLessThanOrEqual(i);
+      if (i > 0) expect(count(i)).toBeGreaterThan(count(i - 1));
+    });
+    map.lanes.forEach((_, li) => {
+      if (!map.endless) expect(map.nights.some((n) => n.ships.some((c) => c.lane === li))).toBe(true);
+    });
+  });
+
+  it('puts hints on real nights and inside the chart', () => {
+    for (const h of map.hints) {
+      if (!map.endless) expect(h.night).toBeLessThan(map.nights.length);
+      expect(h.text.length).toBeLessThanOrEqual(90);
+      expect(h.text).not.toMatch(/[\u2013\u2014!]/);
+      if (h.when !== 'aground') expect(map.opensAtNight && h.night === 0 && h.when !== 'night').toBeFalsy();
+      if (h.at) expect(h.at.x > 0 && h.at.y > 0 && h.at.x < WORLD_W && h.at.y < WORLD_H).toBe(true);
+    }
+    // A second note for the same moment waits until the first is dismissed; a third would never be read.
+    const moments = map.hints.map((h) => `${h.night} ${h.when}`);
+    for (const m of moments) expect(moments.filter((x) => x === m).length).toBeLessThanOrEqual(2);
+  });
+
+  it('sets labels on their own ground', () => {
+    for (const l of map.labels) {
+      const half = (l.text.length * (l.size ?? 22) * LETTER) / 2;
+      for (const t of [-1, -0.5, 0, 0.5, 1]) {
+        const x = l.x + Math.cos(l.angle ?? 0) * half * t;
+        const y = l.y + Math.sin(l.angle ?? 0) * half * t;
+        expect(`${l.text}: ${inAny(x, y, w.land) ? 'land' : 'water'}`).toBe(`${l.text}: ${l.kind}`);
+      }
+    }
+  });
+
+  it('keeps names and the points of notes out from under the panels', () => {
+    const under = (x: number, y: number, hw = 0, hh = 0): boolean =>
+      PANELS.some(([x0, y0, x1, y1]) => x + hw > x0 && x - hw < x1 && y + hh > y0 && y - hh < y1);
+    for (const l of map.labels) {
+      const size = l.size ?? 22;
+      // Land names are drawn in spaced capitals.
+      const half = l.text.length * size * (l.kind === 'land' ? 0.36 : 0.25);
+      if (!l.angle) expect(`${l.text} ${under(l.x, l.y, half, size / 2)}`).toBe(`${l.text} false`);
+    }
+    for (const h of map.hints) if (h.at) expect(`${h.text} ${under(h.at.x, h.at.y)}`).toBe(`${h.text} false`);
+  });
+
+  it('grounds ships only where they can be seen, however little is built', () => {
+    const nights = map.endless ? Array.from({ length: 16 }, (_, i) => map.nights[i] ?? endlessNight(map, 7, i)) : map.nights;
+    const r = rng(11);
+    const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
+    const buoyed = w.ground.flatMap((g, k) => {
+      const cell = { col: k % 40, row: Math.floor(k / 40) };
+      const c = cellCentre(cell);
+      return g === 'water' && w.lanes.some((l) => l.points.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < 60)) ? [cell] : [];
+    });
+    for (const def of nights) {
+      for (let n = 0; n < 16; n++) {
+        const built = Array.from({ length: n % 4 }, () => (map.unlocks.includes('buoy') && r() < 0.5
+          ? building('buoy', pick(buoyed))
+          : building('lamp', pick(land), r() * TAU, map.unlocks.includes('long') && r() < 0.5 ? 'long' : 'standard')));
+        for (const lane of forecastNight(w, built, def, undefined, 6).lanes) {
+          for (const m of lane.marks) expect(Math.min(m.x, m.y, WORLD_W - m.x, WORLD_H - m.y)).toBeGreaterThan(20);
+        }
+      }
+    }
+  });
+});
+
+it('opens the long watch one lane at a time, whichever way the tide runs', () => {
+  expect(LONG_WATCH.lanes.map((l) => l.opens ?? 0)).toEqual([0, 1, 7, 11]);
+  const w = buildWorld(LONG_WATCH);
+  for (let i = 3; i < 20; i++) {
+    const n = endlessNight(LONG_WATCH, 7, i);
+    for (const c of n.ships) expect(w.lanes[c.lane]!.opens).toBeLessThanOrEqual(i);
+  }
+  expect(cellCentre(LONG_WATCH.harbour)).toEqual(w.harbour);
+});
+
+it('never lets one lucky buoy empty the first nights of the long watch', () => {
+  const w = buildWorld(LONG_WATCH);
+  for (let k = 0; k < w.ground.length; k++) {
+    const buoy = building('buoy', { col: k % 40, row: Math.floor(k / 40) });
+    if (w.ground[k] !== 'water' || !w.lanes.slice(0, 2).some((l) => l.points.some((p) => Math.hypot(p.x - buoy.x, p.y - buoy.y) < 100))) continue;
+    const left = LONG_WATCH.nights.map((def) => forecastNight(w, [buoy], def, undefined, 4).trouble);
+    expect(Math.max(...left)).toBeGreaterThanOrEqual(1);
+  }
+});

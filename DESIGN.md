@@ -1,132 +1,124 @@
-# Lighthouse Coast — Design Doc
+# Lighthouse Coast: design
 
-> Canonical design record. This is the source of truth for *what the game is* and *why*.
-> Architecture/coding rules live in `CLAUDE.md`. This doc is design; that doc is build.
+> What the game is and why. Build and architecture rules live in `CLAUDE.md`.
+> Exact numbers live in `src/game/tuning.ts`; this document explains the intent.
 
-## One-line pitch
-A calm, minimalist, code-driven browser game where you are a lighthouse keeper:
-build and run a coast of sweeping lights to guide self-pathing ships safely to port
-through darkness, fog, and the shadows cast by the land itself.
+## Pitch
+You keep the lights on a dangerous coast. By day you build on a sea chart; by night your
+lamps turn, ships sail past on their own courses, and you have one pair of hands to help.
 
-## Core pillars (do not violate without a deliberate decision)
-1. **The builder is the spine.** Depth lives in the day construction/economy and the
-   build-vs-manage strategy. The real-time night is the *climax / proving ground*, not the substance.
-2. **Calm, not frantic.** Tone is Mini Metro, not a clickfest. Few ships on screen, generous
-   timing, drama from *anticipation* not reflex. A hard Keeper-Focus cap enforces this by design.
-3. **Time-domain lighting is the signature.** Light *sweeps*; coverage is a timing problem you
-   can see. This must always read on screen — a bystander watching a ship hit a dark gap should
-   instantly understand why it died.
-4. **Code-driven, near-zero art assets.** Everything renders as primitives (lines, arcs,
-   triangles, gradients). Maps are coordinate data, not images.
+## Pillars
+1. **Every danger is a place you can point at.** Darkness never kills. Rocks do.
+2. **The coast is a clock.** Every lamp turns once every 8 seconds, one bar of music. When a
+   light lands matters as much as where.
+3. **What you don't build with, you can burn by hand.** One resource joins both halves.
+4. **Calm, never idle.** Tension comes from seeing trouble early, not from reflexes.
+5. **Drawn in code.** One font file is the only asset.
 
-## Signature mechanic — the lit-test (gameplay-critical, renderer-independent)
-A ship is **lit** this frame iff ALL three clauses hold:
-```
-isLit(ship, cone, occluders) =
-      inArc(ship, cone)          // angular: within the cone's swept wedge (wrap-aware at 0/2π)
-  AND inRange(ship, cone)        // distance: within the cone's range (with falloff visually)
-  AND clearLineOfSight(...)      // no terrain occluder edge between the light and the ship
-```
-- Cones **sweep** at a fixed rate, so a fixed point on a lane is dark for part of every rotation.
-  A fast ship can outrun a slow cone; a ship arriving at the wrong phase passes through darkness.
-- **Light is physically blocked by terrain** (occlusion is a *mechanic*, not just an effect).
-  The shadow edge rakes across the water as the cone sweeps. A ship inside arc+range can still
-  die in a headland's shadow. Coves behind land are death zones unless lit from a second angle.
-- A ship unlit continuously beyond a crash threshold **wrecks** (costs lives/score, not instant fail).
-- This test is CPU game logic and is **authoritative**. The renderer only draws the pretty shadow;
-  if the visual ever disagrees with the test, the test wins. Never read GPU pixels to decide lit-state.
+## The core rule
+- A ship touched by light **knows its course** for a few seconds. The line drawn ahead of its
+  bow is exactly how far that knowledge will carry it.
+- When the line runs out the ship is **lost**: it slows, and the current carries it off its lane.
+- Open water forgives. If it drifts onto a **reef or the shore**, it goes **aground**.
+- A grounded ship holds together for 12 seconds. A couple of seconds of light refloats it, at
+  half pay. A passing beam is too brief to do that alone, so rescue is a job for your hand.
+- After 12 seconds it founders. That costs one of the coast's five lanterns.
 
-## The two loops
-- **DAY = construction / resource development.** Player-paced (you click "End Day"). Place buildings,
-  route supply, develop resources, and build out *management reach* (structures that enable night abilities).
-  Ships self-path; the player shapes geometry (Dredged Channels) but never draws ship routes
-  (you are the keeper, not the harbor master).
-- **NIGHT = management.** Real-time, **no pause**. Ships run their lanes; the player actively intervenes
-  with abilities under a hard Focus cap. Calm and legible, not twitchy.
+One lamp leaves a point dark for about 7 seconds a turn: fine near a wide reef, not near a
+tight one. Two lamps **out of step** halve the gap; two in step do nothing for each other.
 
-## Economy — two resources, one shared budget
-- **Stone** — build resource. Day only. Builds all structures. From **Stone Quarries**. Stockpiles.
-- **Oil** — operational resource. Powers night abilities + passive lighthouse draw. From **Oil Wells**
-  (geography-limited slots), capped by **Oil Reserve Tanks**. Stockpiles.
-- **Shared budget = DAYS** — a finite weather window before traffic intensifies. Every day spent
-  building X is a day not building Y. This is the conversion point that makes strategy diverge.
-- **Nightly ops budget (DEFERRED, behind `useOpsBudget` flag):** at dusk the player commits an oil
-  amount that becomes the night's pool. Ship free-flowing stockpile first (flag OFF); flip ON once
-  Focus + abilities exist (Phase 4) so the budgeting decision is meaningful. Keep the flag to A/B it.
+**Shadow.** Low land lets light over. High ground (hachured ridges) blocks it and can't be
+built on. The rule and the picture use the same shapes.
 
-## Build-vs-manage spectrum (two viable poles + middle)
-The axis is **upfront investment vs. operational skill** — both poles have a demanding night.
-- **Pole A — heavy build / light management.** Dense, well-phased network that mostly runs itself.
-  Smooth under normal conditions but **brittle** under disruption; little recovery margin. Pays in fragility.
-- **Pole B — light build / heavy ops.** Sparse skeleton + heavy oil/towers/abilities; hand-fly the night.
-  Resilient and flexible but hits a **cognitive ceiling** as coasts grow. Pays in attention.
-Neither is strictly dominant; each has a failure mode the other avoids.
+## Day, dusk, night, dawn
+- **Day (untimed).** Build, aim, change your mind (same-day removal refunds in full). The
+  chart runs the real ship rule over many arrival moments and paints each lane: **solid** where
+  ships know their course, **dashed** where they get lost but clear, **barred red** where they
+  ground. Tomorrow's ships, tide and weather are always shown and already in the forecast.
+- **Dusk.** Each lamp draws its oil. The rest is tonight's hand. The red you leave on the
+  chart is what you are promising to cover yourself.
+- **Night.** Press and hold on the water: the best-placed lamp swings to your pointer and
+  follows it, burning oil. It abandons its rhythm while you hold it, then hurries back into
+  step. One pointer, one lamp: attention is the limit, and there is no meter for it.
+- **Dawn.** Ships pay, fields yield, the harbour sends a stipend. Wrecks stay on the chart.
 
-## Keeper Focus (gates the management loop)
-**Hard cap** on simultaneous active lighthouse management, with soft recovery. Each **Control Tower**
-adds +2 Focus (map max ~3–6). Each active ability occupies 1 Focus for its duration; releases when it
-ends. No overflow. Control Towers have a **placement radius** — they only empower lighthouses in their
-stretch. Skill = reading the flow and pre-committing/releasing Focus (anticipation), not click-spam.
+## Economy: oil
+Ships bring it, building costs it, lamps burn it, and your hand burns it.
 
-## Building & ability catalog (tri-split)
-**Passive infrastructure** (built day, runs at night unattended):
-Lighthouse, Supply Road, Oil Well, Stone Quarry, Harbor Beacon, Dredged Channel (biases ship
-self-pathing), Storm Barrier, Fog Buoy (sensor; telegraphs sandbox pressure events).
+| Build | Cost | What it is for |
+|---|---|---|
+| Lighthouse | 20 + track | One beam. You choose where it points at nightfall |
+| Twin lens | 14 | Two opposite beams, shorter reach: fixes rhythm |
+| Long lens | 14 | One narrow, far beam: fixes reach |
+| Mirror | 12 + track | Struck by a lamp, throws light where you aimed it: round a ridge |
+| Bell buoy | 20 | Ships nearby keep their course by ear, in shadow and in fog |
+| Colza field | 12 + track | Oil every dawn. Better beside other fields. Meadow only |
 
-**Active-enabling structures** (built day, expand night capability):
-Control Tower (+2 Focus, radial), Flare Battery (enables Surge in its zone),
-Telegraph Line (extends Control Tower radius to distant lighthouses), Oil Reserve Tank (raises oil cap).
+Track runs from the harbour and is priced by distance, so remote headlands cost more.
 
-**Night abilities** (cost Focus + oil; require prerequisite structure):
-Overclock (spin a cone faster, catch fast ships), Lock/Aim (freeze a cone at a bearing, hold a corridor),
-Surge (one-shot omni pulse from a Flare Battery zone; 0 Focus, high oil), Tug Signal (slow a ship to
-sync it to a cone phase), Power Borrow (redirect a quiet lighthouse's oil to an active one),
-Relay Boost (temporarily extend a cone's range, for pure spatial gaps timing can't fix).
+Two ways to win, both real: **a strong build** that runs itself, or **few lamps and full
+casks**, flown by hand. Each coast awards marks for both (Clockwork, Steady Hand) and one for
+losing nobody (All Home).
 
-## Campaign (hybrid) + sandbox
-**Campaign** = front half is progressive unlock (each mission introduces ~one building/ability via a
-scenario you can't beat without grasping it — the unlock arc IS the tutorial + difficulty ramp); back
-half + sandbox are full-toolbox puzzle-box scenarios. The six authored missions:
-1. **First Light** — Lighthouse, Supply Road, Harbor Beacon. Cones sweep; ships need lit water.
-2. **The Oil Trade** — Oil Well + consumption. Starved lighthouses go dark; supply chains matter.
-3. **Fast Runners** — Control Tower + Overclock. Map built so you CAN'T build your way out → must manage.
-4. **The Long Coast** — Telegraph Line + Dredged Channel. Smart routing beats brute coverage.
-5. **The Tanker Run** — Lock/Aim + Tug Signal. Slow tankers need held corridors; right tool per problem.
-6. **Storm Season** — Storm Barrier + Flare Battery + Surge. Rewards BOTH poles.
+## Ships
+Sloop (the baseline), packet (fast, so its rhythm differs), freighter (slow, pays double, takes
+longer to refloat).
 
-**Sandbox** = ceiling target is **Harbor Throughput Rating** (rolling % safe passage over last ~10 nights,
-target ~95%) on a procedurally-EXTENDING coast (procedural gen is POST-1.0; handcraft maps first).
-Tension from **Pressure Events** every ~5 nights (fog bank / oil-well outage / traffic surge / lighthouse
-failure), telegraphed one night early via the Fog Buoy network.
+## Weather
+Fog shortens every beam; buoys don't care. A gale strengthens the current. The tide may turn,
+which moves the danger to the other side of the lane.
 
-## Locked decisions
-- Ships **self-path**; player shapes geometry (Dredged Channels), never draws routes.
-- Failure model = **score / lives** (a wreck costs lives, not instant fail).
-- Nightly ops-budget = **deferred behind `useOpsBudget`** (OFF in P3, ON in P4).
-- All lighthouses sweep at **identical speed** — phase-staggering is an emergent *placement* skill
-  (each light's initial facing, chosen at placement, is a stable phase offset, NOT a per-light stat).
-- Ships use a lightweight **steering model from day one** (so Dredged Channels / Tug Signal slot in later).
-- Renderer = **PixiJS (2D WebGL)**; lighting/glow/fog/shadows are the visual identity. Strict boundary
-  between renderer-agnostic `src/game/` and the `src/render/` Pixi layer (see CLAUDE.md).
-- **Light occlusion = a gameplay mechanic**, terrain only (buildings do NOT occlude, to start — revisit
-  "tall structures occlude" later by appending their edges to the same occluder list).
-- Entity caps for perf/readability: ~8–12 lighthouses, ~15–20 ships on screen.
+## Coasts
+1. **First Light**: the hand, then the first lamp.
+2. **Two Clocks**: a tight reef no single lamp can hold. Alternation, then a twin lens.
+3. **The Blind Side**: a ridge throws its shadow over the only passage. Mirror.
+4. **Yellow Fields**: invest now or be safe tonight. Colza.
+5. **Haar**: fog, and up to three lanes. Buoys and lenses, packets and freighters.
+6. **The Equinox**: everything, with gales and turning tides.
 
-## Findings from prototype spikes (validated, fold into the build)
-Two throwaway Canvas-2D spikes (`spike.html`, `gameplay-spike.html`) validated the novel core: the
-sweeping-light + swept-shadow mechanic reads clearly, and the *placement puzzle* has real, satisfying
-sweet spots (naive placements fail hard; good placements win with a comfortable margin). Key findings:
-1. **Double-ended beam is the default lamp.** A single thin sweeping wedge leaves any fixed point dark
-   too long to keep ships alive — the placement puzzle is literally unsolvable. A double-ended beam
-   (forward + opposed wedge, as real rotating lighthouse lamps work) makes it solvable. This is the baseline.
-2. **Beam geometry (count + sweep period) is a first-class lever — and a candidate progression mechanic.**
-   It's the difference between solvable and impossible. Real lighthouses are identified by flash pattern;
-   "lamp tiers" (1/2/3/4-beam configs, varying periods) are a strong campaign upgrade axis to explore.
-3. **Missions must be verified-solvable at their SHIPPED settings, with a comfortable (non-knife-edge)
-   solution band.** The spike shipped "impossible at defaults." Bake an automated solvability check
-   (a headless solver sampling placements) into the mission-authoring pipeline so this can't recur.
+The last night of every coast changes something (a new lane, a stronger or shifted current), so
+the chart that held yesterday has to be looked at again.
 
-## Status
-- ✅ Design concept-complete. ✅ Novel night core validated by spikes.
-- ▶ Building the real game per the phased plan, starting Phase 0 (PixiJS foundation + architecture boundary).
-- Spikes are throwaway references; they are not shipped.
+**The Long Watch** is endless: lanes open, traffic grows, and from the fourth night **new shoals
+rise overnight**, so a coast that was solved yesterday has a new weak point today and no two
+watches share a chart. Every third dawn
+offers one of two gifts. A flawless night relights a lantern. From the sixth night the crews tire:
+ships keep their course a little less long each night, so every watch ends. Fifteen nights earns *Keeper*.
+
+Every coast must pass the headless solver before it ships (`npm run solve`).
+
+## Art direction: the two-plate chart
+The coast is a printed sea chart with two plates. The **day plate** is a real Admiralty-style
+chart. The **night plate** is the same chart overprinted in deep teal ink. A lamp does not add
+glow: **it cuts the night plate away**, so inside the beam you see daytime. Shadow is simply
+where night was not removed. Real charts print lights in **magenta**, so that is our accent.
+
+| Day | | Night | |
+|---|---|---|---|
+| Deep water | `#EAF1EF` | Deep water | `#123440` |
+| Mid water | `#D2E6E8` | Mid water | `#173E4A` |
+| Shallows | `#B4D7DF` | Shallows | `#1D4A54` |
+| Shoal, foreshore | `#A7BF93` | Shoal, foreshore | `#23493F` |
+| Land | `#E2C67A` | Land | `#0B1E29` |
+| High ground | `#D1AE5C` | High ground | `#102834` |
+| Rock | `#8C7B5A` | Quiet line | `#6F9CA0` |
+| Colza | `#F4C20D` | Paper ink | `#E8EFE4` |
+| Ink | `#1D2B36` | | |
+| Magenta | `#A81E63` | Magenta | `#FF7DB4` |
+| Danger | `#C8371F` | Danger | `#FF7A5C` |
+
+Light = the day plate, warmed by `#FFF3CF`. Nothing else on screen is that pale at night, so
+light owns the eye. Night is teal, never black.
+
+- **Line** (at 1280 wide): coast 2, contours 0.75, hachures 1, lane 1.25, course line 2.25, ship 1.5.
+- **Type**: Alegreya Sans. Names of water are italic, names of land upright and letter-spaced.
+- **Panels**: flat chart paper with a double rule border. Square corners, no blur, no shadow.
+- **Motion**: UI 160 ms ease-out. Dusk sweeps the night plate across from the west; dawn lifts
+  it. Reduced motion turns both into short fades.
+- **A drifting ship's wake bends with the current.** The bend is the explanation.
+- **Wrecks** are stamped on the chart with the real wreck symbol, for good.
+
+## Sound: the coast plays itself
+All synthesised. 60 bpm, one turn is one 8-beat bar in D dorian. A lamp sounds its note when its
+beam finds a ship, so lamps that alternate make a pattern and lamps in step clash together.
+Trouble is one bowed drone that rises with the worst drift. Everything heard is also visible.

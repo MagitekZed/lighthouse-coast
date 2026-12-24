@@ -5,6 +5,8 @@ import { defineConfig } from 'vitest/config';
 // The /spikes folder holds throwaway Canvas-2D prototypes and is intentionally
 // NOT part of the build graph — it is excluded so it can never ship.
 export default defineConfig({
+  // Relative, so a build works from any folder it is served from.
+  base: './',
   build: {
     target: 'es2022',
     rollupOptions: {

@@ -17,8 +17,8 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
-    "types": ["vite/client", "vitest/globals"]
+    "types": ["vite/client", "vitest/globals", "node"]
   },
-  "include": ["src", "vite.config.ts", "eslint.config.js"],
+  "include": ["src", "dev", "tools", "vite.config.ts", "eslint.config.js"],
   "exclude": ["node_modules", "dist", "spikes"]
 }

@@ -1,114 +1,57 @@
-# CLAUDE.md — Lighthouse Coast (build doc)
+# CLAUDE.md: Lighthouse Coast (build doc)
 
-> This doc is **build/architecture rules**. For *what the game is and why*, read
-> `DESIGN.md` (the canonical design record). Where this doc states a rule as
-> "inviolable", treat it as such — do not relax it without a deliberate decision.
+> Build and architecture rules. For *what the game is and why*, read `DESIGN.md`.
+> Every balance number lives in `src/game/tuning.ts`.
 
-## Project overview
+## Stack
+TypeScript (strict) + Vite, PixiJS v8 (WebGL only), DOM + CSS for the interface, WebAudio for
+sound, Vitest, ESLint. No game framework. The only asset is one font (Alegreya Sans, via npm).
 
-Lighthouse Coast is a calm, minimalist, code-driven browser game: you are a
-lighthouse keeper building and running a coast of sweeping lights to guide
-self-pathing ships to port through darkness, fog, and terrain shadow. Everything
-renders as primitives (lines, arcs, triangles, gradients); maps are coordinate
-data, not images. The signature mechanic is time-domain lighting — cones
-**sweep**, and terrain physically **occludes** light as a gameplay mechanic.
-See `DESIGN.md` for the full design.
+## The architecture boundary (inviolable, enforced by ESLint)
+- `src/game/**` is the simulation. It never imports Pixi, touches the DOM or audio, or imports
+  anything outside `src/game/`. It must run headless.
+- `src/render/**` is the only place that imports `pixi.js`.
+- Renderer, UI and audio **read** `Session` and `View` and never change them. The UI asks for
+  things through `Actions`. Only `src/app/controller.ts` writes to the session.
+- `src/game/light.ts` decides what is lit. The renderer draws the same emitters against the same
+  occluders; if the picture disagrees, the rule wins. Never read pixels back to decide anything.
+- The simulation steps at a fixed 1/60 s (`DT`), driven by the controller, never by Pixi.
 
-## Tech stack (locked)
-
-- **Language/build:** TypeScript + Vite. Real app entry is `index.html` at root.
-- **Renderer:** PixiJS v8 (2D WebGL). Pinned `pixi.js@^8` in `package.json`.
-- **No game framework, no ECS library.** Hand-rolled simulation.
-- **Tests:** Vitest. The simulation must be testable **headless** (Node env, no
-  canvas, no `pixi.js`).
-- **Lint:** ESLint (flat config), used to **enforce the architecture boundary**.
-
-## The architecture boundary (INVIOLABLE)
-
-Strict separation between the renderer-agnostic **simulation** and the **Pixi
-draw layer**:
-
-- `src/game/**` is the renderer-agnostic simulation. It must **NEVER** import
-  `pixi.js`, and must never import anything under `src/render/`. This is
-  enforced by an ESLint `no-restricted-imports` rule scoped to `src/game/**`
-  (see `eslint.config.js`). If it imports Pixi, lint fails. This has been
-  verified to fire.
-- `src/render/**` is the **only** place that imports `pixi.js`.
-- The **simulation owns its own clock**: a fixed-timestep accumulator in
-  `src/game/loop.ts` steps `update(state, dt)`. The Pixi `ticker` must **NOT**
-  advance the simulation.
-- The renderer exposes a single entry point: `PixiRenderer.draw(state, dt)`. It
-  **only reads** `Readonly<GameState>` and draws it; it **never mutates** state.
-  (Later phases add input callbacks that emit *intents* back to the game layer —
-  the renderer still never mutates state directly.)
-- The **lit-test is authoritative CPU logic** in `src/game/`. The renderer draws
-  the pretty shadow; if the visual ever disagrees with the test, the test wins.
-  Never read GPU pixels to decide lit-state.
-
-## Directory layout
-
+## Layout
 ```
 src/
-  game/                 renderer-agnostic simulation (NO pixi.js, ever)
-    types.ts            Vec2, OccluderEdge, Polygon
-    GameState.ts        authoritative state + createGameState() + update()
-    Occluder.ts         pure geometry: polygon -> edge list; segment math
-    loop.ts             fixed-timestep accumulator (owns sim stepping)
-    grid.ts             grid model + world<->cell helpers
-    maps/
-      demo.ts           hardcoded demo map (grid + coastline polygon)
-    *.test.ts           Vitest headless tests
-  render/               the ONLY place that imports pixi.js
-    PixiRenderer.ts     owns the Pixi Application, stage, layer containers; draws
-    transform.ts        world->screen transform (Pixi-free, testable)
-    layers/
-      GridLayer.ts      draws the grid
-      TerrainLayer.ts   draws the coastline polygons
-      ShipLayer.ts      (empty in P0)
-      LightLayer.ts     additive-blend container (blendMode 'add'); empty in P0
-      ShadowLayer.ts    (empty in P0)
-      UiLayer.ts        (empty in P0)
-  main.ts               composition root: wires loop -> renderer.draw(state)
-index.html              real app entry
-spikes/                 throwaway Canvas-2D prototypes — EXCLUDED from build
-DESIGN.md               canonical design doc
+  main.ts             composition root
+  app/                controller (input, clock, commands), save, attract, view (module contracts)
+  game/               the simulation
+    tuning.ts         every number            types.ts     shared types
+    world.ts          map -> geometry         geometry.ts  polygons, line of sight
+    light.ts          what is lit             ships.ts     how a ship sails, drifts, grounds
+    night.ts          one night               forecast.ts  the chart's verdict on tonight
+    build.ts          placement and prices    session.ts   day, dusk, night, dawn; economy
+    endless.ts        The Long Watch          maps/        one file per coast
+  render/             the chart: shaders, beams, symbols, day and night marks
+  ui/                 chart furniture: HUD, cards, reports, menus
+  audio/              the coast plays itself
+tools/                solver, planner, map previews
+dev/                  render.html and ui.html harnesses (dev server only)
+spikes/               the original prototypes, kept for history; not built
 ```
 
 ## Commands
+| Command | |
+|---|---|
+| `npm run dev` | Dev server on :5173. `window.coast` is the controller; `coast.advance(10)` skips 10 s |
+| `npm run build` | Typecheck, then build to `dist` |
+| `npm run typecheck` / `lint` / `test` | Run all three before committing |
+| `npm run solve <coast> [runs]` | Bots play a coast start to finish and check the shipping gates |
+| `npx vite-node tools/preview.ts <dir> [coast]` | PNG previews of the maps |
 
-| Command             | What it does                                              |
-| ------------------- | -------------------------------------------------------- |
-| `npm run dev`       | Vite dev server (default http://localhost:5173).         |
-| `npm run build`     | `tsc --noEmit` typecheck **then** `vite build` to `dist`.|
-| `npm run typecheck` | `tsc --noEmit` only.                                      |
-| `npm run test`      | Vitest (headless, `vitest run`).                         |
-| `npm run test:watch`| Vitest watch mode.                                        |
-| `npm run lint`      | ESLint over the repo (enforces the boundary rule).       |
-
-Run all of typecheck/test/lint/build green before committing.
-
-## Conventions
-
-- **Coordinates:** continuous world space, **y-down**, origin top-left (matches
-  the validated spikes). Terrain, occluders, ships and lights are all world-space.
-  Only **buildings** snap to the grid (later phases); the grid otherwise just
-  draws and supplies world<->cell helpers.
-- **Occluders:** terrain polygons are flattened to a flat `OccluderEdge[]`
-  (`{ax,ay,bx,by}`) at load via `Occluder.expandPolygons`. The lit-test's
-  clear-line-of-sight clause tests light->ship rays against this flat list.
-  (Buildings do NOT occlude to start — revisit later by appending their edges.)
-- **Comments:** minimal; explain non-obvious *why*, not *what*.
-
-## Entity-count caps (perf + readability — keep within these)
-
-- **Lighthouses:** ~8–12 on a map.
-- **Ships:** ~15–20 on screen at once.
-- All lighthouses sweep at the **identical** speed; phase is an emergent
-  *placement* choice (initial facing), not a per-light stat.
-
-## Spikes
-
-`spikes/` holds two throwaway Canvas-2D prototypes that validated the night core.
-They are intentionally **not** in the Vite build graph (`vite.config.ts` inputs
-only `index.html`) and are excluded from `tsconfig` and ESLint. Reference only;
-never import from them, never ship them.
+## Rules of thumb
+- **Changed a number, a rule or a map? Run the solver** on every coast it touches (they can run
+  side by side). A strong build and a light build flown by hand must both be able to win.
+- The forecast must run the real ship rule. Never give it a shortcut the night does not take.
+- World space is 1600 x 1000, y down. Buildings snap to 40u cells; everything else is continuous.
+- Coastlines are authored coarse and roughened at load, so collision, shadow and picture share
+  one shape.
+- Keep to about 10 lamps and 18 ships.
+- Comments explain a non-obvious *why*, briefly.

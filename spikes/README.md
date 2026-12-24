@@ -1,13 +1,9 @@
-# Spikes (throwaway references — NOT shipped)
+# Spikes (history, not shipped)
 
-Two Canvas-2D prototypes that validated the novel night core before the real
-build. They are **not** part of the Vite build graph (`vite.config.ts` inputs
-only the root `index.html`) and are excluded from `tsconfig` and ESLint. Keep
-them as references; do not import from them.
+The two Canvas-2D prototypes that came before the game. They are not built, linted or imported.
 
-- `spike.html` — the original sweeping-light + swept-shadow proof.
-- `gameplay-spike.html` — the placement/phase puzzle with scenarios, lanes,
-  occlusion and lit-test diagnostics. The demo map's headland coastline and the
-  occluder/lit-test math in `src/game/` are lifted from here.
+- `spike.html`: the first sweeping light and swept shadow.
+- `gameplay-spike.html`: the first placement puzzle, with lanes and a darkness timer.
 
-See `DESIGN.md` -> "Findings from prototype spikes" for what they validated.
+The rule they tested (a ship dies after a fixed time in the dark) was later replaced: measured, it
+made the timing of the lamps irrelevant. See "The core rule" in `DESIGN.md`.

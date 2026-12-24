@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import type { Building, BuildKind, LensKind } from './types';
+import { COST, JETTY_COST, LENS, MAX_BUOYS, MAX_LAMPS } from './tuning';
+import { fieldYield, harvest, quote, route, upkeep } from './build';
+import { buildWorld } from './world';
+import { lensPrice, newSession, place, refundFor, remove, setLens, type Session } from './session';
+import { at, building, coast } from './testkit';
+
+const w = buildWorld(coast({
+  reefs: [{ x: 620, y: 620, r: 40 }],
+  land: [...coast().land, [{ x: 200, y: 800 }, { x: 420, y: 800 }, { x: 420, y: 960 }, { x: 200, y: 960 }]],
+  ridges: [[{ x: 900, y: 40 }, { x: 1100, y: 40 }, { x: 1100, y: 160 }, { x: 900, y: 160 }]],
+}));
+
+describe('what may be built where', () => {
+  it('refuses with the reason', () => {
+    const why = (kind: BuildKind, col: number, row: number, has: Building[] = [], oil = 999) =>
+      quote(w, has, oil, kind, at(col, row)).refusal;
+    expect(why('lamp', 10, 12)).toBe('water');
+    expect(why('lamp', 25, 2)).toBe('ridge');
+    expect(why('buoy', 15, 15)).toBe('reef');
+    expect(why('buoy', 10, 3)).toBe('land');
+    expect(why('buoy', 10, 12)).toBeNull();
+    expect(why('lamp', 39, 5)).toBe('harbour');
+    expect(why('lamp', 40, 5)).toBe('chart');
+    expect(why('lamp', 5, -1)).toBe('chart');
+    expect(why('field', 5, 3)).toBe('meadow');
+    expect(why('field', 12, 3)).toBeNull();
+    const bells = Array.from({ length: MAX_BUOYS }, (_, i) => building('buoy', at(2 + i, 18)));
+    expect(why('buoy', 10, 12, bells.slice(1))).toBeNull();
+    expect(why('buoy', 10, 12, bells)).toBe('too-many');
+    const lamp = building('lamp', at(12, 3));
+    expect(why('field', 12, 3, [lamp])).toBe('taken');
+    expect(why('lamp', 13, 4, [lamp])).toBe('crowded');
+    expect(why('lamp', 14, 3, [lamp])).toBeNull();
+    expect(why('lamp', 14, 3, [], 20)).toBe('oil');
+    const many = Array.from({ length: MAX_LAMPS }, (_, i) => building('lamp', at(i * 2, 1)));
+    expect(why('lamp', 30, 5, many)).toBe('too-many');
+  });
+
+  it('prices track by distance, reuses what is laid, and bridges to islets by jetty', () => {
+    const q = quote(w, [], 999, 'lamp', at(34, 5));
+    expect(q).toMatchObject({ newTrack: 5, cost: COST.lamp + 5, jetty: false });
+    expect(q.path[0]).toEqual(at(39, 5));
+    expect(q.path.at(-1)).toEqual(at(34, 5));
+    const laid = { ...building('lamp', at(34, 5)), path: q.path };
+    expect(quote(w, [laid], 999, 'mirror', at(32, 5))).toMatchObject({ newTrack: 2, cost: COST.mirror + 2 });
+    expect(quote(w, [], 999, 'lamp', at(7, 21))).toMatchObject({ jetty: true, path: [], cost: COST.lamp + JETTY_COST });
+    const round = route(w, [], at(20, 2))!; // the ridge is in the way
+    expect(round.path.every((c) => w.ground[c.row * 40 + c.col] === 'land')).toBe(true);
+  });
+
+  it('counts harvest and upkeep', () => {
+    const f = [at(12, 3), at(13, 3), at(14, 3), at(18, 3)].map((c) => building('field', c));
+    expect(f.map((b) => fieldYield(f, b))).toEqual([4, 5, 4, 3]);
+    expect(harvest([...f, building('lamp', at(12, 2))])).toBe(16);
+    const lamps = (['standard', 'twin', 'long'] as const).map((l, i) => building('lamp', at(i * 3, 1), 0, l));
+    expect(upkeep(lamps)).toBe(2 + 4 + 3);
+  });
+});
+
+/** Let a night pass without playing it. */
+const tomorrow = (s: Session): Session => newSession(s.map, s.seed, {
+  ...s.dayStart, nightIndex: s.nightIndex + 1, oil: s.oil, buildings: structuredClone(s.buildings), nextId: s.nextId,
+});
+const fresh = () => newSession(coast());
+const total = (s: Session) => s.oil + s.buildings.reduce((a, b) => a + b.paid, 0);
+
+describe('refunds', () => {
+  it('give everything back the same day and half later', () => {
+    let s = fresh();
+    const b = place(s, 'lamp', at(34, 5))!;
+    expect(s.oil).toBe(200 - 25);
+    remove(s, b.id);
+    expect(s.oil).toBe(200);
+    place(s, 'lamp', at(34, 5));
+    s = tomorrow(s);
+    expect(refundFor(s, s.buildings[0]!)).toBe(12);
+    remove(s, s.buildings[0]!.id);
+    expect(s.oil).toBe(175 + 12);
+  });
+
+  it('never let track outlive the building that paid for it', () => {
+    const s = fresh();
+    const far = place(s, 'lamp', at(29, 5))!; // 20 + 10 track
+    const near = place(s, 'mirror', at(30, 5))!; // 12, on the lamp's track
+    expect(s.oil).toBe(200 - 30 - 12);
+    remove(s, far.id);
+    expect(s.oil).toBe(200 - 12 - 9); // nine cells still carry the mirror
+    expect(near.paid).toBe(21);
+    remove(s, near.id);
+    expect(s.oil).toBe(200);
+  });
+
+  it('keep the books straight whatever order a day is undone in', () => {
+    const spots: [BuildKind, number, number][] = [['lamp', 29, 5], ['mirror', 30, 5], ['lamp', 25, 5], ['mirror', 27, 6], ['lamp', 33, 3]];
+    for (let turn = 0; turn < 10; turn++) {
+      const s = fresh();
+      const made = spots.map(([k, c, r]) => place(s, k, at(c, r))!.id);
+      setLens(s, made[2]!, 'twin');
+      made.sort((a, b) => ((a * 7 + turn * 3) % 11) - ((b * 7 + turn * 3) % 11) || (turn % 2 ? a - b : b - a));
+      for (const id of made) {
+        remove(s, id);
+        expect(total(s)).toBe(200);
+      }
+      expect(s.oil).toBe(200);
+    }
+  });
+
+  it('cannot launder old spending through a new building', () => {
+    let s = fresh();
+    place(s, 'lamp', at(29, 5)); // 30
+    s = tomorrow(s);
+    const start = s.oil;
+    const m = place(s, 'mirror', at(30, 5))!;
+    remove(s, 1);
+    remove(s, m.id);
+    expect(s.oil).toBe(start + 15);
+  });
+});
+
+describe('lenses', () => {
+  const lenses: LensKind[] = ['standard', 'twin', 'long'];
+
+  it('cost their price, and trying them out is free until nightfall', () => {
+    let s = fresh();
+    const b = place(s, 'lamp', at(34, 5))!;
+    const oil = s.oil;
+    for (const l of ['twin', 'long', 'standard', 'long'] as const) setLens(s, b.id, l);
+    expect(s.oil).toBe(oil - LENS.long.cost);
+    setLens(s, b.id, 'standard');
+    expect(s.oil).toBe(oil);
+
+    // The same holds for a lens bought on a later day, removal included.
+    s = tomorrow(s);
+    const old = s.buildings[0]!;
+    setLens(s, old.id, 'twin');
+    expect(refundFor(s, old)).toBe(LENS.twin.cost + 12);
+    setLens(s, old.id, 'standard');
+    expect([s.oil, old.paid]).toEqual([oil, 25]);
+  });
+
+  it('sell for half once they have burned a night, and never for a profit', () => {
+    let s = fresh();
+    setLens(s, place(s, 'lamp', at(34, 5))!.id, 'twin');
+    s = tomorrow(s);
+    const b = s.buildings[0]!;
+    const start = s.oil;
+    expect(lensPrice(s, b, 'standard')).toBe(-7);
+    setLens(s, b.id, 'standard');
+    expect(lensPrice(s, b, 'twin')).toBe(7);
+    for (let i = 0; i < 30; i++) {
+      setLens(s, b.id, lenses[(i * 7 + (i >> 2)) % 3]!);
+      expect(s.oil).toBeLessThanOrEqual(start + 7);
+      expect(s.oil + refundFor(s, b)).toBeLessThanOrEqual(start + 19);
+    }
+    setLens(s, b.id, 'twin');
+    expect([s.oil, b.paid]).toEqual([start, 39]);
+  });
+
+  it('that came with the coast cannot be sold for oil', () => {
+    const s = newSession(coast({ preset: [{ kind: 'lamp', cell: at(34, 5), lens: 'twin' }] }));
+    const b = s.buildings[0]!;
+    expect(refundFor(s, b)).toBe(0);
+    setLens(s, b.id, 'standard');
+    expect([s.oil, b.paid]).toEqual([200, 0]);
+    setLens(s, b.id, 'twin');
+    expect([s.oil, b.paid]).toEqual([200, 0]);
+  });
+});

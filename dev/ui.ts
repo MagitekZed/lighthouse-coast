@@ -1,0 +1,178 @@
+// UI harness: every state of the interface over a flat stand-in chart, on a real session.
+// Pick a state from the list or the hash (dev/ui.html#dawn-gifts). window.frame(n) renders on demand.
+import type { Actions, Progress, View } from '../src/app/view';
+import type { HintDef, MapDef } from '../src/game/types';
+import { CAMPAIGN } from '../src/game/maps';
+import {
+  beginDay, hold, lightLamps, newSession, place, quoteAt, rehearse, remove, retryNight, setFacing, setLens, step, takeBoon, type Session,
+} from '../src/game/session';
+import { DT, WORLD_H, WORLD_W } from '../src/game/tuning';
+import { createUi } from '../src/ui/ui';
+
+const hints: HintDef[] = [
+  { night: 0, when: 'day', text: 'Red bars show where ships will strike. Build a lighthouse where it can see them.', at: { x: 860, y: 540 } },
+  { night: 0, when: 'placed', text: 'Drag the ring to choose where the light points at nightfall.', at: { x: 900, y: 340 } },
+  { night: 0, when: 'night', text: 'Press and hold on the water to turn the light.', at: { x: 420, y: 560 } },
+  { night: 0, when: 'aground', text: 'A ship is aground. Hold the light on it until it floats free.', at: { x: 700, y: 620 } },
+];
+const pts = (...n: number[]): { x: number; y: number }[] => Array.from({ length: n.length / 2 }, (_, i) => ({ x: n[i * 2]!, y: n[i * 2 + 1]! }));
+const rich: MapDef = {
+  land: [
+    pts(-10, -10, 1610, -10, 1610, 330, 1480, 300, 1300, 230, 1080, 250, 960, 370, 860, 390, 760, 280, 540, 210, 260, 260, -10, 220),
+    pts(420, 1010, 520, 860, 760, 810, 980, 870, 1080, 1010),
+  ],
+  ridges: [pts(560, 60, 760, 90, 740, 170, 580, 150)], meadows: [pts(1000, 40, 1300, 40, 1300, 180, 1000, 180)],
+  reefs: [{ x: 700, y: 640, r: 34 }, { x: 748, y: 660, r: 22 }, { x: 1160, y: 560, r: 30 }],
+  harbour: { col: 37, row: 6 }, lanes: [{ name: 'The Approach', points: pts(0, 600, 420, 560, 860, 530, 1220, 460, 1500, 306) }],
+  blurb: '', labels: [], stipend: 10, lives: 5, steadyLamps: 2, id: 'harness', name: 'Yellow Fields', opensAtNight: false, startOil: 160, hints,
+  unlocks: ['lamp', 'mirror', 'buoy', 'field', 'twin', 'long'], preset: [],
+  nights: [0, 1, 2, 3].map((i) => ({
+    ships: [{ lane: 0, kind: 'sloop' as const, count: 4 }, { lane: 0, kind: 'packet' as const, count: 2 }, { lane: 0, kind: 'freighter' as const, count: 2 }],
+    currentDir: 1.9, currentSpeed: 13, weather: (['clear', 'fog', 'gale', 'clear'] as const)[i]!,
+  })),
+};
+const endless: MapDef = { ...rich, id: 'harness-endless', name: 'The Long Watch', endless: true, hints: [] };
+
+const PLATES = {
+  day: { sea: '#D2E6E8', land: '#E2C67A', ridge: '#D1AE5C', reef: '#A7BF93', line: '#1D2B36' },
+  night: { sea: '#123440', land: '#0B1E29', ridge: '#102834', reef: '#23493F', line: '#6F9CA0' },
+};
+let session: Session = newSession(rich);
+let view: View;
+const progress: Progress = { marks: {}, unlocked: 0, bestNights: 0, bestHome: 0, underway: {}, resume: null };
+const freshView = (): View => ({
+  screen: 'play', tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null, reach: null,
+  paused: false, speed: 1, settings: { music: 0.7, effects: 0.8, reducedMotion: false, dimLight: false },
+});
+
+const toScreen = (p: { x: number; y: number }): { x: number; y: number; scale: number } => {
+  const scale = Math.min(innerWidth / WORLD_W, innerHeight / WORLD_H);
+  return { x: (innerWidth - WORLD_W * scale) / 2 + p.x * scale, y: (innerHeight - WORLD_H * scale) / 2 + p.y * scale, scale };
+};
+
+const run = (seconds: number): void => { for (let t = 0; t < seconds; t += DT) step(session, DT); };
+const until = (phase: Session['phase'], extra = 0): void => {
+  for (let i = 0; i < 60 * 900 && session.phase !== phase; i++) step(session, DT);
+  if (session.phase !== phase) throw new Error(`never reached ${phase}, stuck in ${session.phase}`);
+  run(extra);
+};
+const must = (b: unknown): void => { if (!b) throw new Error('the harness could not build there'); };
+function furnish(): void {
+  must(place(session, 'lamp', { col: 22, row: 8 }, 1.4));
+  must(place(session, 'lamp', { col: 17, row: 22 }, 4.6));
+  place(session, 'buoy', { col: 17, row: 13 });
+  place(session, 'field', { col: 27, row: 3 });
+  place(session, 'field', { col: 28, row: 3 });
+}
+const pick = (kind: string): void => { view.selected = session.buildings.find((b) => b.kind === kind)?.id ?? null; };
+const ghost = (col: number, row: number, facing = 1.5, kind: 'lamp' | 'mirror' = 'lamp'): void => {
+  const cell = { col, row };
+  const quote = quoteAt(session, kind, cell);
+  view.tool = kind;
+  view.ghost = { kind, cell, x: (col + 0.5) * 40, y: (row + 0.5) * 40, facing, quote, aiming: false, forecast: quote.refusal ? null : rehearse(session, kind, cell, facing) };
+};
+const veteran = (): Progress => Object.assign(progress, {
+  unlocked: 3, bestNights: 16, bestHome: 142, underway: {}, resume: { mapId: 'x', name: 'Yellow Fields', night: 3 },
+  marks: { [CAMPAIGN[0]!.id]: { kept: true, allHome: true, clockwork: true, steadyHand: true }, [CAMPAIGN[1]!.id]: { kept: true, allHome: true, clockwork: false, steadyHand: false } },
+});
+
+const STATES: Record<string, () => void> = {
+  title: () => { veteran(); view.screen = 'title'; },
+  'title-new': () => { view.screen = 'title'; },
+  'title-night': () => { veteran(); view.screen = 'title'; lightLamps(session); run(9); },
+  charts: () => { veteran(); view.screen = 'charts'; },
+  'charts-new': () => { view.screen = 'charts'; },
+  'day-empty': () => {},
+  'day-first': () => { session = newSession({ ...rich, name: 'First Light', unlocks: ['lamp'], startOil: 12 }); },
+  day: () => { furnish(); },
+  'day-fog': () => { furnish(); lightLamps(session); until('dawn'); beginDay(session); },
+  'card-lamp': () => { furnish(); pick('lamp'); },
+  'card-mirror': () => { furnish(); place(session, 'mirror', { col: 34, row: 5 }, 2); pick('mirror'); },
+  'card-field': () => { furnish(); pick('field'); },
+  'card-buoy': () => { furnish(); pick('buoy'); },
+  ghost: () => { ghost(22, 8); },
+  'ghost-refused': () => { ghost(16, 3); },
+  'ghost-edge': () => { ghost(39, 5); },
+  'ghost-south-east': () => { ghost(22, 8, 0.7); },
+  'ghost-mirror-dark': () => { ghost(22, 8, 1.5, 'mirror'); },
+  'ghost-under': () => { ghost(23, 22); },
+  dusk: () => { furnish(); lightLamps(session); run(1.5); },
+  night: () => { furnish(); lightLamps(session); run(6); },
+  'night-late': () => { furnish(); lightLamps(session); run(48); view.speed = 2; },
+  'night-aground': () => { lightLamps(session); for (let i = 0; i < 60 * 300 && !session.night?.ships.some((s) => s.state === 'aground'); i++) step(session, DT); },
+  'night-dry': () => { furnish(); lightLamps(session); run(4); for (let i = 0; i < 60 * 400 && session.oil > 0; i++) { hold(session, { x: 500, y: 560 }); step(session, DT); } },
+  dawn: () => { furnish(); lightLamps(session); until('dawn', 4.5); },
+  'dawn-counting': () => { furnish(); lightLamps(session); until('dawn', 3.1); },
+  'dawn-lost': () => { session = newSession({ ...rich, lives: 12 }); lightLamps(session); until('dawn', 4.5); },
+  'dawn-gifts': () => { session = newSession({ ...endless, lives: 8 }); session.lives = 60; for (let i = 0; i < 3; i++) { if (i === 2) session.lives = 6; if (i > 0) beginDay(session); if (i === 0) furnish(); lightLamps(session); until('dawn', 4.5); } },
+  won: () => { session = newSession({ ...rich, nights: rich.nights.slice(0, 1), id: CAMPAIGN[0]!.id, name: 'First Light' }); furnish(); lightLamps(session); until('won', 4.5); },
+  lost: () => { session.lives = 2; lightLamps(session); until('lost', 4); },
+  'lost-endless': () => { session = newSession(endless); session.lives = 2; lightLamps(session); until('lost', 4); },
+  paused: () => { furnish(); lightLamps(session); run(12); view.paused = true; },
+  'paused-day': () => { furnish(); view.paused = true; },
+};
+
+let lastPlate = '';
+function drawChart(): void {
+  const plate = document.getElementById('ui')!.dataset['plate'] === 'night' ? 'night' : 'day';
+  if (plate === lastPlate) return;
+  lastPlate = plate;
+  const c = PLATES[plate];
+  document.body.style.background = c.sea;
+  const d = (ps: Session['world']['land']): string => ps.map((p) => `M${p.map((q) => `${q.x} ${q.y}`).join('L')}Z`).join('');
+  const w = session.world;
+  document.getElementById('chart')!.innerHTML = `<g stroke="${c.line}" stroke-width="2"><path d="${d(w.land)}" fill="${c.land}"/><path d="${d(w.ridges)}" fill="${c.ridge}"/>`
+    + w.reefs.map((r) => `<circle cx="${r.x}" cy="${r.y}" r="${r.r}" fill="${c.reef}"/>`).join('')
+    + `<path d="M${w.lanes[0]!.points.map((p) => `${p.x} ${p.y}`).join('L')}" fill="none"/></g>`
+    + (plate === 'night' ? '<path d="M900 340L1300 480L1230 610Z" fill="#fff3cf"/><path d="M620 900L120 300L300 180Z" fill="#fff3cf"/>' : '');
+}
+
+const actions: Actions = {
+  openCharts: () => { view.screen = 'charts'; view.paused = false; },
+  openTitle: () => { view.screen = 'title'; },
+  playMap: (map) => { session = newSession(map); view = freshView(); },
+  resume: () => { session = newSession(rich); view = freshView(); },
+  chooseTool: (kind) => { view.tool = kind; view.selected = null; view.ghost = null; },
+  select: (id) => { view.selected = id; },
+  setLens: (id, lens) => { setLens(session, id, lens); },
+  remove: (id) => { remove(session, id); view.selected = null; },
+  turn: (id, by) => { const b = session.buildings.find((x) => x.id === id); if (b) setFacing(session, id, b.facing + by); },
+  lightLamps: () => { lightLamps(session); view.selected = null; view.tool = null; view.ghost = null; },
+  beginDay: () => { beginDay(session); },
+  takeBoon: (id) => { takeBoon(session, id); },
+  retryNight: () => { session = retryNight(session); view.paused = false; },
+  restartCoast: () => { session = newSession(session.map); view.paused = false; },
+  setPaused: (p) => { view.paused = p; },
+  setSpeed: (n) => { view.speed = n; },
+  setSettings: (next) => { Object.assign(view.settings, next); },
+};
+const ui = createUi(document.getElementById('ui')!, actions, toScreen);
+
+function frame(steps = 0): void {
+  for (let i = 0; i < steps && !view.paused; i++) step(session, DT);
+  ui.update(session, view, progress);
+  drawChart();
+}
+const select = document.getElementById('states') as HTMLSelectElement;
+select.append(...Object.keys(STATES).map((k) => new Option(k)));
+function enter(): void {
+  const name = location.hash.slice(1) || 'title';
+  session = newSession(rich);
+  view = freshView();
+  Object.assign(progress, { marks: {}, unlocked: 0, bestNights: 0, bestHome: 0, resume: null });
+  STATES[name]?.();
+  select.value = name;
+  frame();
+}
+select.addEventListener('change', () => { location.hash = select.value; });
+addEventListener('hashchange', enter);
+enter();
+Object.assign(window, { frame, dev: { states: Object.keys(STATES), get session() { return session; }, get view() { return view; } } });
+
+let last = performance.now();
+const loop = (now: number): void => {
+  if (!new URLSearchParams(location.search).has('still')) frame(Math.min(12, Math.round((now - last) / 1000 / DT)) * view.speed);
+  last = now;
+  requestAnimationFrame(loop);
+};
+requestAnimationFrame(loop);

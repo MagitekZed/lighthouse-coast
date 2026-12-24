@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import type { Building } from './types';
+import { PERIOD } from './tuning';
+import { forecastNight } from './forecast';
+import { buildWorld } from './world';
+import { at, building, calm, coast, nightWith, reefAt, run } from './testkit';
+
+const TIGHT = 14;
+const tight = buildWorld(coast({ reefs: reefAt(TIGHT) }));
+const wide = buildWorld(coast({ reefs: reefAt(60) }));
+const lamp = (col: number, facing: number, lens: Building['lens'] = 'standard') => building('lamp', at(col, 6), facing, lens);
+const trouble = (w: typeof tight, b: Building[], def = calm()) => forecastNight(w, b, def).trouble;
+
+describe('the coast is a clock', () => {
+  it('one lamp cannot hold a tight reef, whatever its phase, but is enough for a wide one', () => {
+    for (let k = 0; k < 8; k++) {
+      const one = [lamp(15, (k * Math.PI) / 4)];
+      expect(trouble(tight, one)).toBeGreaterThan(0.2);
+      expect(trouble(wide, one)).toBe(0);
+    }
+  });
+
+  it('two lamps out of step hold it; two in step do nothing for each other', () => {
+    for (let k = 0; k < 8; k++) {
+      const f = (k * Math.PI) / 4;
+      expect(trouble(tight, [lamp(15, f), lamp(17, f + Math.PI)])).toBe(0);
+      expect(trouble(tight, [lamp(15, f), lamp(17, f)])).toBeGreaterThan(0.2);
+    }
+  });
+
+  it('a twin lens fixes the rhythm alone', () => {
+    expect(trouble(tight, [lamp(16, 1, 'twin')])).toBe(0);
+  });
+});
+
+describe('forecast', () => {
+  it('paints open water safe, dashed where the course is lost', () => {
+    const f = forecastNight(buildWorld(coast()), [], calm());
+    const { buckets, marks } = f.lanes[0]!;
+    expect([f.trouble, marks.length, f.ships]).toEqual([0, 0, 4]);
+    expect(buckets[2]!.known).toBe(1);
+    expect(buckets[30]!.known).toBe(0);
+    expect(buckets.every((b) => b.ground === 0)).toBe(true);
+  });
+
+  it('agrees with real nights', () => {
+    const cases: [typeof tight, Building[]][] = [
+      [tight, []],
+      [tight, [lamp(15, 0)]],
+      [tight, [lamp(15, 0), lamp(17, 1)]],
+      [tight, [lamp(15, 2), lamp(17, 2 + Math.PI)]],
+      [wide, [lamp(17, 3)]],
+      [tight, [lamp(15, 1), building('mirror', at(19, 6), Math.PI / 2)]],
+    ];
+    const N = 32;
+    for (const [w, set] of cases) for (const kind of ['sloop', 'packet', 'freighter'] as const) {
+      const def = calm({ ships: [{ lane: 0, kind, count: 1 }] });
+      // One ship for each 32nd of a turn, nobody lending a hand.
+      const arrivals = Array.from({ length: N }, (_, i) => ({ t: i * (PERIOD + PERIOD / N), lane: 0, kind }));
+      const n = nightWith(set, def, arrivals);
+      const struck = new Set<number>();
+      run(w, n, set, Infinity, () => {
+        for (const s of n.ships) if (s.scraped) struck.add(s.id);
+        n.events = [];
+      });
+      expect(Math.abs(struck.size / N - forecastNight(w, set, def).trouble)).toBeLessThanOrEqual(1 / 16);
+    }
+  });
+
+  it('knows the weather, the tide and the lamps left without oil', () => {
+    const snare = buildWorld(coast({ reefs: [{ x: 500, y: 585, r: 40 }] }));
+    const far = [building('lamp', at(10, 3), 1), building('lamp', at(12, 3), 1 + Math.PI)];
+    expect(trouble(snare, far)).toBe(0);
+    expect(trouble(snare, far, calm({ weather: 'fog' }))).toBe(4);
+    expect(trouble(snare, far.map((b) => ({ ...b, fuelled: false })))).toBe(4);
+    expect(trouble(snare, [], calm({ currentDir: -Math.PI / 2, currentSpeed: 4 }))).toBe(0);
+    expect(trouble(snare, [building('buoy', at(9, 13))], calm({ weather: 'fog' }))).toBe(0);
+  });
+
+  it('leaves its inputs alone and repeats itself exactly', () => {
+    const set = [lamp(15, 1), building('mirror', at(19, 6), 1), building('buoy', at(12, 13))];
+    const before = JSON.stringify(set);
+    expect(forecastNight(tight, set, calm())).toEqual(forecastNight(tight, set, calm()));
+    expect(JSON.stringify(set)).toBe(before);
+  });
+});

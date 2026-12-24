@@ -1,0 +1,107 @@
+// How a ship sails. Darkness never hurts a ship: rock does. A lit ship knows its
+// course for a few seconds; when that runs out, the current carries it off.
+import type { Ship, ShipKind } from './types';
+import {
+  DRIFT_RAMP, ENTRY_FIX, FOUNDER, HULL, LOST_SPEED, PILOT, RECOVER, REFLOAT_FADE, SHIP,
+} from './tuning';
+import { angleDiff } from './geometry';
+import { hazardDistance, laneAt, laneHeading, type World } from './world';
+
+export interface Sea {
+  readonly currentX: number;
+  readonly currentY: number;
+  readonly fixTime: number;
+}
+
+export function makeShip(w: World, id: number, kind: ShipKind, lane: number): Ship {
+  const p = laneAt(w.lanes[lane]!, 0);
+  const h = laneHeading(w.lanes[lane]!, 0);
+  return {
+    id, kind, lane, state: 'sailing', s: 0, offX: 0, offY: 0,
+    x: p.x, y: p.y, heading: h, px: p.x, py: p.y, pHeading: h,
+    fix: ENTRY_FIX, lostFor: 0, lit: false, heard: false,
+    groundT: 0, refloatT: 0, scraped: false, returning: false, goneFor: 0,
+  };
+}
+
+export const isPiloted = (w: World, ship: Ship): boolean => ship.s >= w.lanes[ship.lane]!.length - PILOT;
+
+/** Advance one ship. `ship.lit` and `ship.heard` must already be set for this step. */
+export function stepShip(w: World, sea: Sea, ship: Ship, dt: number): void {
+  ship.px = ship.x;
+  ship.py = ship.y;
+  ship.pHeading = ship.heading;
+  const underWay = ship.state === 'sailing';
+  sail(w, sea, ship, dt);
+  if (!underWay) return;
+
+  // The hull points where it is steering; a lost ship yaws toward the drift.
+  const course = laneHeading(w.lanes[ship.lane]!, ship.s);
+  const moved = Math.atan2(ship.y - ship.py, ship.x - ship.px);
+  const want = course + angleDiff(moved, course) * 0.7;
+  ship.heading += angleDiff(want, ship.heading) * Math.min(1, 3 * dt);
+}
+
+/** The rule itself: everything but the way the hull points, which the forecast never needs. */
+export function sail(w: World, sea: Sea, ship: Ship, dt: number): void {
+  const spec = SHIP[ship.kind];
+  const lane = w.lanes[ship.lane]!;
+
+  if (ship.state === 'aground') {
+    ship.groundT += dt;
+    ship.refloatT = ship.lit ? ship.refloatT + dt : Math.max(0, ship.refloatT - REFLOAT_FADE * dt);
+    if (ship.refloatT >= spec.refloat) {
+      ship.state = 'sailing';
+      ship.returning = true;
+      ship.fix = sea.fixTime;
+      ship.lostFor = 0;
+    } else if (ship.groundT >= FOUNDER) {
+      ship.state = 'foundered';
+    }
+    return;
+  }
+  if (ship.state !== 'sailing') return;
+
+  const piloted = isPiloted(w, ship);
+  if (ship.lit || ship.heard || piloted) ship.fix = Math.max(ship.fix, sea.fixTime);
+  else if (!ship.returning) ship.fix = Math.max(0, ship.fix - dt);
+
+  ship.lostFor = ship.fix > 0 ? 0 : ship.lostFor + dt;
+  const hold = Math.min(1, ship.lostFor / DRIFT_RAMP);
+
+  let off = 0;
+  if (hold > 0) {
+    ship.offX += sea.currentX * hold * dt;
+    ship.offY += sea.currentY * hold * dt;
+  } else {
+    off = Math.sqrt(ship.offX * ship.offX + ship.offY * ship.offY);
+    const back = Math.min(off, RECOVER * (ship.returning ? 1.6 : 1) * dt);
+    if (off > 0) {
+      ship.offX -= (ship.offX / off) * back;
+      ship.offY -= (ship.offY / off) * back;
+    }
+    off -= back;
+  }
+
+  const way = spec.speed * (1 - (1 - LOST_SPEED) * hold) * (ship.returning ? 0.4 : 1);
+  ship.s = Math.min(lane.length, ship.s + way * dt);
+  const p = laneAt(lane, ship.s);
+  ship.x = p.x + ship.offX;
+  ship.y = p.y + ship.offY;
+
+  if (piloted) {
+    if (off < 4) ship.returning = false;
+    // A ship that drifted wide is brought all the way in to the quay before it pays.
+    if (ship.s >= lane.length - 1 && off < 4) ship.state = 'home';
+    return;
+  }
+  const onRock = hazardDistance(w, ship.x, ship.y) < HULL;
+  if (ship.returning) {
+    if (off < 4 && !onRock) ship.returning = false;
+  } else if (onRock) {
+    ship.state = 'aground';
+    ship.groundT = 0;
+    ship.refloatT = 0;
+    ship.scraped = true;
+  }
+}
