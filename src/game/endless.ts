@@ -5,6 +5,7 @@ import { rng } from './rng';
 import { rulesOf, type Rules } from './rules';
 import { hazardDistance, laneAt, laneHeading, type World } from './world';
 import type { Session } from './session';
+import type { Taken } from './gifts';
 
 export type BoonId = 'casks' | 'lantern' | 'patron' | 'crews' | 'wicks' | 'arms';
 export interface Boon {
@@ -14,11 +15,6 @@ export interface Boon {
   readonly now?: (s: Session) => void;
   /** What it changes from then on. */
   readonly rules?: (r: Rules) => Partial<Rules>;
-}
-/** A gift taken, and the night whose dawn brought it. */
-export interface Gift {
-  readonly id: BoonId;
-  readonly night: number;
 }
 export const BOONS: Readonly<Record<BoonId, Boon>> = {
   casks: { name: 'Salvaged casks', text: '+30 oil, now', now: (s) => { s.oil += 30; } },
@@ -30,12 +26,11 @@ export const BOONS: Readonly<Record<BoonId, Boon>> = {
 };
 
 /** The rules on this night: the coast's own, then what each morning and each gift has changed, in the order it happened. */
-export function rulesFor(map: MapDef, gifts: readonly Gift[], night: number): Rules {
+export function boonRules(map: MapDef, gifts: readonly Taken[], night: number): Rules {
   let r = rulesOf(map);
-  if (!map.endless) return r;
   for (let i = 0; i <= night; i++) {
     if (i >= TIRING_FROM) r = { ...r, fixTime: Math.max(0, r.fixTime - TIRING) };
-    for (const g of gifts) if (g.night === i) r = { ...r, ...BOONS[g.id].rules?.(r) };
+    for (const g of gifts) if (g.night === i) r = { ...r, ...BOONS[g.id as BoonId].rules?.(r) };
   }
   return r;
 }

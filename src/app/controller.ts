@@ -2,6 +2,8 @@
 // what happened. The only module that writes to the session.
 import type { BuildKind, Building, Cell, MapDef, Ship, Vec2 } from '../game/types';
 import { CELL, DT, TAU, WORLD_H, WORLD_W } from '../game/tuning';
+import { angleDiff } from '../game/geometry';
+import { matchesFor } from '../game/light';
 import { cellAt, worksAt } from '../game/world';
 import { pickLamp } from '../game/night';
 import { CAMPAIGN, LONG_WATCH, mapById } from '../game/maps';
@@ -11,9 +13,9 @@ import { allowedPrint, FIRST_PRINT, type PrintId } from '../themes/prints';
 import { attractSession } from './attract';
 import type { Dresser } from './dresser';
 import { beatsOf, type Beat, type Part } from './leaving';
-import { load, loadRun, openSlots, restore, saveDay, type SaveFile, type Saved } from './save';
+import { dropOldRun, load, loadRun, openSlots, restore, saveDay, type SaveFile, type Saved } from './save';
 import {
-  grabRadius, handleReach, nextUp, offBuilding, runInPlay, type Actions, type IAudio, type IRenderer, type IUi, type Screen, type UiSound, type View,
+  grabRadius, handleReach, nextUp, offBuilding, offering, runInPlay, type Actions, type IAudio, type IRenderer, type IUi, type Screen, type UiSound, type View,
 } from './view';
 import { watchOf, withWatch } from './watches';
 
@@ -30,8 +32,13 @@ const STILL = { near: 14, finger: 8 };
 const LEAD = 140;
 /** Seconds between saves of a run while a night runs. */
 const SAVE_EVERY = 2;
-/** The button that skips the count on leaving a coast then sails on: a double click must not do both. */
+/**
+ * The button that skips the count on leaving a coast then sails on, and on a phone those that begin a day,
+ * take a gift or sail on lie where the lamps are lit: a double press must not do both.
+ */
 const SETTLE = 0.4;
+/** An aim this near the bearing that makes a matched pair settles on it, in stops. */
+const SETTLES = 1.5;
 const COUNT_SOUND: Readonly<Record<Part, UiSound>> = {
   income: 'tick', oil: 'cask', kept: 'cask', ship: 'coin', lantern: 'lantern', behind: 'tick', ahead: 'solved',
 };
@@ -66,21 +73,24 @@ export class Controller {
   private lead = 0;
   /** Lamp grabbed directly at night: aim only once the pointer leaves the tower. */
   private grabbed: Building | null = null;
+  /** The lamp grabbed has been in hand since this press began. Running dry ends that: it takes another press. */
+  private took = false;
   /** Keyboard play: the pointer rides on this ship. */
   private following: number | null = null;
   private sinceSave = 0;
-  /** What is told on leaving a coast; empty at any other time. Then seconds since the last of it. */
+  /** What is told on leaving a coast; empty at any other time. Then seconds since the last of it, or since a day began. */
   private beats: readonly Beat[] = [];
-  private settled = 0;
+  private settled = SETTLE;
 
   constructor() {
+    dropOldRun();
     this.attract = attractSession(LONG_WATCH);
     this.session = this.attract;
     this.view = {
       screen: 'title', tool: null, ghost: null, selected: null, hover: null, aiming: false,
       pointer: null, reach: null, paused: false, speed: 1, settings: this.save.settings,
       print: allowedPrint(this.save.settings.print, this.save.progress),
-      run: loadRun(this.slots.run), count: Infinity, unsaved: false,
+      run: loadRun(this.slots.run), count: Infinity, choice: null, aside: false, unsaved: false,
     };
   }
 
@@ -95,7 +105,7 @@ export class Controller {
       if (map) this.open(map);
     },
     chooseTool: (kind) => {
-      if (this.session.phase !== 'day') return;
+      if (!game.canWork(this.session)) return;
       this.press = null;
       this.placing = false;
       this.view.tool = this.view.tool === kind ? null : kind;
@@ -115,21 +125,44 @@ export class Controller {
     },
     turn: (id, by) => {
       const b = this.session.buildings.find((x) => x.id === id);
-      if (b) this.changeBuild(() => { game.setFacing(this.session, id, snap(b.facing + by, false)); return true; }, 'tick');
+      if (!b) return;
+      // The first match on the way is where it stops: a press of the button turns further than a match is wide.
+      const met = matchesFor(b, this.session.buildings, this.session.rules)
+        .map((f) => angleDiff(f, b.facing)).filter((d) => d * by > 1e-6 && Math.abs(d) < Math.abs(by));
+      const to = met.length > 0 ? b.facing + Math.sign(by) * Math.min(...met.map(Math.abs)) : snap(b.facing + by, false);
+      this.changeBuild(() => { game.setFacing(this.session, id, to); return true; }, 'tick');
     },
+    setCounter: (id, counter) => { this.changeBuild(() => game.setCounter(this.session, id, counter), 'tick'); },
+    lash: () => this.tieLamp(),
     lightLamps: () => {
-      if (this.session.phase !== 'day') return;
+      if (!game.canWork(this.session) || this.settled < SETTLE) return;
       this.clearDay();
       game.lightLamps(this.session);
       if (this.run) this.saveRun();
       this.audio.play('dusk');
     },
-    beginDay: () => { game.beginDay(this.session); this.view.speed = 1; },
-    takeBoon: (id) => {
-      game.takeBoon(this.session, id);
+    beginDay: () => {
+      game.beginDay(this.session);
+      this.view.speed = 1;
+      this.settled = 0;
+    },
+    choose: (id) => {
+      if (!this.session.boons.includes(id)) return;
+      this.view.choice = id;
+      this.view.aside = false;
+      this.audio.play('press');
+    },
+    takeGift: () => {
+      const { choice } = this.view;
+      if (!choice || !this.session.boons.includes(choice)) return;
+      game.takeBoon(this.session, choice);
+      this.clearOffer();
+      this.settled = 0;
+      if (this.session.phase === 'dawn') this.actions.beginDay();
       this.keep();
       this.audio.play('place');
     },
+    setAside: (aside) => { this.view.aside = aside && this.session.boons.length > 0; },
     // A run gives no second tries.
     retryNight: () => { if (!this.run) this.begin(game.retryNight(this.session)); },
     restartCoast: () => { if (!this.run) this.begin(game.newSession(this.session.map, this.seedFor(this.session.map))); },
@@ -163,6 +196,7 @@ export class Controller {
       const { run } = this;
       if (!run || this.beats.length > 0 || this.settled < SETTLE || !nextCoast(run)) return;
       this.begin(run.session);
+      this.settled = 0;
     },
     tell: (note) => {
       if (this.save.progress.told.includes(note)) return;
@@ -452,6 +486,7 @@ export class Controller {
     this.lastPhase = session.phase;
     this.accumulator = 0;
     this.clearDay();
+    this.clearOffer();
     Object.assign(this.view, { screen: 'play', paused: false, speed: 1, reach: null });
     this.keep();
     if (session.phase !== 'night') this.audio.play(session.phase !== 'dusk' ? 'dawn' : 'dusk');
@@ -475,6 +510,10 @@ export class Controller {
     this.press = null;
     this.placing = false;
     this.aimDirty = false;
+  }
+
+  private clearOffer(): void {
+    Object.assign(this.view, { choice: null, aside: false });
   }
 
   /** Run a build command, with the right sound, and note when it settles the chart. */
@@ -540,7 +579,7 @@ export class Controller {
   private point(p: Vec2 | null): void {
     const { view } = this;
     view.pointer = p;
-    if (view.screen !== 'play' || this.session.phase !== 'day') return;
+    if (view.screen !== 'play' || !game.canWork(this.session)) return;
     if (!p) {
       if (this.press === null) { view.ghost = null; view.hover = null; }
       return;
@@ -587,6 +626,15 @@ export class Controller {
     return Math.hypot(dx, dy) < still ? null : snap(Math.atan2(dy, dx), this.freeAim);
   }
 
+  /** The aim itself, or the bearing beside it that would make a matched pair. */
+  private matched(b: Parameters<typeof matchesFor>[0], facing: number): number {
+    if (this.freeAim) return facing;
+    const { buildings, rules } = this.session;
+    const off = (f: number): number => Math.abs(angleDiff(f, facing));
+    const best = matchesFor(b, buildings, rules).sort((p, q) => off(p) - off(q))[0];
+    return best !== undefined && off(best) < (SETTLES * TAU) / AIM_STOPS ? best : facing;
+  }
+
   /** At most once per frame: each aim change re-runs the forecast. */
   private applyAim(): void {
     this.aimDirty = false;
@@ -595,12 +643,14 @@ export class Controller {
     if (!p) return;
     if (view.ghost?.aiming) {
       const g = view.ghost;
-      const facing = this.dragged(g, p);
+      const to = this.dragged(g, p);
+      // Before it is dragged it is only a press, and faces as it did.
+      const facing = to === null || to === this.began ? to : this.matched({ id: this.session.nextId, kind: g.kind, lens: 'standard', facing: to, fuelled: true }, to);
       if (facing !== null && facing !== g.facing) this.makeGhost(g.kind, g.cell, facing, true);
     } else if (view.aiming) {
       const b = this.session.buildings.find((x) => x.id === view.selected);
       if (!b || Math.hypot(p.x - b.x, p.y - b.y) < 14) return;
-      const facing = snap(Math.atan2(p.y - b.y, p.x - b.x), this.freeAim);
+      const facing = this.matched(b, snap(Math.atan2(p.y - b.y, p.x - b.x), this.freeAim));
       const now = ((facing % TAU) + TAU) % TAU;
       if (Math.abs(now - b.facing) > 1e-6) {
         this.changeBuild(() => { game.setFacing(this.session, b.id, facing); return true; }, 'tick');
@@ -610,6 +660,7 @@ export class Controller {
 
   private pressDay(p: Vec2): void {
     const { view } = this;
+    if (!game.canWork(this.session)) return;
     this.from = p;
     this.lead = 0;
     if (view.tool) {
@@ -658,6 +709,7 @@ export class Controller {
   private pressNight(p: Vec2): void {
     this.following = null;
     this.from = p;
+    this.took = false;
     this.grabbed = this.lampAt(p);
     if (!this.grabbed) game.hold(this.session, p);
   }
@@ -680,15 +732,37 @@ export class Controller {
       if (!g) {
         // Keep an existing hold on target; never start a new one after running dry.
         if (s.night.hold) game.hold(s, p);
-      } else if (offBuilding(g, p) > GRAB.near && (s.night.hold || Math.hypot(p.x - this.from.x, p.y - this.from.y) > this.still(p))) {
+      } else if (offBuilding(g, p) > GRAB.near && (s.night.hold || (!this.took && this.moved(p)))) {
         game.hold(s, p, g.id);
+        this.took ||= s.night.hold !== null;
       }
     }
     const held = s.night.hold;
     const e = held && s.night.emitters.find((x) => x.id === held.emitter);
     // Over a tower the pointer takes that lamp; it does not send light to its foot.
-    const best = p && !this.grabbed && !this.lampAt(p) ? pickLamp(s.world, s.night.emitters, p) : null;
+    const best = p && !this.grabbed && !this.lampAt(p) ? pickLamp(s.world, s.night, p) : null;
     view.reach = e ? { emitter: e, clear: true } : best;
+  }
+
+  private moved(p: Vec2): boolean {
+    return Math.hypot(p.x - this.from.x, p.y - this.from.y) > this.still(p);
+  }
+
+  /** Leave the lamp in hand tied where it points. The press that held it has done its work. */
+  private tieLamp(): boolean {
+    if (!game.lash(this.session)) return false;
+    this.press = null;
+    this.grabbed = null;
+    this.following = null;
+    return true;
+  }
+
+  /** Give the tied lamp back to the clockwork, if this is its tower. */
+  private untie(p: Vec2): void {
+    const tied = this.session.night?.lashed;
+    if (!tied || this.lampAt(p)?.id !== tied.emitter) return;
+    game.loose(this.session);
+    this.audio.play('press');
   }
 
   private letGo(): void {
@@ -724,7 +798,7 @@ export class Controller {
 
   // ── Listeners ──────────────────────────────────────────────────────────────
   private listen(mount: HTMLElement): void {
-    const at = (e: PointerEvent): Vec2 => {
+    const at = (e: MouseEvent): Vec2 => {
       const r = mount.getBoundingClientRect();
       return this.renderer.toWorld(e.clientX - r.left, e.clientY - r.top);
     };
@@ -732,7 +806,10 @@ export class Controller {
 
     mount.addEventListener('pointerdown', (e) => {
       this.audio.unlock();
-      if (!playing() || e.button !== 0 || this.press !== null) return;
+      if (!playing()) return;
+      // A second finger anywhere ties the lamp that the first is holding.
+      if (e.pointerType === 'touch' && typeof this.press === 'number') return void this.tieLamp();
+      if (e.button !== 0 || this.press !== null) return;
       mount.setPointerCapture(e.pointerId);
       this.press = e.pointerId;
       this.freeAim = e.shiftKey;
@@ -750,6 +827,8 @@ export class Controller {
     mount.addEventListener('pointerup', (e) => {
       if (this.press !== e.pointerId) return;
       if (this.session.phase === 'day') this.releaseDay();
+      // A tap on the tower of the tied lamp, with nothing taken in hand.
+      if (this.grabbed && !this.took && !this.moved(at(e))) this.untie(at(e));
       this.letGo();
     });
     mount.addEventListener('pointercancel', (e) => {
@@ -760,6 +839,10 @@ export class Controller {
       this.letGo();
     });
     mount.addEventListener('pointerleave', () => { if (this.press === null) this.point(null); });
+    // While one button is down, pressing another is no new `pointerdown`: only the mouse says so.
+    mount.addEventListener('mousedown', (e) => {
+      if (e.button === 2 && playing() && this.session.phase === 'night' && !this.tieLamp()) this.untie(at(e));
+    });
     mount.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       if (this.view.tool) this.actions.chooseTool(null);
@@ -795,6 +878,7 @@ export class Controller {
     }
     if (e.key === 'Escape') {
       if (view.paused) actions.setPaused(false);
+      else if (s.map.run && offering(s, view) && !view.aside) actions.setAside(true);
       else if (view.tool) actions.chooseTool(null);
       else if (view.selected !== null) actions.select(null);
       else actions.setPaused(true);
@@ -802,7 +886,9 @@ export class Controller {
     }
     if (view.paused) return;
     if (e.key === 'p' || e.key === 'P') return actions.setPaused(true);
-    if (s.phase === 'day') {
+    if (s.boons.length > 0) {
+      if (offering(s, view)) this.keyOffer(e, onButton);
+    } else if (s.phase === 'day') {
       const kinds = (['lamp', 'mirror', 'buoy', 'field'] as const).filter((k) => game.canUse(s, k));
       const kind = kinds[Number(e.key) - 1];
       if (kind) actions.chooseTool(kind);
@@ -814,6 +900,7 @@ export class Controller {
     } else if (s.phase === 'dusk' || s.phase === 'night') {
       if (e.key === '1' || e.key === '2' || e.key === '3') actions.setSpeed(Number(e.key) as 1 | 2 | 3);
       if (e.key === 'f' || e.key === 'F') this.followNext();
+      if (e.key === 'l' || e.key === 'L') this.tieLamp();
       if (e.code === 'Space' && !onButton) {
         e.preventDefault();
         if (e.repeat || this.press !== null) return;
@@ -821,6 +908,15 @@ export class Controller {
         if (s.phase === 'night') this.holdNext();
       }
     }
+  }
+
+  /** Numbers mark a gift and Enter takes it. Nothing is taken unseen: from the chart Enter only brings the gifts back. */
+  private keyOffer(e: KeyboardEvent, onButton: boolean): void {
+    const id = this.session.boons[Number(e.key) - 1];
+    if (id) return this.actions.choose(id);
+    if (e.key !== 'Enter' || e.repeat || onButton) return;
+    if (this.view.aside) this.actions.setAside(false);
+    else this.actions.takeGift();
   }
 }
 

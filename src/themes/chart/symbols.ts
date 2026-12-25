@@ -64,6 +64,24 @@ export function lighthouse(pen: Pen, { x, y, drop, bearing, lens, live, alpha }:
   pen.home();
 }
 
+/** Rope wound round the tower, and a line from the light made fast to a peg. */
+export function lashing(pen: Pen, { x, y, drop, bearing }: Pick<Tower, 'x' | 'y' | 'drop' | 'bearing'>): void {
+  const foot = (drop + FOOTING) / pen.stature;
+  pen.stand(x, y);
+  pen.ring(0, 0, 13.6, 2, INK.magenta);
+  for (const k of [0.4, 0.58, 0.76]) {
+    const v = foot * k;
+    pen.path([-6.4, v + 1, 6.4, v - 1], 4.6, INK.paper);
+    pen.path([-6.4, v + 1, 6.4, v - 1], 2.2, INK.magenta);
+  }
+  pen.stand(x, y, bearing);
+  pen.path([14, 0, 50, 0], 2, INK.magenta);
+  // A reef knot: two loops through each other, and the ends.
+  for (const c of [54, 60]) pen.ring(c, 0, 4.6, 2, INK.magenta);
+  for (const s of [-1, 1]) pen.path([64, s * 1.5, 72, s * 7], 2, INK.magenta);
+  pen.home();
+}
+
 export function mirror(pen: Pen, x: number, y: number, facing: number, glow: number | null, alpha: number): void {
   pen.stand(x, y, facing);
   if (glow !== null) {
@@ -76,15 +94,19 @@ export function mirror(pen: Pen, x: number, y: number, facing: number, glow: num
   pen.home();
 }
 
-/** Bell buoy: chart diamond on its mooring, with earshot rippling out. */
-export function buoy(pen: Pen, x: number, y: number, time: number, moving: boolean, alpha: number): void {
-  for (let i = 0; i < 56; i++) {
-    const a = (i / 56) * TAU;
-    pen.path(arcPoints(x, y, BUOY_RADIUS, a, a + TAU / 112), 1.1, INK.quiet, alpha * 0.8);
+/** Bell buoy: chart diamond on its mooring, with earshot rippling out, strongest while light has it awake. */
+export function buoy(pen: Pen, x: number, y: number, time: number, moving: boolean, alpha: number, earshot: number, awake: boolean): void {
+  const [tint, width, strong] = awake ? [INK.lantern, 2.2, 1] : [INK.quiet, 1.1, 0.8];
+  const dashes = Math.round((56 * earshot) / BUOY_RADIUS);
+  for (let i = 0; i < dashes; i++) {
+    const a = (i / dashes) * TAU;
+    pen.path(arcPoints(x, y, earshot, a, a + TAU / (dashes * 2)), width, tint, alpha * strong);
   }
   if (moving) {
-    const t = (time / 4) % 1;
-    pen.ring(x, y, 12 + (BUOY_RADIUS - 12) * t, 1.1, INK.quiet, alpha * Math.sin(Math.PI * Math.min(1, t * 1.15)) * 0.5);
+    for (const o of awake ? [0, 0.33, 0.67] : [0]) {
+      const t = (time / 4 + o) % 1;
+      pen.ring(x, y, 12 + (earshot - 12) * t, awake ? 1.6 : 1.1, tint, alpha * Math.sin(Math.PI * Math.min(1, t * 1.15)) * (awake ? 0.7 : 0.5));
+    }
   }
   const lean = moving ? Math.sin(time * 1.7 + x) * 0.14 : 0;
   pen.stand(x, y + 7, lean);

@@ -1,12 +1,15 @@
-import { newSession, resumeToday, type Session, type Snapshot, type Today } from '../game/session';
-import type { MapDef } from '../game/types';
+import { newSession, resumeToday, type SavedSession, type Session, type Snapshot, type Today } from '../game/session';
+import { GIFTS } from '../game/gifts';
+import type { MapDef, Vec2 } from '../game/types';
 import { chartOf, nextCoast, resumeRun, stepRun, summaryOf, type Run, type SavedRun } from '../game/run';
 import { DT, SHIP } from '../game/tuning';
 import { allowedPrint } from '../themes/prints';
 import type { Progress, Settings } from './view';
 
 const KEY = 'lighthouse-coast:4';
-const RUN_KEY = `${KEY}:run`;
+const RUN_KEY = `${KEY}:run:2`;
+/** Where runs were kept before they had gifts. They cannot be played on. */
+const OLD_RUN_KEY = `${KEY}:run`;
 
 /** One key of the browser's storage as this tab knows it. The game may be open in another tab, writing there too. */
 class Slot {
@@ -84,6 +87,13 @@ export function load(slot: Slot): SaveFile {
   }
 }
 
+/** Clear away a run from before there were gifts. */
+export function dropOldRun(): void {
+  try {
+    localStorage.removeItem(OLD_RUN_KEY);
+  } catch { /* Then there is nothing to be cleared. */ }
+}
+
 /** The run in progress; null when there is none, or it is damaged. */
 export function loadRun(slot: Slot): Run | null {
   try {
@@ -94,6 +104,29 @@ export function loadRun(slot: Slot): Run | null {
 }
 /** Steps a saved run must be able to take before it is trusted: enough for every ship at sea to be sailed and lit. */
 const TRIAL = 3;
+/** Does each of these fields hold a number? */
+const numbers = <T extends object>(x: T, ...keys: (keyof T)[]): boolean => keys.every((k) => Number.isFinite(x[k]));
+const known = (id: string): boolean => Object.hasOwn(GIFTS, id);
+
+/** The gifts taken here and on offer, and whether there is any time to take one. */
+const soundGifts = ({ phase, gifts, boons, morning }: SavedSession): boolean =>
+  [...gifts, ...morning.gifts].every((g) => known(g.id) && Number.isFinite(g.night)) && boons.every(known)
+  && (boons.length === 0 || phase === 'day' || phase === 'dawn');
+
+/** Everything the night asks of a lamp, a bell or a ship, whether or not the next few steps would. */
+function soundNight({ night: n, buildings }: SavedSession): boolean {
+  if (!n) return true;
+  const lamp = (id: number): boolean => n.emitters.some((e) => e.id === id && e.kind === 'lamp');
+  const pointed = (x: { readonly emitter: number; readonly target: Vec2 } | null): boolean => x === null || (lamp(x.emitter) && numbers(x.target, 'x', 'y'));
+  const count = (...kinds: string[]): number => buildings.filter((b) => kinds.includes(b.kind)).length;
+  return n.emitters.length === count('lamp', 'mirror') && n.bells.length === count('buoy')
+    && n.emitters.every((e) => buildings.some((b) => b.id === e.id && b.kind === e.kind) && Math.abs(e.spin) === 1
+      && numbers(e, 'x', 'y', 'bearing', 'prevBearing', 'beams', 'halfArc', 'range', 'reach', 'grasp', 'ember', 'glow', 'free'))
+    && n.bells.every((b) => numbers(b, 'x', 'y', 'awake'))
+    && pointed(n.hold) && pointed(n.lashed)
+    && n.ships.every((v) => v.kind in SHIP && numbers(v, 's', 'x', 'y') && [v.lamps, v.since].every((p) => p.length === 2 && p.every(Number.isFinite)));
+}
+
 export function readRun(saved: SavedRun | null): Run | null {
   if (!saved) return null;
   try {
@@ -106,15 +139,15 @@ export function readRun(saved: SavedRun | null): Run | null {
       && (s.night !== null || (s.phase !== 'dusk' && s.phase !== 'night'));
     // There is no such thing as nothing in the books or on the route: JSON writes a lost number so.
     if (!sound || JSON.stringify([accounts, route]).includes('null')) return null;
+    if (!accounts.every((a) => a.gifts.every(known)) || !soundGifts(s) || !soundNight(s)) return null;
     // Damage can lie deeper than that. Better found on a copy, now, than in the middle of a night.
     const trial = resumeRun(saved);
     const { income, ...books } = summaryOf(trial);
     if (![...Object.values(income), ...Object.values(books)].every((x) => typeof x === 'boolean' || Number.isFinite(x))) return null;
     const charts = route.map((_, i) => chartOf({ route, leg: i, accounts: [] }));
     if (!charts.every((m) => m.lanes.every((l) => l.points) && m.nights.every((n) => n.ships.every((c) => m.lanes[c.lane])))) return null;
-    // A ship aground or home is not asked everything by a few steps, so each is looked over too.
     const { lanes } = charts[leg]!;
-    if (s.night && !s.night.ships.every((v) => v.kind in SHIP && lanes[v.lane] && [v.s, v.x, v.y].every(Number.isFinite))) return null;
+    if (s.night && !s.night.ships.every((v) => lanes[v.lane])) return null;
     nextCoast(trial);
     for (let i = 0; i < TRIAL; i++) stepRun(trial, DT);
     return Number.isFinite(trial.session.oil) ? resumeRun(saved) : null;

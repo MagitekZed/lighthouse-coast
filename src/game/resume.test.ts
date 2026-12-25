@@ -9,7 +9,7 @@ import {
   beginDay, hold, lightLamps, newSession, place, refundFor, release, remove, resumeSession, saveSession, setLens, step, takeBoon,
   type SavedSession, type Session,
 } from './session';
-import { at, building, coast, json, until } from './testkit';
+import { at, building, coast, decline, json, until } from './testkit';
 import { worksAt } from './world';
 
 const { route } = newRun(4);
@@ -57,7 +57,7 @@ const trace = (s: Session): string => {
 
 describe('a night put down and taken up again', () => {
   it.each(NIGHTS)('goes on step for step as it would have: %s', (_, map) => {
-    const s = newSession(map, 12);
+    const s = decline(newSession(map, 12));
     furnish(s, 5);
     lightLamps(s);
     const moments = new Map<string, { step: number; saved: SavedSession }>();

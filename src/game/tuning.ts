@@ -100,8 +100,8 @@ export const RUN = {
   stipend: 5,
   /** Share of campaign pay. Pay rounds up, so a sloop brings 2, a packet 3 and a freighter 4. */
   pay: 0.4,
-  /** Extra oil for each ship home and each dawn while the run is being learned. The balance was struck with both at 0. */
-  ease: { ship: 1, dawn: 3 },
+  /** Extra oil for each ship home and each dawn, to make a run kinder. Before there were gifts it was 1 and 3; the gifts are worth about that. */
+  ease: { ship: 0, dawn: 0 },
   /** Oil per second while holding a lamp: twice the campaign's, or a quick hand would do the work of a whole coast for nothing. */
   handOil: 1,
   /** Where prices differ from the campaign's. At 20 a row of bells would be the answer to every coast. */
@@ -114,6 +114,33 @@ export const RUN = {
   field: { full: 3, here: { first: 4, rest: 3 }, left: { first: 2, rest: 1 } },
   /** How far each night's tide may swing either side of what the coast asks for, degrees. */
   swing: 12,
+} as const;
+
+/** What the gifts of The Long Watch do. Their words are in gifts.ts. */
+export const GIFT = {
+  /** Cross bearings: two lamps within this many seconds, and how much longer a ship then keeps its course. */
+  crossWithin: 2,
+  crossFix: 3,
+  /** Matched pair: how much further, and how far from opposite two lamps may be. */
+  pairReach: 4 / 3,
+  pairSlack: deg(1),
+  /** Burning glass. */
+  heldReach: 2,
+  /** First hand free, seconds. */
+  freeHold: 3,
+  /** What both gifts of mirrors do for every mirror. */
+  mirrorReach: 2,
+  mirrorCost: 6,
+  /** Seconds a mirror goes on shining. */
+  afterglow: 4,
+  /** Woken bells: for how long, and how much further they are heard. */
+  wakes: 5,
+  wokenReach: 2,
+  blindReach: 4 / 3,
+  /** Share of its pay a refloated ship brings. */
+  scraped: 2,
+  /** One great light: further than the chart is wide from corner to corner, in any weather. */
+  greatReach: 1900,
 } as const;
 
 /** Transition lengths, seconds. */

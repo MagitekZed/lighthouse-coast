@@ -151,11 +151,11 @@ export function handPose(w: World, n: Night, view: Readonly<View>): HandPose | n
   const angle = Math.atan2(p.y - e.y, p.x - e.x);
   const want = Math.hypot(p.x - e.x, p.y - e.y);
   const clear = holding
-    ? want <= e.range && lineOfSight(e.x, e.y, p.x, p.y, w.occluders)
+    ? want <= e.grasp && lineOfSight(e.x, e.y, p.x, p.y, w.occluders)
     : reach?.clear === true;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
-  const far = clear ? want : Math.min(want, rayLength(e.x, e.y, angle, e.range, w.occluders));
+  const far = clear ? want : Math.min(want, rayLength(e.x, e.y, angle, e.grasp, w.occluders));
   const end = Math.max(14, far - (clear ? 13 : 0));
   return {
     x: p.x, y: p.y, holding: holding !== null,
@@ -164,9 +164,25 @@ export function handPose(w: World, n: Night, view: Readonly<View>): HandPose | n
 }
 
 // ── Things that just happened ────────────────────────────────────────────────
-export interface Effect { type: SimEvent['type']; x: number; y: number; age: number; text: string; id: number }
+export interface Effect {
+  type: SimEvent['type'];
+  x: number;
+  y: number;
+  age: number;
+  text: string;
+  id: number;
+  /** Cross bearings: which way each of the two lamps lies. */
+  toward: readonly number[];
+}
 export type EffectLives = Readonly<Partial<Record<SimEvent['type'], number>>>;
 let count = 0;
+
+/** Which way the last two lamps to light a ship lie from it. */
+export function bearingsFrom(n: Night | null, id: number): number[] {
+  const ship = n?.ships.find((s) => s.id === id);
+  if (!n || !ship) return [];
+  return n.emitters.filter((e) => ship.lamps.includes(e.id)).map((e) => Math.atan2(e.y - ship.y, e.x - ship.x));
+}
 
 export class Effects {
   live: Effect[] = [];
@@ -174,10 +190,13 @@ export class Effects {
   /** How long each kind lasts, and what it says if it says anything. */
   constructor(readonly life: EffectLives, private readonly words: Readonly<Partial<Record<SimEvent['type'], string>>>) {}
 
-  add(events: readonly SimEvent[]): void {
+  add(events: readonly SimEvent[], night: Night | null): void {
     for (const e of events) {
       if (this.life[e.type] === undefined || !('x' in e)) continue;
-      this.live.push({ type: e.type, x: e.x, y: e.y, age: 0, text: e.type === 'home' ? `+${e.pay}` : this.words[e.type] ?? '', id: count++ });
+      this.live.push({
+        type: e.type, x: e.x, y: e.y, age: 0, text: e.type === 'home' ? `+${e.pay}` : this.words[e.type] ?? '', id: count++,
+        toward: e.type === 'crossed' ? bearingsFrom(night, e.ship) : [],
+      });
     }
   }
 

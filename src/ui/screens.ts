@@ -156,13 +156,15 @@ export function createPause(actions: Actions, openSettings: () => void, covered:
   const restart = sureButton('Restart the coast', 'Press again to lose this coast and restart', () => actions.restartCoast());
   const giveUp = sureButton('Give up the watch', 'Press again to end this watch for good', () => actions.giveUpRun());
   const kept = h('small');
+  const nightKeys = h('dd');
+  const setNightKeys = text(nightKeys);
   const coast = [button('plain', () => actions.retryNight(), 'Start this day again'), restart.el, button('plain', () => actions.openCharts(), 'Charts')];
   const run = [button('plain', () => actions.openTitle(), 'Leave for now', kept), giveUp.el];
   const el = h('div', { class: 'veil' }, h('section', { class: 'paper dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Paused' },
     h('h2', {}, 'Paused'), resume, button('plain', openSettings, 'Settings'), ...coast, ...run,
     h('dl', { class: 'keys' },
       h('dt', {}, 'Keys by day'), h('dd', {}, 'Numbers choose what to build. Arrows turn the selected light, and Delete removes it.'),
-      h('dt', {}, 'Keys by night'), h('dd', {}, 'F finds the ship in most trouble. Hold Space to keep a light on it.'))));
+      h('dt', {}, 'Keys by night'), nightKeys)));
   const visible = showDialog(el, () => resume);
   const setKept = text(kept);
   const inRun = differ<boolean>((v) => {
@@ -175,6 +177,7 @@ export function createPause(actions: Actions, openSettings: () => void, covered:
       const v = view.screen === 'play' && view.paused && !covered();
       if (!v) for (const b of [restart, giveUp]) b.reset();
       if (v) {
+        setNightKeys(`F finds the ship in most trouble. Hold Space to keep a light on it.${s.rules.lash ? ' L ties the lamp you hold.' : ''}`);
         inRun(runInPlay(s, view) !== null);
         setKept(view.unsaved ? UNSAVED : 'Your watch is saved at this very moment.');
       }

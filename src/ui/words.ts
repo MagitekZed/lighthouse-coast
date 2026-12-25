@@ -1,9 +1,10 @@
 // Everything the UI says that depends on the state of play. No DOM: testable headless.
-import type { BuildKind, LensKind, NightDef, ShipKind, Weather } from '../game/types';
+import type { BuildKind, Building, LensKind, NightDef, ShipKind, Weather } from '../game/types';
 import type { Forecast } from '../game/forecast';
 import type { Quote } from '../game/build';
-import type { Rules } from '../game/rules';
-import type { NightReport, Session } from '../game/session';
+import { RULES, type Rules } from '../game/rules';
+import { handSeconds, type NightReport, type Session } from '../game/session';
+import { partnersOf } from '../game/light';
 import { sentBy, summaryOf, type Account, type Run } from '../game/run';
 import type { Watch } from '../app/watches';
 import { REFUSAL_TEXT } from '../game/build';
@@ -49,17 +50,20 @@ export function tomorrowText({ map, nightIndex }: Pick<Session, 'map' | 'nightIn
   return [`Tomorrow: ${plural(def.ships.reduce((n, c) => n + c.count, 0), 'ship')}, tide ${compass(def.currentDir)}${weather}.`, ...opening].join(' ');
 }
 
-export const WEATHER_TEXT: Readonly<Record<Weather, string>> = {
+const WEATHER_TEXT: Readonly<Record<Weather, string>> = {
   clear: 'Clear air',
   fog: 'Fog, beams fall short',
   gale: 'Gale, driving the tide',
 };
+export const weatherText = (weather: Weather, { greatLight }: Pick<Rules, 'greatLight'>): string =>
+  (greatLight && weather === 'fog' ? 'Fog, but the great light carries' : WEATHER_TEXT[weather]);
 
 /** Ships in trouble as a whole number: a faint risk still counts as one ship. */
 export const inTrouble = (f: Forecast): number => (f.trouble < 0.02 ? 0 : Math.max(1, Math.round(f.trouble)));
 
 const FAINT = 'One ship may need your hand';
 export function forecastText(f: Forecast): string {
+  if (f.blind) return 'The chart says nothing of tonight';
   const n = inTrouble(f);
   if (n === 0) return 'The coast can hold tonight';
   if (f.trouble < 0.5) return FAINT;
@@ -68,6 +72,7 @@ export function forecastText(f: Forecast): string {
 
 /** What building the ghost would do to tonight. */
 export function rehearsalText(after: Forecast, before: Forecast): string {
+  if (after.blind) return '';
   const n = inTrouble(after);
   const was = inTrouble(before);
   if (n === 0) return 'Leaves no ship in trouble';
@@ -78,7 +83,38 @@ export function rehearsalText(after: Forecast, before: Forecast): string {
 /** Share of a lane's ships, in the same steps as the chart prints it. */
 export const shareText = (share: number): string => `${Math.max(5, Math.round(share * 20) * 5)}%`;
 
-export const UNLIT_SPOT = 'No lamp reaches this spot';
+/** Of a place for a mirror where nothing could ever strike it. */
+export const unlitText = ({ chain }: Pick<Rules, 'chain'>): string => `No ${chain ? 'light' : 'lamp'} reaches this spot`;
+
+/** `fed`: some light could strike it. */
+export function mirrorText(rules: Pick<Rules, 'chain' | 'afterglow'>, fed: boolean): string {
+  if (!fed) return `${unlitText(rules)}, so the mirror stays dark.`;
+  const after = rules.afterglow > 0 ? `, and glows for ${plural(rules.afterglow, 'second')} after` : '';
+  return `Throws light onward whenever ${rules.chain ? 'a lamp or another mirror' : 'a lamp'} strikes it${after}.`;
+}
+/** `lit`: some light can strike it. */
+export const buoyText = ({ wakes }: Pick<Rules, 'wakes'>, lit: boolean): string => 'Ships within earshot keep their course, even in fog.'
+  + (wakes === 0 ? '' : lit ? ` When light strikes it, it is heard twice as far for ${plural(wakes, 'second')}.` : ' No light reaches this spot to wake it.');
+
+/** Whether a lamp has its match, or how to give it one. Null where the rules know of no such pairs. */
+export function pairText(b: Building, all: readonly Building[], rules: Rules): string | null {
+  if (rules.pairReach === 1 || b.kind !== 'lamp') return null;
+  if (!b.fuelled) return 'There is no oil to light it tonight, so it matches no other.';
+  const n = partnersOf(b, all, rules).length;
+  if (n > 0) return `Matched with ${n === 1 ? 'another lighthouse' : `${n} others`}. ${n === 1 ? 'Both' : 'All'} reach a third further.`;
+  return `No match yet. Point another lighthouse exactly the other way${rules.counterTurn ? ', turning the same way round,' : ''} and both reach a third further.`;
+}
+
+/** What the oil buys in seconds of holding a lamp, and what each hold gives for nothing. */
+export function handText(s: Session): string {
+  const { freeHold } = s.rules;
+  const secs = Math.round(handSeconds(s));
+  if (!s.buildings.some((b) => b.kind === 'lamp' && b.fuelled)) return s.oil >= 1 || freeHold > 0 ? 'no lamp to hold' : `${secs} s of hand`;
+  if (freeHold === 0) return `${secs} s of hand`;
+  const held = s.night?.hold && s.night.emitters.find((e) => e.held);
+  if (held && held.free > 0) return `${secs} s of hand, ${Math.ceil(held.free)} free`;
+  return secs > 0 ? `${secs} s of hand, first ${freeHold} free` : `first ${freeHold} s of hand free`;
+}
 
 export function burnText(need: number, oil: number, lamps: number): string {
   if (lamps === 0) return 'No lamps to feed';
@@ -98,8 +134,8 @@ export function nightText({ map, nightIndex }: Pick<Session, 'map' | 'nightIndex
   return map.run ? `${coastText(map.run.leg)}, n${night}` : `N${night}`;
 }
 
-/** `lives` is how many lanterns are left after the night. */
-export function dawnText(r: NightReport, relit: boolean, lives: number): string {
+/** `lives` is how many lanterns are left after the night, `share` how much of its pay a refloated ship brings. */
+export function dawnText(r: NightReport, relit: boolean, lives: number, share = RULES.scraped): string {
   if (r.lost > 0) {
     const left = lives === 1 ? 'Only one lantern still burns.' : `${lives} lanterns still burn.`;
     return r.lost === 1 ? `One ship foundered and put out a lantern. ${left} The wreck is marked on the chart.`
@@ -107,7 +143,7 @@ export function dawnText(r: NightReport, relit: boolean, lives: number): string 
   }
   const also = relit ? ' A lantern is lit again.' : '';
   if (r.scraped > 0) {
-    return `Nobody was lost. ${r.scraped === 1 ? 'One ship was pulled' : `${r.scraped} ships were pulled`} off the rocks and paid half.`;
+    return `Nobody was lost. ${r.scraped === 1 ? 'One ship was pulled' : `${r.scraped} ships were pulled`} off the rocks and paid ${share > 1 ? 'double' : 'half'}.`;
   }
   if (r.held < 0.5) return `The coast kept itself while you watched.${also}`;
   return `Every ship came in clean, with ${plural(Math.max(1, Math.round(r.held)), 'second')} of your hand.${also}`;
@@ -137,6 +173,7 @@ const list = (parts: readonly string[]): string =>
 export const RUN_TERMS: readonly string[] = [
   `${inWords(RUN_COASTS.length)} coasts, one after another, ${inWords(RUN_COASTS[0]!.nights.length).toLowerCase()} nights on each. About 35 minutes.`,
   `What you build stays behind. The last dawn's oil sails on with you, and up to ${RUN.carry} that you kept back. The harbour pays you for the coast.`,
+  'You choose a gift before the first day, and one more after the first night on each coast.',
   `Every coast gives you ${inWords(RUN.lanterns).toLowerCase()} fresh lanterns. Lose them all and the watch is over.`,
   'No night can be played again, but you can stop at any moment and carry on later.',
 ];

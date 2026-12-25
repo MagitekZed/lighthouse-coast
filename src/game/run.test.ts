@@ -13,7 +13,7 @@ import {
 import { beginDay, hold, lightLamps, newSession, place, quoteAt, rehearse, release, type Session } from './session';
 import { seaOf } from './night';
 import { makeShip, sail } from './ships';
-import { at, json } from './testkit';
+import { at, decline, json } from './testkit';
 import { buildWorld, type World } from './world';
 
 /** What the harbour sends each dawn of a run. */
@@ -25,7 +25,7 @@ const LAST = RUN_COASTS.length - 1;
 function quiet(seed = 1): Run {
   const { session: _, ...run } = newRun(seed);
   const route = run.route.map((l) => ({ ...l, nights: l.nights.map((n) => ({ ...n, ships: [] })) }));
-  return { ...run, route, session: newSession(chartOf({ ...run, route }), 1) };
+  return { ...run, route, session: decline(newSession(chartOf({ ...run, route }), 1)) };
 }
 /** Dusk to the next thing that waits for the keeper. */
 function night(run: Run, each?: (s: Session) => void): void {
@@ -34,6 +34,7 @@ function night(run: Run, each?: (s: Session) => void): void {
     each?.(run.session);
     stepRun(run, DT);
   }
+  decline(run.session);
 }
 /** On to the next morning, over a coast's end if need be. False when the run is over. */
 function onward(run: Run): boolean {
@@ -72,7 +73,7 @@ describe('the coasts of a run', () => {
     expect(charts.map((m) => m.name)).toEqual(['Two Clocks', 'Yellow Fields', 'The Blind Side', 'The Equinox']);
     for (const [leg, m] of charts.entries()) {
       expect(m.nights).toHaveLength(3);
-      expect(m.run).toEqual({ leg, from: run.route[leg]!.coast });
+      expect(m.run).toEqual({ leg, from: run.route[leg]!.coast, seed: run.route[0]!.seed, gifts: [] });
       expect(CAMPAIGN.map((c) => c.id)).toContain(m.run!.from);
       expect(CAMPAIGN.map((c) => c.id)).not.toContain(m.id);
     }
@@ -119,7 +120,7 @@ describe('the coasts of a run', () => {
   it('never carry a lost ship off the chart, where no light could follow it, on any tide they may draw', () => {
     RUN_COASTS.forEach((c, leg) => {
       const lanes = c.chart.lanes.map((_, i) => i);
-      const w = buildWorld(runCoast({ coast: c.chart.id, seed: 1, lanes, nights: run.route[leg]!.nights }, leg, 0, 0));
+      const w = buildWorld(runCoast({ coast: c.chart.id, seed: 1, lanes, nights: run.route[leg]!.nights }, leg, 0, 0, { seed: 1, gifts: [] }));
       const tides = new Set(c.ways.flatMap((way) => way.tides));
       for (const tide of tides) for (const turn of [-1, -0.5, 0, 0.5, 1]) for (const plan of c.nights) {
         const sea = seaOf(drawNight(tide + turn * RUN.swing, plan.currentSpeed, plan.weather));
@@ -301,6 +302,7 @@ function play(run: Run, pause: (run: Run) => Run = (x) => x): { run: Run; stages
   const stages: string[] = [];
   for (;;) {
     stages.push(`${run.leg}.${run.session.nightIndex}`);
+    decline(run.session);
     run.session.oil += PLENTY;
     if (run.session.nightIndex === 0) plant(run, 1);
     run = pause(run);
@@ -313,6 +315,7 @@ function play(run: Run, pause: (run: Run) => Run = (x) => x): { run: Run; stages
     }
     if (run.stage === 'over') return { run, stages };
     if (run.session.phase !== 'won') {
+      decline(run.session);
       beginDay(run.session);
       continue;
     }
@@ -347,6 +350,7 @@ describe('a whole run', () => {
 
   it('ends on the spot when a coast loses its last lantern', () => {
     const run = newRun(2);
+    decline(run.session);
     let nights = 0;
     do { night(run); nights++; } while (onward(run));
     expect([run.stage, run.session.phase, run.leg]).toEqual(['over', 'lost', 0]);

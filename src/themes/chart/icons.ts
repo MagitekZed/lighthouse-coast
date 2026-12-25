@@ -6,6 +6,16 @@ const ink = (d: string, w = 1.75): string =>
   `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
 const solid = (d: string): string => `<path d="${d}" fill="currentColor"/>`;
 
+// Small pictures the gifts share. `clear` knocks the paper out round a shape.
+const P = 'var(--paper)';
+const clear = (d: string, fill = P, w = 1.75): string =>
+  `<path d="${d}" fill="none" stroke="${P}" stroke-width="${w + 3}" stroke-linejoin="round"/><path d="${d}" fill="${fill}" stroke="currentColor" stroke-width="${w}" stroke-linejoin="round"/>`;
+const ring = (x: number, y: number, r: number, w = 1.75, fill = 'none'): string =>
+  `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="currentColor" stroke-width="${w}"/>`;
+/** The landmark sign for a lighthouse, its light at x, y and its foot `tall` below. */
+const tower = (x: number, y: number, tall: number): string =>
+  clear(`M${x - 1.6} ${y + 3}L${x - 3} ${y + tall}H${x + 3}L${x + 1.6} ${y + 3}Z`, P, 1.5) + ink(`M${x - 5} ${y + tall}H${x + 5}`) + ring(x, y, 3.2, 1.75, P) + `<circle cx="${x}" cy="${y}" r="1.2" fill="currentColor"/>`;
+
 export const ICONS: Readonly<Record<IconName, string>> = {
   lamp: flare('M14 18C18 10 23 5 29 3C28 10 23 15 14 18Z') + '<circle cx="12" cy="20" r="3.2" fill="currentColor"/>' + ink('M12 13v-2M12 29v-2M5 20H3M7 15l-1.5-1.5M7 25l-1.5 1.5M17 25l1.5 1.5'),
   mirror: flare('M18 15L30 4L30 12Z') + ink('M9 7L23 24', 3) + ink('M3 27L15 16') + ink('M7 11l-3 1M11 16l-3 1M15 21l-3 1', 1.25),
@@ -26,6 +36,18 @@ export const ICONS: Readonly<Record<IconName, string>> = {
   allHome: '<circle cx="16" cy="6.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/>' + ink('M16 9v18M10 14h12M5 19c1 6 6 8 11 8s10-2 11-8', 2),
   clockwork: '<circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="2"/>' + ink('M16 16V8M16 16v5M5 16h3M24 16h3', 2),
   steadyHand: ink('M12 28h9M13 28l1-14h5l1 14M13 14h7M14.5 14V9h4v5', 2) + ink('M22 11l6-2M22 8l5-4M11 11L5 9M11 8L6 4', 1.75),
+  bearings: flare('M1 2L29 23L25 29ZM31 2L3 23L7 29Z') + clear('M7 21H25L21.6 27H10.4Z') + clear('M15 7V19H8Z', 'currentColor') + clear('M18 10L23.4 19H18Z'),
+  pair: flare('M7 10L0 5V15ZM25 10L32 5V15Z') + tower(10.5, 10, 17) + tower(21.5, 10, 17),
+  counter: ink('M27.4 21A12.4 12.4 0 1 0 4.6 11.4', 2) + ink('M3 5.4L4.4 12L11 10.6', 2) + flare('M18 13L27 9.4V16.6Z') + tower(16, 13, 14),
+  glass: flare('M0 2L8 6V14L0 18ZM21 5.6L31 10L21 14.4Z') + ring(15, 10, 7, 2, P) + ink('M11 9A4.4 4.4 0 0 1 14 6', 1.25) + ink('M15 17V21', 2.6) + ink('M9 29V24C9 21.6 10 21 12 21H20.6C22.6 21 22.6 23.6 20.6 23.6H15M20.6 23.6C22.6 23.6 22.6 26.2 20.6 26.2H15.6M20 26.2C22 26.2 21.8 28.8 20 28.8H12'),
+  lash: flare('M15 8L31 2V14Z') + tower(12, 8, 21) + clear('M6.6 16.4H17.4M6.2 19.8H17.8M5.8 23.2H18.2', 'none', 2) + ink('M17.6 19.8C22 13.4 27.6 16.4 25 20C23.4 22.2 20 21 17.8 19.8C22 21.4 25 24 26 29.6', 2),
+  free: ink('M5 30C5 26 3.6 24 2 20.4C1.4 18.6 3.4 17.8 4.6 19.4L6.6 22V12.6C6.6 10.6 9.4 10.6 9.4 12.6V19M9.4 19V10.6C9.4 8.6 12.2 8.6 12.2 10.6V19M12.2 19V12C12.2 10 15 10 15 12V20M15 20V15C15 13 17.8 13 17.8 15V24C17.8 27 17 28 16.6 30') + flare('M24 9V2.4A6.6 6.6 0 0 1 30.6 9Z') + ring(24, 9, 6.8) + ink('M24 9V4.4M24 9H28.6', 1.5),
+  hall: '<path d="M1 27L9 7L19 25L27 7" fill="none" stroke="var(--magenta)" stroke-width="3"/>' + flare('M22.6 9L29.6 1.6L31 11.4Z') + ink('M3.4 5.4H14.6M13.4 27H24.6', 3) + ink('M5 2.4l-1.4 2M9 2.4l-1.4 2M13 2.4l-1.4 2M16.4 30l1.4-2M20.4 30l1.4-2M24.4 30l1.4-2', 1.25),
+  afterglow: '<path d="M14 12L29 5M14 16H31M14 20L29 27" fill="none" stroke="var(--magenta)" stroke-width="3" stroke-dasharray="5 2.4 3 2.8 1.6 9"/>' + ink('M9.6 5V27', 3) + ink('M9 7l-4 2M9 12l-4 2M9 17l-4 2M9 22l-4 2', 1.25),
+  bells: flare('M0 1L6 0L13.4 8L10 12Z') + clear('M8 23C11 20 10 9 16 9C22 9 21 20 24 23Z') + ink('M16 9V6M14 25.6C14.6 27.6 17.4 27.6 18 25.6') + ink('M5.4 13C3.6 16.4 3.6 20 5.4 23.4M26.6 13C28.4 16.4 28.4 20 26.6 23.4M29.4 9.4C32 14.6 32 21.6 29.4 27', 1.5),
+  blind: ink('M3 6L11 4L21 6.4L29 4V26L21 28.4L11 26L3 28Z') + ink('M8 14C12 19.4 20 19.4 24 14', 2) + ink('M9.6 17L7.6 20M13.6 18.6L12.8 22M18.4 18.6L19.2 22M22.4 17L24.4 20', 1.5),
+  luck: ink('M1 18L9 20.4L20 11L22.6 14L16 25H5Z') + ink('M10.4 19L5.6 4M3.4 9.4L9.6 7.4', 1.75) + [[23.4, 27.4], [23.4, 24], [23.4, 20.6]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="5.6" ry="2.6" fill="var(--colza)" stroke="currentColor" stroke-width="1.4"/>`).join(''),
+  great: flare('M8 12L32 -1V31Z') + tower(6.4, 12, 17),
 };
 
 export const LANTERN: Art = {

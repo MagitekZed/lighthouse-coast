@@ -9,10 +9,11 @@
 import { PixiRenderer } from '../src/render/PixiRenderer';
 import type { View } from '../src/app/view';
 import { DAWN_TIME, DT, DUSK_TIME } from '../src/game/tuning';
-import { hold, lightLamps, newSession, place, quoteAt, rehearse, release, setLens, step, type Session } from '../src/game/session';
+import { hold, lash, lightLamps, newSession, place, quoteAt, rehearse, release, setCounter, setFacing, setLens, step, type Session } from '../src/game/session';
+import type { GiftId } from '../src/game/gifts';
 import { pickLamp } from '../src/game/night';
 import { CAMPAIGN, LONG_WATCH } from '../src/game/maps/index';
-import type { BuildKind, MapDef, Weather } from '../src/game/types';
+import type { BuildKind, LensKind, MapDef, Vec2, Weather } from '../src/game/types';
 import { worksAt } from '../src/game/world';
 import { wearing } from './wearing';
 
@@ -59,14 +60,20 @@ const renderer = new PixiRenderer();
 const wear = wearing((theme) => renderer.wear(theme));
 let s: Session;
 
-function fresh(built = true, weather = 0, map: MapDef = coast): void {
-  s = newSession({ ...map, nights: map.nights.slice(weather) });
+const put = (kind: BuildKind, col: number, row: number, facing = 0, lens: LensKind = 'standard'): number => {
+  const id = place(s, kind, { col, row }, facing)?.id ?? -1;
+  if (lens !== 'standard') setLens(s, id, lens);
+  return id;
+};
+
+/** `gifts`: as on a later coast of a run, which arrives with them. */
+function fresh(built = true, weather = 0, map: MapDef = coast, gifts: readonly GiftId[] = []): void {
+  s = newSession({ ...map, nights: map.nights.slice(weather), ...(gifts.length > 0 && { run: { leg: 1, from: map.id, seed: 1, gifts } }) });
   Object.assign(view, { tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null, reach: null, paused: false });
   if (!built) return;
-  const put = (kind: BuildKind, col: number, row: number, facing = 0): number => place(s, kind, { col, row }, facing)?.id ?? -1;
   put('lamp', 8, 5, 1.2);
-  setLens(s, put('lamp', 20, 6, 2.4), 'long');
-  setLens(s, put('lamp', 13, 23, 4.6), 'twin');
+  put('lamp', 20, 6, 2.4, 'long');
+  put('lamp', 13, 23, 4.6, 'twin');
   put('lamp', 34, 18, 3.6);
   put('mirror', 24, 6, 1.9);
   put('buoy', 25, 15);
@@ -74,6 +81,8 @@ function fresh(built = true, weather = 0, map: MapDef = coast): void {
   put('field', 29, 2);
   put('field', 29, 3);
 }
+/** The same coast with gifts, and the lamp it is about. */
+const given = (...gifts: GiftId[]): void => fresh(true, 0, coast, gifts);
 function ghost(kind: BuildKind, col: number, row: number, facing: number, aiming: boolean): void {
   const cell = { col, row };
   const quote = quoteAt(s, kind, cell);
@@ -87,9 +96,9 @@ function run(seconds: number, draw = true): void {
   for (let i = 0; i < Math.round(seconds / DT); i++) {
     step(s, DT);
     if (s.night) {
-      if (draw) renderer.events(s.night.events);
+      if (draw) renderer.events(s.night.events, s);
       s.night.events.length = 0;
-      view.reach = view.pointer ? pickLamp(s.world, s.night.emitters, view.pointer) : null;
+      view.reach = view.pointer ? pickLamp(s.world, s.night, view.pointer) : null;
     }
     if (draw && i % 2 === 0) renderer.draw(s, view, 1, DT * 2);
   }
@@ -102,6 +111,16 @@ function toNight(seconds: number): void {
   lightLamps(s);
   run(DUSK_TIME + seconds - 8, false);
   run(8);
+}
+/** Send a lamp's light somewhere for a while, as the keeper would. */
+function point(p: Vec2, seconds: number, lamp?: number): void {
+  view.pointer = p;
+  hold(s, p, lamp);
+  run(seconds);
+}
+function letGo(): void {
+  release(s);
+  view.pointer = null;
 }
 function until(test: () => boolean, max = 200): void {
   for (let i = 0; i < max * 4 && !test(); i++) run(0.25);
@@ -127,6 +146,39 @@ const states: Record<string, () => void> = {
   gale: () => { fresh(true, 2); toNight(38); },
   dawn: () => { fresh(); toNight(38); s.phase = 'dawn'; s.phaseT = 0; run(1.2); },
   dawned: () => { fresh(); toNight(38); s.phase = 'dawn'; s.phaseT = 0; run(DAWN_TIME + 1); },
+  // What each gift adds to the chart, by day and by night.
+  pair: () => { given('pair'); setFacing(s, 4, 1.2 + Math.PI); view.selected = 1; },
+  pairing: () => { given('pair'); ghost('lamp', 30, 4, 1.2 + Math.PI, true); },
+  counter: () => { given('counter'); setCounter(s, 2, true); setCounter(s, 4, true); view.selected = 2; },
+  glass: () => { given('glass'); view.selected = 1; },
+  burning: () => { given('glass'); toNight(20); point({ x: 900, y: 660 }, 1.6, 1); },
+  grasping: () => { given('glass'); toNight(20); view.pointer = { x: 1000, y: 460 }; run(0.1); },
+  blind: () => given('blind'),
+  blinded: () => { given('blind'); frame(); lightLamps(s); run(1.6); },
+  lashed: () => { given('lash'); toNight(20); point({ x: 700, y: 560 }, 1.6); lash(s); view.pointer = null; run(2); },
+  retied: () => { given('lash'); toNight(20); point({ x: 700, y: 560 }, 1.6, 2); lash(s); point({ x: 1100, y: 640 }, 1, 4); },
+  mirror: () => { given('afterglow'); toNight(20); point(s.buildings[4]!, 1.6, 2); },
+  afterglow: () => { given('afterglow'); toNight(20); point(s.buildings[4]!, 1.6, 2); letGo(); until(() => !s.night!.emitters.at(-1)!.struck, 4); run(0.5); },
+  embers: () => { states['afterglow']!(); run(1.7); },
+  bell: () => { given('bells'); view.selected = 6; },
+  bells: () => { given('bells'); toNight(20); point(s.buildings[5]!, 1.6, 4); letGo(); run(1); },
+  crossed: () => {
+    given('bearings');
+    toNight(10);
+    until(() => s.night!.ships.some((x) => x.crossed && x.state === 'sailing'));
+    run(0.15);
+  },
+  hall: () => {
+    given('hall', 'afterglow');
+    setFacing(s, 5, -0.16);
+    put('mirror', 30, 5, 0);
+    put('mirror', 34, 5, 2.4);
+    toNight(20);
+    point(s.buildings[4]!, 1.6, 2);
+  },
+  greatday: () => { fresh(false, 0, coast, ['great']); view.selected = put('lamp', 20, 6, 2); },
+  great: () => { fresh(false, 0, coast, ['great']); put('lamp', 20, 6, 2); put('mirror', 24, 6, 1.9); toNight(21); },
+  greathold: () => { states['great']!(); point({ x: 640, y: 740 }, 2.4); },
   first: () => { fresh(false, 0, CAMPAIGN[0]!); run(DUSK_TIME + 14); },
 };
 

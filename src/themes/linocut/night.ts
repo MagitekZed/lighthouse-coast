@@ -1,6 +1,6 @@
 // Night: ships, what they know, what the sea is doing to them, and the keeper's hand.
 import type { Night } from '../../game/night';
-import { TAU } from '../../game/tuning';
+import { BUOY_RADIUS, GIFT, TAU } from '../../game/tuning';
 import type { SimEvent } from '../../game/types';
 import type { Ink } from '../../render/ink';
 import type { Pen } from '../../render/Pen';
@@ -136,7 +136,7 @@ export function hand(pen: Pen, { x, y, holding, lamp: e }: HandPose, clock: numb
 }
 
 export const LIFE = {
-  flash: 0.6, home: 2.4, refloat: 1.9, foundered: 2.6, aground: 1.2, lost: 0.8,
+  flash: 0.6, home: 2.4, refloat: 1.9, foundered: 2.6, aground: 1.2, lost: 0.8, crossed: 1, woken: 0.8,
 } as const satisfies EffectLives;
 export const SHOUTS = { refloat: 'Afloat!', foundered: 'Lost', aground: 'Aground!' } as const satisfies Partial<Record<SimEvent['type'], string>>;
 
@@ -149,6 +149,18 @@ export function effect(pen: Pen, e: Effect, t: number, out: number): void {
   };
   if (e.type === 'flash') rays(28 + 10 * out, 40 + 18 * out, 14, 4.5, INK.spark);
   else if (e.type === 'lost') pen.ring(e.x, e.y, 46 - 14 * out, 5 * thin, INK.danger);
+  else if (e.type === 'crossed') {
+    // The two bearings laid down from the lamps, crossing where the ship is.
+    for (const [tint, grow] of [[INK.key, 5], [INK.spark, 0]] as const) {
+      for (const a of e.toward) {
+        const c = Math.cos(a);
+        const s = Math.sin(a);
+        const width = 15 * thin + grow * Math.min(1, thin * 3);
+        pen.gouge(e.x + c * (100 + 80 * out), e.y + s * (100 + 80 * out), e.x + c * 34, e.y + s * 34, width, tint);
+        pen.gouge(e.x - c * (62 + 40 * out), e.y - s * (62 + 40 * out), e.x - c * 34, e.y - s * 34, width, tint);
+      }
+    }
+  } else if (e.type === 'woken') pen.ring(e.x, e.y, BUOY_RADIUS * (1 + (GIFT.wokenReach - 1) * out), 7 * thin, INK.spark);
   else if (e.type === 'home') {
     rays(26 + 70 * out, 44 + 110 * out, 28, 11, INK.main);
     rays(20 + 44 * out, 30 + 70 * out, 20, 8, INK.spark);

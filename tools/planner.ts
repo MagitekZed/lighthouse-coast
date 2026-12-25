@@ -4,15 +4,17 @@
 import type { Building, Cell, LensKind, NightDef } from '../src/game/types';
 import {
   COLS, DRIFT_RAMP, ENTRY_FIX, HULL, JETTY_COST, LENS, LOST_SPEED, MAX_LAMPS, OMEGA,
-  PERIOD, PILOT, RECOVER, ROWS, SHIP, TAU, BUOY_RADIUS,
+  PERIOD, PILOT, RECOVER, ROWS, SHIP, TAU,
 } from '../src/game/tuning';
 import { lineOfSight } from '../src/game/geometry';
-import { shineOf } from '../src/game/light';
+import { shineAmong, spinOf } from '../src/game/light';
 import type { Rules } from '../src/game/rules';
-import { nextFix } from '../src/game/ships';
-import { seaOf } from '../src/game/night';
+import { makeShip, nextFix, takeBearings } from '../src/game/ships';
+import { earshotOf } from '../src/game/signals';
+import { makeNight, nightOver, seaOf, stepNight } from '../src/game/night';
+import { forecastNight, type Forecast } from '../src/game/forecast';
 import { quote, siteRefusal, trackCells, trackPrice } from '../src/game/build';
-import { canUse, place, setFacing, setLens, type Session } from '../src/game/session';
+import { canUse, place, reachedByLamp, setCounter, setFacing, setLens, type Session } from '../src/game/session';
 import { cellCentre, cellIndex, cellsOf, hazardDistance, laneAt, worksAt, type World } from '../src/game/world';
 
 export interface Item {
@@ -20,6 +22,10 @@ export interface Item {
   cell: Cell;
   facing: number;
   lens: LensKind;
+  /** Lamps: turns against the clock. */
+  counter?: boolean;
+  /** Lamps: to be tied where it faces all night. One at most, and only by a keeper with a rope. */
+  still?: boolean;
   /** Building id when it already stands. */
   id: number | null;
 }
@@ -83,9 +89,11 @@ export class Chart {
   }
 
   /** A light as unit vectors for every moment of the turn, so the inner loop needs no trigonometry. */
-  private light(b: Item): Beam {
-    const shine = shineOf(b.kind, b.lens, this.def);
-    const turn = b.kind === 'lamp' ? OMEGA * STEP : 0;
+  private light(b: Item, among: readonly Item[]): Beam {
+    const { rules } = this;
+    const known = (o: Item): Parameters<typeof shineAmong>[0] => ({ ...o, id: among.indexOf(o), fuelled: true });
+    const shine = shineAmong(known(b), rules.pairReach > 1 ? among.map(known) : [], this.def, rules);
+    const turn = b.kind === 'lamp' && !b.still ? spinOf(b) * OMEGA * STEP : 0;
     const cos = new Float32Array(TURN);
     const sin = new Float32Array(TURN);
     for (let k = 0; k < TURN; k++) {
@@ -94,24 +102,59 @@ export class Chart {
     }
     return {
       ...worksAt(b.kind, b.cell), site: cellIndex(cellsOf(b.kind, b.cell).at(-1)!), cos, sin, twin: shine.beams === 2,
-      edge: Math.cos(shine.halfArc) ** 2, reach: shine.range ** 2, on: null,
+      edge: Math.cos(shine.halfArc) ** 2, reach: shine.range ** 2,
+      grasp: (rules.greatLight ? shine.range : shine.range * rules.heldReach) ** 2, on: null,
     };
+  }
+
+  private clear(from: Beam, to: { x: number; y: number }): boolean {
+    return lineOfSight(from.x, from.y, to.x, to.y, this.w.occluders);
+  }
+
+  /** The mirrors, and when a lamp strikes each of them, straight or by way of others. */
+  private struck(items: readonly Item[], lamps: readonly Beam[]): Beam[] {
+    const mirrors = items.filter((b) => b.kind === 'mirror').map((b) => {
+      const m = this.light(b, items);
+      const on = new Uint8Array(TURN);
+      const by = lamps.filter((l) => this.clear(l, m));
+      for (let k = 0; k < TURN; k++) if (by.some((l) => falls(l, m.x, m.y, k))) on[k] = 1;
+      return { ...m, on };
+    });
+    if (!this.rules.chain) return mirrors;
+    const links = mirrors.flatMap((m) => mirrors.filter((o) => o !== m && this.clear(o, m)).map((o) => ({ o, m })));
+    for (let more = true; more;) {
+      more = false;
+      for (const { o, m } of links) {
+        for (let k = 0; k < TURN; k++) {
+          if (m.on[k] === 1 || !falls(o, m.x, m.y, k)) continue;
+          m.on[k] = 1;
+          more = true;
+        }
+      }
+    }
+    return mirrors;
+  }
+
+  /** Bells, and when each is heard further for having been struck by light. */
+  private bells(items: readonly Item[], beams: readonly Beam[]): Bell[] {
+    return items.filter((b) => b.kind === 'buoy').map((b) => {
+      const at = cellCentre(b.cell);
+      if (this.rules.wakes === 0) return { ...at, awake: null };
+      const by = beams.filter((l) => this.clear(l, at));
+      const lit = Uint8Array.from({ length: TURN }, (_, k) => (by.some((l) => falls(l, at.x, at.y, k)) ? 1 : 0));
+      return { ...at, awake: lingering(lit, this.rules.wakes) };
+    });
   }
 
   /** Expected groundings, and a smoother score that also dislikes being lost near rock. */
   judge(items: readonly Item[]): { trouble: number; score: number; hidden: number } {
-    const { drift, runs, rules: { fixTime } } = this;
-    const lamps = items.filter((b) => b.kind === 'lamp').map((b) => this.light(b));
-    const mirrors = items.filter((b) => b.kind === 'mirror').map((b) => {
-      const m = this.light(b);
-      const on = new Uint8Array(TURN);
-      const struck = lamps.filter((l) => lineOfSight(l.x, l.y, m.x, m.y, this.w.occluders));
-      for (let k = 0; k < TURN; k++) if (struck.some((l) => falls(l, m.x, m.y, k))) on[k] = 1;
-      return { ...m, on };
-    });
-    const beams = [...lamps, ...mirrors];
-    const buoys = items.filter((b) => b.kind === 'buoy').map((b) => cellCentre(b.cell));
-    const earshot = (BUOY_RADIUS - this.berth / 2) ** 2;
+    const { drift, runs, rules: { fixTime, crossFix, afterglow } } = this;
+    const lamps = items.filter((b) => b.kind === 'lamp').map((b) => this.light(b, items));
+    const mirrors = this.struck(items, lamps);
+    const buoys = this.bells(items, [...lamps, ...mirrors]);
+    // Its afterglow guides ships, but strikes nothing else, so it comes in only here.
+    const beams = [...lamps, ...(afterglow > 0 ? mirrors.map((m) => ({ ...m, on: lingering(m.on!, afterglow) })) : mirrors)];
+    const [earshot, further] = [0, 1].map((awake) => (earshotOf({ awake }) - this.berth / 2) ** 2) as [number, number];
     const [ramp, slow, home, hull, spread] = [DRIFT_RAMP, 1 - LOST_SPEED, RECOVER, HULL + this.berth, ENTRY_FIX];
 
     let trouble = 0;
@@ -125,16 +168,22 @@ export class Chart {
         for (let r = 0; r < runs; r++) {
           const from = Math.round((r / runs) * TURN);
           let s = 0, off = 0, fix = spread, lost = 0, back = false, grounded = 0, fear = 0;
+          // Only cross bearings ask which lamps they are that light a ship.
+          const crew = crossFix > 1 ? makeShip(this.w, 0, 'sloop', 0) : null;
           for (let k = from; s < end && k < from + 600; k++) {
             const i = Math.round(s / S_STEP) * O_MAX + Math.min(O_MAX - 1, Math.round(off / O_STEP));
             const x = lane.x[i]!;
             const y = lane.y[i]!;
             let lit = false;
-            for (const b of buoys) if ((b.x - x) ** 2 + (b.y - y) ** 2 <= earshot) lit = true;
-            for (let n = 0; n < beams.length && !lit; n++) {
-              lit = falls(beams[n]!, x, y, k % TURN) && this.seen(beams[n]!.site, li, i, x, y);
+            for (const b of buoys) if ((b.x - x) ** 2 + (b.y - y) ** 2 <= (b.awake?.[k % TURN] === 1 ? further : earshot)) lit = true;
+            const by: number[] | null = crew && [];
+            for (let n = 0; n < beams.length && (!lit || (by && n < lamps.length)); n++) {
+              if (!falls(beams[n]!, x, y, k % TURN) || !this.seen(beams[n]!.site, li, i, x, y)) continue;
+              lit = true;
+              if (n < lamps.length) by?.push(n + 1);
             }
-            fix = nextFix(fix, lit, back, fixTime, STEP);
+            if (crew) takeBearings(crew, by!, STEP);
+            fix = nextFix(fix, lit, back, crew?.crossed ? fixTime * crossFix : fixTime, STEP);
             lost = fix > 0 ? 0 : lost + STEP;
             const hold = Math.min(1, lost / ramp);
             if (hold > 0) off += drift * hold * STEP;
@@ -146,7 +195,7 @@ export class Chart {
             else if (rock < hull && s < end) {
               grounded++;
               // Could any lamp be swung onto this spot by hand?
-              if (!lamps.some((l) => (x - l.x) ** 2 + (y - l.y) ** 2 <= l.reach && this.seen(l.site, li, i, x, y))) hidden += weight;
+              if (!lamps.some((l) => (x - l.x) ** 2 + (y - l.y) ** 2 <= l.grasp && this.seen(l.site, li, i, x, y))) hidden += weight;
               back = true;
               fix = fixTime;
               lost = 0;
@@ -169,11 +218,30 @@ interface Beam {
   readonly cos: Float32Array;
   readonly sin: Float32Array;
   readonly twin: boolean;
-  /** Squared cosine of the half arc, and squared range. */
+  /** Squared cosine of the half arc, and squared range, by itself and in the hand. */
   readonly edge: number;
   readonly reach: number;
+  readonly grasp: number;
   /** Mirrors: the moments of the turn at which a lamp strikes them. */
   readonly on: Uint8Array | null;
+}
+interface Bell {
+  readonly x: number;
+  readonly y: number;
+  /** The moments of the turn at which it is heard further, where light can wake it. */
+  readonly awake: Uint8Array | null;
+}
+
+/** Whatever is so at some moments of the turn, for some seconds longer each time. */
+function lingering(on: Uint8Array, seconds: number): Uint8Array {
+  const out = on.slice();
+  const most = Math.round(seconds / STEP);
+  // Twice round, so that what began before the turn did is there from its start.
+  for (let k = 0, left = 0; k < 2 * TURN; k++) {
+    left = on[k % TURN] === 1 ? most : left - 1;
+    if (left > 0) out[k % TURN] = 1;
+  }
+  return out;
 }
 
 /** Is the point inside the beam at moment k of the turn (shadow aside)? */
@@ -227,33 +295,164 @@ export function sites(s: Session, kind: Building['kind'], reach: number): Cell[]
   const out: Cell[] = [];
   s.world.ground.forEach((_, k) => {
     const cell = { col: k % COLS, row: Math.floor(k / COLS) };
-    if (siteRefusal(s.world, s.buildings, kind, cell)) return;
+    if (siteRefusal(s.world, s.buildings, kind, cell, s.rules)) return;
     const p = worksAt(kind, cell);
     if (lanes.some((l) => l.points.some((q, i) => i % 8 === 0 && Math.hypot(q.x - p.x, q.y - p.y) < reach))) out.push(cell);
   });
   return out;
 }
 
+// ── What a keeper makes of tonight ───────────────────────────────────────────
+/** How wide a berth a keeper gives the rocks who has only the table to go by. */
+const WARY = 8;
+/** How far out a keeper with a blind chart may be in judging how long crews hold a course, either way. */
+const MISREAD = 0.15;
+
+const standingNow = (s: Session): Item[] => s.buildings.filter((b) => b.kind !== 'field')
+  .map((b) => ({ kind: b.kind, cell: b.cell, facing: b.facing, lens: b.lens, counter: b.counter ?? false, id: b.id }));
+
+/** What tonight really holds, for the books: a blind chart hides it from the keeper, not from us. */
+export const outlook = (s: Session): Forecast =>
+  (s.rules.blind ? forecastNight(s.world, s.buildings, s.def, s.rules) : s.forecast);
+
+/** Is there trouble tonight that no hand could mend? A keeper with a blind chart has to judge by eye. */
+export const outOfReach = (s: Session): boolean =>
+  (s.rules.blind ? new Chart(s.world, s.def, s.rules, WARY).judge(standingNow(s)).hidden > 0
+    : s.forecast.lanes.some((l) => l.marks.some((m) => !reachedByLamp(s, m.x, m.y))));
+
+export interface Tie {
+  readonly lamp: number;
+  readonly facing: number;
+  /** What it leaves in trouble. */
+  readonly trouble: number;
+}
+const BEARINGS = 24;
+/** Trouble a lamp must spare the coast to be tied up all night. */
+const WORTH_TYING = 0.3;
+/** How many of the likeliest are tried on real nights, and on how many. */
+const TRIED = { ties: 2, nights: 3 };
+
+/** Ships that strike on a real night with this lamp tied from the start, taken over a few of them. */
+function tryTie(s: Session, { lamp, facing }: Omit<Tie, 'trouble'>): number {
+  let struck = 0;
+  for (let seed = 0; seed < TRIED.nights; seed++) {
+    const n = makeNight(s.buildings, s.def, { seed, oil: 0, rules: s.rules });
+    const e = n.emitters.find((x) => x.id === lamp)!;
+    e.bearing = facing;
+    n.lashed = { emitter: lamp, target: { x: e.x + Math.cos(facing) * e.reach, y: e.y + Math.sin(facing) * e.reach } };
+    const ships = new Set<number>();
+    while (!nightOver(n)) {
+      stepNight(s.world, n, s.buildings, 1 / 20);
+      for (const ev of n.events) if (ev.type === 'aground') ships.add(ev.ship);
+      n.events = [];
+    }
+    struck += ships.size / TRIED.nights;
+  }
+  return struck;
+}
+
+/** The lamp best left tied from nightfall, and where; null when they all do better turning. */
+export function bestTie(s: Session): Tie | null {
+  const chart = new Chart(s.world, s.def, s.rules, WARY);
+  const items = standingNow(s);
+  const now = s.rules.blind ? chart.judge(items).trouble : s.forecast.trouble;
+  if (now < WORTH_TYING) return null;
+  const ties = items.filter((b) => b.kind === 'lamp').flatMap((b) =>
+    [b.facing, ...Array.from({ length: BEARINGS }, (_, k) => (k / BEARINGS) * TAU)].map((facing) =>
+      ({ lamp: b.id!, facing, trouble: chart.judge(items.map((o) => (o === b ? { ...b, facing, still: true } : o))).trouble })));
+  ties.sort((a, b) => a.trouble - b.trouble);
+  // The table flatters whatever looks best on it, so a keeper who can see the chart makes sure.
+  const sure = s.rules.blind ? ties.slice(0, 1) : ties.slice(0, TRIED.ties).map((t) => ({ ...t, trouble: tryTie(s, t) }));
+  const best = sure.sort((a, b) => a.trouble - b.trouble)[0];
+  return best && best.trouble <= now - WORTH_TYING ? best : null;
+}
+
+/** Ships the keeper expects to strike tonight, once the lamp that is best tied has been. */
+export function expected(s: Session): number {
+  const tie = s.rules.lash ? bestTie(s) : null;
+  if (tie) return tie.trouble;
+  return s.rules.blind ? new Chart(s.world, s.def, s.rules, WARY).judge(standingNow(s)).trouble : s.forecast.trouble;
+}
+
+// ── By day ───────────────────────────────────────────────────────────────────
 /**
  * Plan and build tonight. The search table is coarse, so when the session's own
  * forecast is worse than planned, plan again giving the rocks a wider berth
  * and trusting the bells less. If the table is still fooled, by a course that only just
  * holds from one flash to the next, the last pass counts on crews to forget sooner.
+ * A blind chart cannot say that a plan was wrong, so there the first one has to stand.
  */
 export function build(s: Session, style: Style, r: () => number): void {
+  if (s.rules.blind) {
+    search(s, style, r, WARY, s.rules.fixTime * MISREAD * (r() * 2 - 1));
+    return;
+  }
   for (const [berth, forget] of [[3, 0], [8, 0], [14, 0], [14, 0.4]] as const) {
     const planned = search(s, style, r, berth, forget);
-    if (s.forecast.trouble <= planned + 0.4) return;
+    if (expected(s) <= planned + 0.4) return;
   }
 }
+
+/** What else a plan may try, where the gifts make something of it. Without gifts there is nothing here. */
+function tricksOf({ pairReach, counterTurn, crossFix, chain, wakes, lash }: Rules, r: () => number, toLane: (b: Item) => number): ((items: readonly Item[]) => void)[] {
+  const pick = <T>(xs: readonly T[]): T | undefined => xs[Math.floor(r() * xs.length)];
+  const of = (items: readonly Item[], ...kinds: Item['kind'][]): Item[] => items.filter((b) => kinds.includes(b.kind));
+  const two = (act: (a: Item, b: Item) => void) => (items: readonly Item[]): void => {
+    const a = pick(of(items, 'lamp'));
+    const b = pick(of(items, 'lamp').filter((o) => o !== a));
+    if (a && b) act(a, b);
+  };
+  const one = (act: (b: Item) => void) => (items: readonly Item[]): void => {
+    const b = pick(of(items, 'lamp'));
+    if (b) act(b);
+  };
+  /** Face the second as the first faces, or `off` from it, now and then after turning the first a little. */
+  const follow = (off: number) => two((a, b) => {
+    if (r() < 0.5) a.facing += (r() - 0.5) * 0.9;
+    Object.assign(b, { facing: a.facing + off, counter: a.counter ?? false });
+  });
+  /** Set two lamps to light the same water at the same moment. */
+  const meet = two((a, b) => {
+    const at = toLane(a);
+    const turned = spinOf(a) * (at - a.facing);
+    const [from, to] = [worksAt('lamp', a.cell), worksAt('lamp', b.cell)];
+    const far = 120 + r() * 300;
+    b.facing = Math.atan2(from.y + Math.sin(at) * far - to.y, from.x + Math.cos(at) * far - to.x) - spinOf(b) * turned;
+  });
+  const passOn = (...to: Item['kind'][]) => (items: readonly Item[]): void => {
+    const m = pick(of(items, 'mirror'));
+    const next = pick(of(items, ...to).filter((o) => o !== m));
+    if (!m || !next) return;
+    const [a, b] = [worksAt(m.kind, m.cell), worksAt(next.kind, next.cell)];
+    m.facing = Math.atan2(b.y - a.y, b.x - a.x);
+  };
+  const tie = (items: readonly Item[]): void => one((b) => {
+    const still = !b.still;
+    for (const o of items) o.still = false;
+    Object.assign(b, { still, facing: still ? toLane(b) : b.facing });
+  })(items);
+  return [
+    ...(pairReach > 1 ? [follow(Math.PI)] : []),
+    ...(counterTurn ? [one((b) => { b.counter = !b.counter; }), follow(0)] : []),
+    ...(crossFix > 1 ? [meet, follow(0)] : []),
+    ...(chain ? [passOn('mirror')] : []),
+    ...(wakes > 0 ? [passOn('buoy')] : []),
+    ...(lash ? [tie] : []),
+  ];
+}
+/** How often the search tries one of those. */
+const TRICK = 0.15;
 
 /** Anneal, build the best plan found, and return the trouble it expects. */
 function search(s: Session, style: Style, r: () => number, berth: number, forget: number): number {
   const w = s.world;
   const chart = new Chart(w, s.def, { ...s.rules, fixTime: s.rules.fixTime - forget }, berth);
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
-  const pool = { lamp: sites(s, 'lamp', 420), mirror: sites(s, 'mirror', 420), buoy: sites(s, 'buoy', 70), field: [] };
-  const shore = sites(s, 'mirror', 240);
+  const { greatLight, lampReach, pairReach } = s.rules;
+  const reach = greatLight ? Infinity : 420 * lampReach * pairReach;
+  const pool = { lamp: sites(s, 'lamp', reach), mirror: sites(s, 'mirror', 420), buoy: sites(s, 'buoy', 70), field: [] };
+  // One that only passes light on may stand well back.
+  const shore = s.rules.chain ? pool.mirror : sites(s, 'mirror', 240);
   const kinds = style.kinds.filter((k) => canUse(s, k) && (k === 'mirror' ? shore : pool[k]).length > 0);
   const lenses = (['standard', 'twin', 'long'] as const).filter((l) => l === 'standard' || canUse(s, l));
   const lanes = s.def.ships.map((c) => w.lanes[c.lane]!);
@@ -281,16 +480,17 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
     const cell = pick(kind === 'mirror' ? shore : pool[kind]);
     return { kind, cell, facing: aim(kind, cell), lens: 'standard', id: null };
   };
-  const aim = (kind: Item['kind'], cell: Cell): number => {
-    if (kind !== 'mirror') return r() * TAU;
+  const toLane = ({ kind, cell }: Pick<Item, 'kind' | 'cell'>): number => {
     const at = worksAt(kind, cell);
     const lane = pick(lanes);
     const p = pick(lane.points);
     return Math.atan2(p.y - at.y, p.x - at.x);
   };
+  const aim = (kind: Item['kind'], cell: Cell): number => (kind === 'mirror' ? toLane({ kind, cell }) : r() * TAU);
+  const tricks = tricksOf(s.rules, r, toLane);
+  const mostLamps = Math.min(greatLight ? 1 : MAX_LAMPS, style.maxLamps);
 
-  const standing: Item[] = s.buildings.filter((b) => b.kind !== 'field')
-    .map((b) => ({ kind: b.kind, cell: b.cell, facing: b.facing, lens: b.lens, id: b.id }));
+  const standing = standingNow(s);
   let best = standing;
   let bestE = energy(standing);
   let now = best;
@@ -305,7 +505,10 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
     }
     const heat = 0.35 * (1 - n / style.tries) ** 2 + 0.01;
     const next = now.map((b) => ({ ...b }));
-    const roll = r();
+    const trick = tricks.length > 0 && next.length > 0 && r() < TRICK ? pick(tricks) : null;
+    trick?.(next);
+    // Past every other move.
+    const roll = trick ? Infinity : r();
     const mine = next.filter((b) => b.id === null);
     if (kinds.length > 0 && (roll < 0.25 || next.length === 0)) {
       next.push(fresh());
@@ -323,12 +526,12 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
         const was = b.id === null ? 'standard' : old.get(b.id)!.lens;
         b.lens = was === 'standard' ? pick(lenses) : was;
       }
-    } else if (next.length > 0) {
+    } else if (!trick && next.length > 0) {
       const b = pick(next);
       b.facing = r() < 0.4 ? aim(b.kind, b.cell) : b.facing + (r() - 0.5) * 0.9;
     }
     const lampCount = next.filter((b) => b.kind === 'lamp').length;
-    if (lampCount > Math.min(MAX_LAMPS, style.maxLamps) && lampCount > now.filter((b) => b.kind === 'lamp').length) continue;
+    if (lampCount > mostLamps && lampCount > now.filter((b) => b.kind === 'lamp').length) continue;
     if (!next.every((b) => b.id !== null || legal(next, b))) continue;
     // Whatever else the game says about buoys (it costs nothing to ask).
     const bells = next.filter((b) => b.kind === 'buoy').map((b) => ({ ...b, id: 0, x: 0, y: 0, path: [], jetty: false, paid: 0, builtOn: 0, fuelled: true }));
@@ -351,11 +554,13 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
     const was = old.get(b.id)!;
     if (was.lens !== b.lens) setLens(s, b.id, b.lens);
     if (was.facing !== b.facing) setFacing(s, b.id, b.facing);
+    if (b.counter !== (was.counter ?? false)) setCounter(s, b.id, b.counter ?? false);
   }
   for (const b of best) {
     if (b.id !== null) continue;
     const made = place(s, b.kind, b.cell, b.facing);
     if (made && b.lens !== 'standard') setLens(s, made.id, b.lens);
+    if (made && b.counter) setCounter(s, made.id, true);
   }
   return chart.judge(best).trouble;
 }

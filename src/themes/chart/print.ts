@@ -1,7 +1,7 @@
 // The Sea Chart on the page: a real Admiralty-style chart, overprinted at night in deep teal
 // ink. A lamp does not glow, it cuts the night plate away.
 import { Container, GlProgram, Mesh, Shader } from 'pixi.js';
-import { beamAngles, visibility } from '../../render/beams';
+import { beamAngles, isEmber, stops, visibility } from '../../render/beams';
 import { fitChart, phoneRest } from '../../render/fit';
 import type { Field } from '../../render/field';
 import { PEN_VERT, QUAD_VERT } from '../../render/glsl';
@@ -9,24 +9,25 @@ import { Layer } from '../../render/Layer';
 import { Names } from '../../render/names';
 import { Pen } from '../../render/Pen';
 import type { Bench, Marks, NoteStyle, Page, Print } from '../../render/print';
-import { BEAM_CORNER, fan, Triangles } from '../../render/Triangles';
+import { BEAM_CORNER, FAINT, fan, Triangles } from '../../render/Triangles';
 import type { World } from '../../game/world';
 import { drawFurniture, drawLettering, lettering as setLetters } from './chart';
 import * as day from './day';
 import { BEAM_FRAG, BEAM_VERT, CHART_FRAG, PEN_FRAG } from './glsl';
 import * as night from './night';
 import { HEX } from './palette';
-import { buoy, colza, harbour, HULL_LENGTH, jetty, lighthouse, mirror, TALLEST, track, wreck } from './symbols';
+import { buoy, colza, harbour, HULL_LENGTH, jetty, lashing, lighthouse, mirror, TALLEST, track, wreck } from './symbols';
 
 const program = (name: string, vertex: string, fragment: string): GlProgram =>
   GlProgram.from({ name: `chart-${name}`, vertex, fragment, preferredFragmentPrecision: 'highp' });
 
 const MARKS: Marks = {
   hulls: HULL_LENGTH, tallest: TALLEST, upright: false, effectLife: night.LIFE, effectWords: {},
-  reach: day.reach, earshot: day.earshot, spot: day.spot, forecast: day.forecast, rehearse: day.rehearse,
+  reach: day.reach, earshot: day.earshot, spot: day.spot, forecast: day.forecast, unseen: day.unseen, rehearse: day.rehearse,
+  turning: day.turning, pair: day.pair,
   brackets: day.brackets, handle: day.handle, refused: day.refused,
   track, jetty, field: colza, lighthouse, mirror, buoy, harbour,
-  lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
+  lashing, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
   hand: night.hand, wreck, effect: night.effect,
 };
 
@@ -104,9 +105,10 @@ export function chartPrint(bench: Bench): Print {
       beams.begin();
       for (const e of lit?.emitters ?? []) {
         if (e.glow < 0.01) continue;
+        const glow = e.glow + (isEmber(e, lit!.rules) ? FAINT : 0);
         const bearing = e.prevBearing + (e.bearing - e.prevBearing) * alpha;
         for (const a of beamAngles(bearing, e.beams)) {
-          fan(beams, e.x, e.y, a, visibility(e.x, e.y, a, e.halfArc, e.range, w.occluders), e.halfArc, e.range, e.glow);
+          fan(beams, e.x, e.y, a, visibility(e.x, e.y, a, e.halfArc, e.range, stops(e.range, w.occluders)), e.halfArc, e.range, glow);
         }
       }
       beams.end();

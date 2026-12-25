@@ -38,7 +38,7 @@
 }
 /* A label pulled from its own small block: rough black edge, second colour slipped out of line. */
 .lc-ui .paper { border: 12px solid transparent; border-image: var(--frame) 26 fill / 21px / 5px stretch; padding: 6px 10px; }
-.lc-ui :is(h1, h2, h3, .primary, .title-block, .oil strong, .item .name, .item .cost, .speed button, .cost, .ships-tally dd, .takings dd, .no, .flag, .tag strong, .lens .name, .best, .menu button) {
+.lc-ui :is(h1, h2, h3, .primary, .title-block, .oil strong, .item .name, .item .cost, .speed button, .report[data-offer] .gift strong, .says strong, .cost, .ships-tally dd, .takings dd, .no, .flag, .tag strong, .lens .name, .best, .menu button) {
   font-family: Gouge, 'Arial Black', sans-serif;
   font-weight: 400 !important;
   letter-spacing: 0.015em;
@@ -59,6 +59,21 @@
 .lc-ui .primary:disabled { border: 2px dashed var(--hair); border-image: none; }
 .lc-ui .facing .tool { border: 3px solid var(--ink); }
 .lc-ui .gift { border-width: 3px; }
+.lc-ui .gift kbd { font: 400 18px Gouge, sans-serif; color: var(--danger); }
+/* Taken up: the same block, inked the other way round. */
+.lc-ui .report[data-offer] .gift[aria-pressed='true'] {
+  --paper: #15130f;
+  color: #f4e9cf;
+  background: #15130f;
+  border-color: var(--flame);
+  box-shadow: 4px 4px 0 var(--flame);
+}
+.lc-ui .report[data-offer] .gift[aria-pressed='true'] kbd { color: var(--colza); }
+.lc-ui .way { border: 2.5px solid var(--ink); }
+.lc-ui .way + .way { margin-left: -2.5px; }
+.lc-ui .way[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
+.lc-ui .shelf { padding: 0; }
+.lc-ui .waiting { padding: 4px 6px; }
 .lc-ui .gift:hover:not(:disabled) { border-color: var(--magenta); }
 /* The one button everybody needs stays solid when its panel turns to glass. */
 .lc-ui .hud .tonight[data-aside='true']:not(:hover) { border-image-source: none; }
@@ -217,7 +232,7 @@
   .lc-ui { font-size: 16px; }
   .lc-ui .hud { padding: 10px; }
   .lc-ui .paper { padding: 4px 8px; }
-  .lc-ui .tray, .lc-ui .speed { padding: 0; }
+  .lc-ui .tray, .lc-ui .speed, .lc-ui .shelf { padding: 0; }
   .lc-ui .stores { padding: 0 2px 0 6px; }
   .lc-ui .item { width: 98px; padding-top: 4px; }
   .lc-ui .item .name { font-size: 13px; }
@@ -265,6 +280,7 @@
   .lc-ui { font-size: 14px; }
   .lc-ui .hud { padding: 6px; }
   .lc-ui .paper { border-width: 9px; padding: 1px 4px; }
+  .lc-ui .shelf { padding: 0; }
   .lc-ui .title-block h1 { font-size: 19px; }
   .lc-ui .title-block p { font-size: 12px; margin-top: 2px; }
   .lc-ui .oil strong { font-size: 22px; }

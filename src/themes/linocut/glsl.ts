@@ -265,7 +265,7 @@ export const BEAM_FRAG = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 vRel;
 in vec2 vAt;
-flat in vec3 vBeam;   // half arc, range, glow
+flat in vec3 vBeam;   // half arc, range, glow: 2 and more is a faint light
 out vec4 frag;
 uniform vec4 uView;
 uniform vec2 uAir;
@@ -279,6 +279,21 @@ void main() {
   float half_ = vBeam.x, range = vBeam.y, glow = vBeam.z;
   float boil = floor(uAir.x * 6.0);
 
+  // Afterglow takes no more of the dark away than a few chips along each ray, but its edge is
+  // cut whole, for a ship is still guided right up to it.
+  if (glow > 1.5) {
+    glow -= 2.0;
+    float in_ = (half_ - abs(a)) * d;
+    float inside = clamp(in_ / px + 0.5, 0.0, 1.0) * clamp((range - d) / px + 0.5, 0.0, 1.0);
+    float edge = 1.0 - clamp((min(in_, range - d) - 3.2) / px + 0.5, 0.0, 1.0);
+    float rays = floor(half_ / 0.036), k = (a / half_ * 0.5 + 0.5) * rays;
+    float across = 1.0 - abs(fract(k) - 0.5) * 2.0;
+    float along = 1.0 - abs(fract(d / 52.0 + hash(floor(k)) - uAir.x * 0.12) - 0.5) * 2.0;
+    float chip = step(30.0, d) * clamp((along * across - 0.86 + glow * 0.75) * 9.0 + 0.5, 0.0, 1.0);
+    frag = vec4(0.0, inside * max(edge, chip) * mix(0.72, 0.9, glow) * smoothstep(0.0, 0.25, glow), 0.0, 0.0);
+    return;
+  }
+
   // Inside: exactly the rule's wedge, its far end nicked no deeper than a fiftieth of the range.
   float n = floor(half_ / 0.034);
   float k = (a / half_ * 0.5 + 0.5) * n;
@@ -287,10 +302,12 @@ void main() {
   float side = clamp((half_ - abs(a)) * d / px + 0.5, 0.0, 1.0);
   float lit = side * clamp((end - d) / px + 0.5, 0.0, 1.0) * smoothstep(0.0, 0.6, glow);
 
+  // However far the light goes, it is cut with the same knife: only the wedge itself grows.
+  float cut = min(range, 700.0);
+
   // Hot rays open with distance, each starting where the knife first bit.
   float from = 0.10 + 0.55 * hash(id + 7.0) + 0.02 * hash(id + boil);
-  float u = d / range;
-  float open = clamp((u - from) * 1.7, 0.0, 0.62) + smoothstep(0.80, 1.0, u) * 0.5;
+  float open = clamp((d / cut - from) * 1.7, 0.0, 0.62) + smoothstep(0.80, 1.0, d / range) * 0.5;
   float w = n / (half_ * 2.0) / max(d, 1.0) * px * 2.0;
   float hot = smoothstep(-w, w, open - (1.0 - t));
   hot = max(hot, clamp((5.0 - (half_ - abs(a)) * d) / px + 0.5, 0.0, 1.0));
@@ -300,7 +317,7 @@ void main() {
   float k2 = a / 0.058;
   float id2 = floor(k2), t2 = 1.0 - abs(fract(k2) - 0.5) * 2.0;
   float near = 1.0 - clamp((abs((id2 + 0.5) * 0.058) - half_) / ${HALO}, 0.0, 1.0);
-  float len = range * (0.12 + (0.30 + 0.62 * hash(id2 + 31.0)) * near * near) * (0.92 + 0.16 * hash(id2 + boil));
+  float len = cut * (0.12 + (0.30 + 0.62 * hash(id2 + 31.0)) * near * near) * (0.92 + 0.16 * hash(id2 + boil));
   float start = 26.0 + 60.0 * hash(id2 + 3.0);
   float v = (d - start) / max(len - start, 1.0);
   float fat = v < 0.0 || v > 1.0 ? 0.0 : min(1.0, v * 5.0) * (1.0 - v) * 0.62;

@@ -1,7 +1,8 @@
 // What a lamp can see. Same occluders and same wedge as src/game/light.ts, so the
 // drawn shadow is the rule's shadow.
-import type { Edge } from '../game/types';
-import { TAU } from '../game/tuning';
+import type { Edge, Emitter } from '../game/types';
+import type { Rules } from '../game/rules';
+import { TAU, WORLD_H, WORLD_W } from '../game/tuning';
 
 const EPS = 1e-4;
 
@@ -63,11 +64,25 @@ export function visibility(
   return out;
 }
 
+const EDGE: readonly Edge[] = [
+  { ax: 0, ay: 0, bx: WORLD_W, by: 0 }, { ax: WORLD_W, ay: 0, bx: WORLD_W, by: WORLD_H },
+  { ax: WORLD_W, ay: WORLD_H, bx: 0, by: WORLD_H }, { ax: 0, ay: WORLD_H, bx: 0, by: 0 },
+];
+/**
+ * What stops a light as it is drawn. One that crosses the whole chart also stops at its edge, or in
+ * a tall window it would sweep far over the empty page.
+ */
+export const stops = (range: number, occluders: readonly Edge[]): readonly Edge[] =>
+  (range > WORLD_W ? [...occluders, ...EDGE] : occluders);
+
 /** How far a ray gets before a ridge stops it. */
 export function rayLength(x: number, y: number, angle: number, range: number, occluders: readonly Edge[]): number {
   const p = visibility(x, y, angle, 1e-3, range, occluders);
   return Math.hypot(p[2]! - x, p[3]! - y);
 }
+
+/** Drawn as afterglow: a mirror whose light has gone, to the last of its fading. */
+export const isEmber = (e: Emitter, rules: Rules): boolean => rules.afterglow > 0 && e.kind === 'mirror' && !e.struck;
 
 export const beamAngles = (bearing: number, beams: number): number[] =>
   Array.from({ length: beams }, (_, k) => bearing + (k * TAU) / beams);

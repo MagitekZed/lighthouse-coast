@@ -5,12 +5,12 @@ import type { BufferImageSource, Container, Geometry, Shader, TextStyleOptions, 
 import type { Panel, ScreenPoint, View } from '../app/view';
 import type { Night } from '../game/night';
 import type { Session } from '../game/session';
-import type { LensKind } from '../game/types';
+import type { LensKind, Vec2 } from '../game/types';
 import type { World } from '../game/world';
 import type { Field } from './field';
 import type { Name } from './names';
 import type { Pen } from './Pen';
-import type { LanePlan, PlannedLight } from './plan';
+import type { LanePlan, PlannedLight, Rehearsal } from './plan';
 import type { Afloat, Effect, EffectLives, Effects, HandPose, HullLengths, Wake } from './sailing';
 import type { TrackMap } from './track';
 
@@ -53,6 +53,9 @@ export interface Tower {
   readonly alpha: number;
 }
 
+/** A lane that is open, and whether any ship sails it tonight. */
+export interface Route { readonly lane: World['lanes'][number]; readonly path: readonly number[]; readonly used: boolean }
+
 /** The vocabulary of marks. World units throughout. */
 export interface Marks {
   /** Bow to stern, as drawn. */
@@ -66,10 +69,17 @@ export interface Marks {
 
   // By day
   reach(wash: Pen, pen: Pen, light: PlannedLight, w: World): void;
-  earshot(wash: Pen, x: number, y: number): void;
+  /** `woken`: how far off it is heard once light has struck it; nothing where light does not wake bells. */
+  earshot(wash: Pen, pen: Pen, x: number, y: number, woken: number): void;
   spot(pen: Pen, x: number, y: number, water: boolean): void;
   forecast(pen: Pen, lanes: readonly LanePlan[], clock: number, alpha: number): void;
-  rehearse(pen: Pen, x: number, y: number, angle: number, far: number): void;
+  /** Tonight's lanes on a chart that makes no forecast: where ships sail and which way, and no more. */
+  unseen(pen: Pen, lanes: readonly Route[], alpha: number): void;
+  rehearse(pen: Pen, r: Rehearsal): void;
+  /** Which way round a lamp turns, where that can be chosen. */
+  turning(pen: Pen, x: number, y: number, spin: 1 | -1): void;
+  /** Two lamps that make a matched pair, from lantern to lantern. */
+  pair(pen: Pen, a: Vec2, b: Vec2): void;
   brackets(pen: Pen, x: number, y: number, why: 'hover' | 'selected' | 'placing'): void;
   /** The ring that turns a light: `scale` is css pixels to a world unit. */
   handle(pen: Pen, x: number, y: number, facing: number, strong: boolean, scale: number): void;
@@ -82,12 +92,15 @@ export interface Marks {
   lighthouse(pen: Pen, t: Tower): void;
   /** `glow` 0..1: how strongly it is throwing light right now; null where no lamp can ever strike it. */
   mirror(pen: Pen, x: number, y: number, facing: number, glow: number | null, alpha: number): void;
-  buoy(pen: Pen, x: number, y: number, time: number, moving: boolean, alpha: number): void;
+  /** `earshot` is how far off it is heard now, and `awake` whether that is because light woke it. */
+  buoy(pen: Pen, x: number, y: number, time: number, moving: boolean, alpha: number, earshot: number, awake: boolean): void;
   harbour(pen: Pen, w: World, f: Field, time: number, night: boolean): void;
 
   // By night
+  /** The rope on a lamp tied in place. */
+  lashing(pen: Pen, t: Pick<Tower, 'x' | 'y' | 'drop' | 'bearing'>): void;
   /** `alpha` is how far night has closed over the forecast. */
-  lanes(pen: Pen, lanes: readonly { lane: World['lanes'][number]; path: readonly number[]; used: boolean }[], alpha: number): void;
+  lanes(pen: Pen, lanes: readonly Route[], alpha: number): void;
   wake(pen: Pen, wake: Wake, length: number, alpha: number): void;
   /** The water a ship still knows, from its middle to exactly where that runs out. */
   course(pen: Pen, path: readonly number[], length: number, short: boolean): void;

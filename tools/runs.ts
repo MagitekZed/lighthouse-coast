@@ -1,15 +1,17 @@
 // The gate for The Long Watch: bots sail whole runs, coast after coast, through the real run layer.
 //   npx vite-node tools/solve.ts run [runs] [seedSet] [keeper]
+//   npx vite-node tools/solve.ts gifts [runs] [seedSet] [keeper] [gift]   what each gift is worth by itself
 // Name one keeper to play only that one; with none, all of them play and the gates are checked.
 import type { Building, Cell, LensKind } from '../src/game/types';
 import { harvest } from '../src/game/build';
 import type { Rules } from '../src/game/rules';
 import { COLS, DT, LENS, RUN, TAU } from '../src/game/tuning';
 import { hash, rng } from '../src/game/rng';
-import { beginDay, lightLamps, newSession, quoteAt, type Session } from '../src/game/session';
-import { chartOf, leaveCoast, newRun, nextCoast, sentBy, stepRun, summaryOf, type Account, type Run } from '../src/game/run';
+import { GIFT_IDS, GIFTS, type GiftId } from '../src/game/gifts';
+import { beginDay, lightLamps, newSession, quoteAt, takeBoon, type Session } from '../src/game/session';
+import { chartOf, giftsOf, leaveCoast, newRun, nextCoast, sentBy, stepRun, summaryOf, type Account, type Run } from '../src/game/run';
 import { Hand, plant, work, type Bot } from './bots';
-import { Chart, sites } from './planner';
+import { Chart, expected, outlook, sites } from './planner';
 import type { Verdict } from './solve';
 
 export type Keeper = 'builder' | 'hands' | 'grower' | 'careless' | 'nobody';
@@ -43,6 +45,8 @@ export interface Voyage {
   /** What fields brought in, and what they cost. */
   readonly grown: number;
   readonly sown: number;
+  /** In the order they were taken. */
+  readonly gifts: readonly GiftId[];
 }
 
 const sum = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
@@ -89,13 +93,52 @@ export function harvestTable(seed: number): number[][] {
   });
 }
 
+// ── Gifts ────────────────────────────────────────────────────────────────────
+/**
+ * What each keeper would rather have, best first. All are glad of further reach, which the solver's
+ * table of gifts bears out; after that the builder wants what helps the clockwork, the hands what makes
+ * a touch go further, and the grower a little of both. Few build mirrors, so few want theirs.
+ * The careless take whatever comes, and nobody takes the first.
+ */
+const TASTE: Readonly<Record<'builder' | 'hands' | 'grower', readonly GiftId[]>> = {
+  builder: ['pair', 'great', 'blind', 'bells', 'bearings', 'counter', 'free', 'lash', 'afterglow', 'hall', 'luck', 'glass'],
+  hands: ['glass', 'free', 'pair', 'great', 'lash', 'blind', 'counter', 'bearings', 'luck', 'bells', 'afterglow', 'hall'],
+  grower: ['pair', 'great', 'free', 'blind', 'glass', 'bells', 'lash', 'bearings', 'counter', 'luck', 'afterglow', 'hall'],
+};
+/** Two that do more together than apart. */
+const MATCHES: readonly (readonly [GiftId, GiftId])[] = [
+  ['hall', 'afterglow'], ['hall', 'bells'], ['great', 'hall'], ['great', 'bells'],
+  ['counter', 'bearings'], ['pair', 'bearings'], ['pair', 'blind'], ['luck', 'lash'], ['luck', 'free'], ['glass', 'lash'],
+];
+/** Places in the order of taste that a match with a gift already held is worth. */
+const MATCHED = 3;
+
+export function choose(keeper: Keeper, offers: readonly GiftId[], held: readonly GiftId[], r: () => number): GiftId {
+  if (keeper === 'nobody') return offers[0]!;
+  if (keeper === 'careless') return offers[Math.floor(r() * offers.length)]!;
+  const matches = (id: GiftId): number => MATCHES.filter(([a, b]) => (a === id && held.includes(b)) || (b === id && held.includes(a))).length;
+  const place = (id: GiftId): number => TASTE[keeper].indexOf(id) - MATCHED * matches(id);
+  return [...offers].sort((a, b) => place(a) - place(b))[0]!;
+}
+
+/** `none` sets every offer aside; a single gift is taken at the start, as if offered, and no other after it. */
+export type Fate = 'none' | GiftId;
+
+function accept(run: Run, keeper: Keeper, fate: Fate | undefined, r: () => number): void {
+  const s = run.session;
+  if (s.boons.length === 0) return;
+  if (fate === undefined) return takeBoon(s, choose(keeper, s.boons as GiftId[], giftsOf(run), r));
+  s.boons = fate === 'none' || giftsOf(run).length > 0 ? [] : [fate];
+  if (s.boons.length > 0) takeBoon(s, s.boons[0]!);
+}
+
 // ── A run ────────────────────────────────────────────────────────────────────
 /** What one oil is worth in trouble. Ships pay less here than in the campaign, so a keeper thinks longer before spending. */
 const THRIFT = [0.015, 0.01, 0.022] as const;
 /** One lighthouse with its track and its oil. */
 const ONE_LAMP = 34;
 
-export function voyage(keeper: Keeper, seed: number, opts: { thrift?: number; fields?: number } = {}): Voyage {
+export function voyage(keeper: Keeper, seed: number, opts: { thrift?: number; fields?: number; fate?: Fate } = {}): Voyage {
   const run = newRun(seed);
   const bot = PLAYS[keeper];
   const good = GOOD.includes(keeper);
@@ -108,14 +151,15 @@ export function voyage(keeper: Keeper, seed: number, opts: { thrift?: number; fi
   let sown = 0;
   for (;;) {
     const s = run.session;
-    const woke = s.forecast.trouble;
+    accept(run, keeper, opts.fate, r);
+    const woke = outlook(s).trouble;
     // The first rows go in before anything else, while there is still a lighthouse's price left.
     if (s.nightIndex === 0) sow(run, ONE_LAMP, Math.min(most, run.leg === 0 ? 1 : 2));
     work(s, bot, r, thrift);
-    if (good && s.forecast.trouble >= 1) work(s, bot, r, thrift, true);
-    if (s.forecast.trouble < 1) sow(run, 12, most);
+    if (good && expected(s) >= 1) work(s, bot, r, thrift, true);
+    if (most > 0 && expected(s) < 1) sow(run, 12, most);
     lightLamps(s);
-    const { trouble: dusk, ships } = s.forecast;
+    const { trouble: dusk, ships } = outlook(s);
     const hand = good ? new Hand(r, keeper === 'builder') : null;
     while (s.phase === 'dusk' || s.phase === 'night') {
       hand?.act(s);
@@ -124,6 +168,7 @@ export function voyage(keeper: Keeper, seed: number, opts: { thrift?: number; fi
     const report = s.reports.at(-1)!;
     nights.push({ woke, dusk, ships, lost: report.lost, held: report.held, seconds: s.night!.t });
     if (s.phase === 'dawn') {
+      accept(run, keeper, opts.fate, r);
       beginDay(s);
       continue;
     }
@@ -135,7 +180,7 @@ export function voyage(keeper: Keeper, seed: number, opts: { thrift?: number; fi
     nights = [];
   }
   const { won, income } = summaryOf(run);
-  return { seed, won, stays, grown: income.fields + income.sent, sown };
+  return { seed, won, stays, grown: income.fields + income.sent, sown, gifts: giftsOf(run) };
 }
 
 // ── What the year alone makes of a coast ─────────────────────────────────────
@@ -178,6 +223,14 @@ export function look(seed: number): Look[] {
 const pct = (x: number): string => `${Math.round(x * 100)}%`;
 const spread = (xs: readonly number[]): string => [0, 0.5, 1].map((p) => rank(xs, p).toFixed(0)).join('-');
 
+const lostOn = (s: Stay): number => sum(s.nights.map((w) => w.lost));
+const lostIn = (v: Voyage): number => sum(v.stays.map(lostOn));
+/** Rows set out in columns, the first to the left and the rest to the right. */
+function aligned(rows: readonly (readonly string[])[]): string[] {
+  const wide = rows[0]!.map((_, i) => Math.max(...rows.map((row) => row[i]!.length)));
+  return rows.map((row) => `    ${row.map((x, i) => (i === 0 ? x.padEnd(wide[i]!) : x.padStart(wide[i]! + 2))).join('')}`);
+}
+
 export function report(keeper: Keeper, vs: readonly Voyage[]): string[] {
   const out = [`${keeper}: ${pct(share(vs, (v) => v.won))} of ${vs.length} finish; the rest end on coast 1 to 4: ${
     [1, 2, 3, 4].map((n) => vs.filter((v) => !v.won && v.stays.length === n).length).join(' ')}`];
@@ -197,6 +250,14 @@ export function report(keeper: Keeper, vs: readonly Voyage[]): string[] {
         mean(ws.map((w) => w.dusk)).toFixed(1)} at dusk; lost ${mean(ws.map((w) => w.lost)).toFixed(2)}, held ${
         mean(ws.map((w) => w.held)).toFixed(0)} s, ${spread(ws.map((w) => w.seconds))} s long`);
     }
+  }
+  out.push(`  lanterns lost a coast: ${[0, 1, 2, 3].map((leg) => mean(vs.flatMap((v) => (v.stays[leg] ? [lostOn(v.stays[leg]!)] : []))).toFixed(2)).join(' ')}; a run: ${
+    mean(vs.map(lostIn)).toFixed(2)}`);
+  const taken = GIFT_IDS.map((id) => ({ id, by: vs.filter((v) => v.gifts.includes(id)) })).filter((g) => g.by.length > 0);
+  if (taken.length > 0) {
+    out.push('  gifts, how many runs took them, how many of those finished, and lanterns those lost:');
+    out.push(...aligned(taken.sort((a, b) => b.by.length - a.by.length).map(({ id, by }) =>
+      [GIFTS[id].name, `${by.length}`, pct(share(by, (v) => v.won)), mean(by.map(lostIn)).toFixed(2)])));
   }
   const planted = vs.filter((v) => v.sown > 0);
   if (planted.length > 0) out.push(`  fields cost ${mean(planted.map((v) => v.sown)).toFixed(0)} a run and brought ${mean(planted.map((v) => v.grown)).toFixed(0)}`);
@@ -263,4 +324,36 @@ export function solveRuns(runs: number, seedSet: number, only?: string): readonl
   if (only) return [];
   if (runs < ENOUGH) console.log(`The gates are meant for ${ENOUGH} runs or more. After ${runs}, much of this is luck.`);
   return judgeRuns(by, Array.from({ length: Math.min(YEARS, runs) }, (_, i) => look(runSeed(seedSet, i))));
+}
+
+// ── What each gift is worth by itself ────────────────────────────────────────
+const HEADS = ['gift alone', 'finish', 'lost a run', 'at dusk', 'oil at 4', 'unspent', 'built', 'lamps', 'mirrors', 'buoys', 'fields', 'held s'];
+
+/**
+ * One gift's line. Trouble left at dusk and seconds held are for a night; oil unspent, oil that went into
+ * what stands, and how many of each stand, are for the end of a coast.
+ */
+function worth(name: string, vs: readonly Voyage[]): string[] {
+  const stays = vs.flatMap((v) => v.stays);
+  const nights = stays.flatMap((s) => s.nights);
+  const stood = (kind: Building['kind']): string => mean(stays.map((s) => s.buildings.filter((b) => b.kind === kind).length)).toFixed(1);
+  const purse = vs.flatMap((v) => v.stays[3]?.arrived ?? []);
+  return [
+    name, pct(share(vs, (v) => v.won)), mean(vs.map(lostIn)).toFixed(2), mean(nights.map((n) => n.dusk)).toFixed(2),
+    purse.length > 0 ? mean(purse).toFixed(0) : '-', mean(stays.map((s) => s.books.unspent)).toFixed(0),
+    mean(stays.map((s) => sum(s.buildings.map((b) => b.paid)))).toFixed(0),
+    stood('lamp'), stood('mirror'), stood('buoy'), stood('field'), mean(nights.map((n) => n.held)).toFixed(1),
+  ];
+}
+
+/** Play the same years with each gift alone and with none. Name one, or `none`, to spread the work over processes. */
+export function weighGifts(runs: number, seedSet: number, keeper?: string, only?: string): void {
+  const keepers = GOOD.filter((k) => !keeper || k === keeper);
+  const fates: readonly Fate[] = (['none', ...GIFT_IDS] as const).filter((f) => !only || f === only);
+  if (keepers.length === 0 || fates.length === 0) throw new Error(`No ${keepers.length === 0 ? `good keeper called ${keeper}` : `gift called ${only}`}`);
+  for (const k of keepers) {
+    const lines = fates.map((fate) => worth(fate, Array.from({ length: runs }, (_, i) =>
+      voyage(k, runSeed(seedSet, i), { thrift: THRIFT[i % 3]!, fate }))));
+    console.log([`${k}, ${runs} runs of set ${seedSet}`, ...aligned([HEADS, ...lines])].join('\n'));
+  }
 }

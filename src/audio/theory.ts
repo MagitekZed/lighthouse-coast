@@ -36,6 +36,12 @@ export function holdNotes(order: number): { note: number; sus: number; third: nu
   return { note, sus: pentatonic(step + 2), third: D4 + 12 * Math.floor(degree / 7) + DORIAN[degree % 7]! };
 }
 
+/** Two lamps agreeing, struck as one: a third or a fourth, above the notes lamps and ships use. */
+export function crossNotes(order: number): readonly [number, number] {
+  const step = mod(order, 5);
+  return [pentatonic(step) + 12, pentatonic(step + 2) + 12];
+}
+
 /** Two rising notes, higher with each ship brought safely home in a row. */
 export function homeNotes(streak: number): readonly [number, number] {
   const step = clamp(streak, 1, 8) - 1;

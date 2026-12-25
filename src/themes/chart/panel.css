@@ -89,6 +89,12 @@
 .lc-ui .card { width: 316px; }
 .lc-ui .card h2 { font-weight: 800; font-size: 21px; }
 .lc-ui .lens { border-color: var(--hair); margin-top: -1px; }
+.lc-ui .way { border-color: var(--hair); }
+.lc-ui .way[aria-pressed='true'] { border-color: var(--magenta); box-shadow: inset 0 0 0 1px var(--magenta); font-weight: 800; position: relative; }
+.lc-ui .shelf { padding: 5px; }
+.lc-ui .waiting { padding: 9px 12px; }
+.lc-ui .report[data-offer] .gift[aria-pressed='true'] { background: var(--press); box-shadow: inset 0 0 0 2px var(--magenta); }
+.lc-ui .gift kbd { font: inherit; color: var(--soft); }
 .lc-ui .lens[aria-pressed='true'] { box-shadow: inset 5px 0 0 var(--magenta); padding-left: 14px; }
 .lc-ui .tag { padding: 4px 10px 5px; background: var(--paper); border: 1px solid var(--ink); }
 .lc-ui .tag[data-refused='true'] { border-color: var(--danger); }
@@ -184,7 +190,7 @@
   .lc-ui .paper { padding: 9px 13px; }
   .lc-ui .tray { padding: 6px; }
   .lc-ui .stores { padding: 4px 6px 4px 12px; }
-  .lc-ui .speed { padding: 5px; }
+  .lc-ui :is(.speed, .shelf) { padding: 5px; }
   .lc-ui .item { width: 80px; padding-top: 6px; }
   .lc-ui .item .icon { width: 32px; height: 32px; margin-bottom: 2px; }
   .lc-ui .dialog { padding: 16px 18px 18px; }
@@ -209,7 +215,7 @@
   .lc-ui .hud { padding: 6px; }
   .lc-ui .hud .paper { padding: 5px 8px; }
   .lc-ui .title-block h1 { font-size: 18px; line-height: 1.1; }
-  .lc-ui .hud :is(.tray, .speed) { padding: 3px; }
+  .lc-ui .hud :is(.tray, .speed, .shelf) { padding: 3px; }
   .lc-ui .item { padding: 2px 1px 3px; line-height: 1.1; }
   .lc-ui .item .icon { width: 24px; height: 24px; margin-bottom: 0; }
   .lc-ui .item .cost { font-size: 13px; }

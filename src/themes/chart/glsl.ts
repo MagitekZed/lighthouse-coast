@@ -161,6 +161,9 @@ void main() {
   float marks = max(coast, type.r);
   col = mix(col, mix(nCol, dayPlate, pen), marks);
 
+  // ── Afterglow ──
+  col = mix(col, hex(0xF2B45A), tex(uMask, vUv).g * (1.0 - m) * 0.9);
+
   // ── Fog: a halftone screen laid over both plates ──
   if (uAir.y > 0.004) {
     vec2 fp = w + vec2(uAir.x * 5.0, uAir.x * 1.6);
@@ -200,14 +203,25 @@ void main() {
 export const BEAM_FRAG = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 vRel;
-flat in vec3 vBeam;
-out vec4 frag;
+flat in vec3 vBeam;   // half arc, range, glow: 2 and more is a faint light
+out vec4 frag;        // r: light, g: the engraving on a faint one
+uniform vec4 uView;
 void main() {
   float d = length(vRel);
+  if (vBeam.z > 1.5) {
+    // Afterglow: a thin even wash, too weak to turn the plate, ruled across and firmly edged,
+    // for a ship is still guided right up to where it ends.
+    float px = 1.0 / uView.w, glow = vBeam.z - 2.0, gone = smoothstep(0.0, 0.25, glow);
+    float in_ = min((vBeam.x - abs(atan(vRel.y, vRel.x))) * d, vBeam.y - d);
+    float edge = 1.0 - clamp((in_ - 1.8) / px + 0.5, 0.0, 1.0);
+    float rule = clamp((0.7 - abs(fract(d / 13.0) - 0.5) * 13.0) / px + 0.5, 0.0, 1.0);
+    frag = vec4((0.16 + 0.24 * glow) * gone, max(edge, rule * (0.25 + 0.6 * glow)) * gone, 0.0, 1.0) * clamp(in_ / px + 0.5, 0.0, 1.0);
+    return;
+  }
   float side = 1.0 - smoothstep(vBeam.x - 0.035, vBeam.x, abs(atan(vRel.y, vRel.x)));
   float u = d / vBeam.y;
   float reach = mix(1.0, 0.5, smoothstep(0.75, 1.0, u)) * (1.0 - smoothstep(0.985, 1.0, u));
-  frag = vec4(side * reach * vBeam.z);
+  frag = vec4(side * reach * vBeam.z, 0.0, 0.0, 1.0);
 }`;
 
 export const PEN_FRAG = penFrag(SUN);

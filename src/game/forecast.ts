@@ -8,7 +8,7 @@ import { clockBearing, makeEmitters } from './light';
 import { RULES, type Rules } from './rules';
 import { makeShip, sail } from './ships';
 import { seaOf } from './night';
-import { buoysOf, signalsNow, tell } from './signals';
+import { bellsOf, signalsNow, tell, type Signals } from './signals';
 import type { World } from './world';
 
 export const BUCKET = 20;
@@ -39,28 +39,37 @@ export interface Forecast {
   /** Expected groundings tonight if the keeper never lifts a hand. */
   readonly trouble: number;
   readonly ships: number;
+  /** The chart is blind: nothing above says anything about tonight. */
+  readonly blind?: true;
 }
+
+/** All a blind chart has to say. */
+export const unseen = (def: NightDef): Forecast =>
+  ({ lanes: [], trouble: 0, ships: def.ships.reduce((n, c) => n + c.count, 0), blind: true });
 
 export function forecastNight(
   w: World, buildings: readonly Building[], def: NightDef, rules: Rules = RULES, runs = RUNS,
 ): Forecast {
   const sea = seaOf(def, rules);
-  const buoys = buoysOf(buildings);
+  const bells = bellsOf(buildings);
   const lanes: LaneForecast[] = [];
   let trouble = 0;
   let total = 0;
 
   // One turn of the clockwork, precomputed: every run and lane shares it.
   const steps = Math.round(PERIOD / FORECAST_DT);
-  const emitters = makeEmitters(buildings, def);
+  const emitters = makeEmitters(buildings, def, rules);
   const facing = emitters.map((e) => e.bearing);
   // A ridge beyond an emitter's range can never come between it and a ship it reaches.
   const near = new Map(emitters.map((e) => [e.id, w.occluders.filter((o) =>
     segmentDistance(e.x, e.y, { x: o.ax, y: o.ay }, { x: o.bx, y: o.by }) <= e.range)]));
-  const clock = Array.from({ length: steps }, (_, k) => {
-    emitters.forEach((e, i) => { if (e.kind === 'lamp') e.bearing = clockBearing(facing[i]!, k * FORECAST_DT); });
-    return signalsNow(w, emitters, buoys, 1, (e) => near.get(e.id)!);
-  });
+  const moment = (k: number): Signals => {
+    emitters.forEach((e, i) => { if (e.kind === 'lamp') e.bearing = clockBearing(facing[i]!, k * FORECAST_DT, e.spin); });
+    return signalsNow(w, emitters, bells, FORECAST_DT, rules, (e) => near.get(e.id)!);
+  };
+  // What glows or rings on after the light has gone has to be found glowing: a turn goes by first.
+  if (rules.afterglow > 0 || rules.wakes > 0) for (let k = -steps; k < 0; k++) moment(k);
+  const clock = Array.from({ length: steps }, (_, k) => moment(k));
 
   for (let li = 0; li < w.lanes.length; li++) {
     const convoys = def.ships.filter((c) => c.lane === li && c.count > 0);

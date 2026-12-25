@@ -1,6 +1,7 @@
 // The shipping gate: bots play each coast start to finish through the real session.
 //   npx vite-node tools/solve.ts <mapId> [runs] [seedSet]
 //   npx vite-node tools/solve.ts run [runs] [seedSet] [keeper]   whole runs of The Long Watch, see runs.ts
+//   npx vite-node tools/solve.ts gifts [runs] [seedSet] [keeper] [gift]   what each gift of a run is worth
 // Seed sets are other years at sea: a number tuned on one set has to hold on the next.
 import type { Building, MapDef } from '../src/game/types';
 import { DT } from '../src/game/tuning';
@@ -9,7 +10,7 @@ import { CAMPAIGN, LONG_WATCH, mapById } from '../src/game/maps';
 import { beginDay, lightLamps, newSession, step, takeBoon } from '../src/game/session';
 import type { BoonId } from '../src/game/endless';
 import { Hand, plant, work, type Bot } from './bots';
-import { solveRuns } from './runs';
+import { solveRuns, weighGifts } from './runs';
 
 export interface Outcome {
   readonly won: boolean;
@@ -48,7 +49,7 @@ export function play(map: MapDef, bot: Bot, seed: number, opts: { thrift?: numbe
     const report = s.reports[s.reports.length - 1]!;
     days.push({ ...day, lost: report.lost, held: report.held });
     if (s.phase !== 'dawn') break;
-    if (s.boons.length > 0) takeBoon(s, [...s.boons].sort((a, b) => GIFTS.indexOf(a) - GIFTS.indexOf(b))[0]!);
+    if (s.boons.length > 0) takeBoon(s, ([...s.boons] as BoonId[]).sort((a, b) => GIFTS.indexOf(a) - GIFTS.indexOf(b))[0]!);
     beginDay(s);
   }
   return {
@@ -130,6 +131,7 @@ function main(): void {
     console.log(`${((performance.now() - t) / 1000).toFixed(0)} s`);
     if (verdicts.some((v) => !v.pass)) process.exitCode = 1;
   };
+  if (id === 'gifts') return weighGifts(Number(process.argv[3] ?? 12), seedSet, process.argv[5], process.argv[6]);
   if (id === 'run') return show('The Long Watch', () => solveRuns(Number(process.argv[3] ?? 12), seedSet, process.argv[5]));
   for (const map of id ? [mapById(id)] : [...CAMPAIGN, LONG_WATCH]) {
     if (!map) throw new Error(`No coast called ${id}`);

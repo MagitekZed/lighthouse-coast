@@ -1,24 +1,22 @@
 // What a run asks of the keeper that the campaign never did, or has not taught them yet: each said
 // once, when it first matters.
-import type { Progress, View } from '../app/view';
+import { LANDFALL, type Progress, type View } from '../app/view';
 import type { Session } from '../game/session';
-import type { HintDef } from '../game/types';
+import type { Building, HintDef } from '../game/types';
 import { RUN_COASTS } from '../game/maps/run';
 import { RUN } from '../game/tuning';
 import { inWords, UNSAVED } from './words';
 
 export interface RunNote extends HintDef {
   readonly id: string;
+  /** False where it speaks of the lamp in hand or of its card, and so not from the harbour. */
+  readonly pin?: false;
   due(s: Readonly<Session>, view: Readonly<View>, progress: Readonly<Progress>): boolean;
 }
 /** Seconds a note must have been in sight to count as read. */
 export const READING = 4;
 
-/** Seconds for which a new coast says its name. */
-const LANDFALL = 2.6;
-/** And then for its card to be gone: see `.landfall` in ui.css. */
-const FADE = 0.4;
-export const landing = (s: Readonly<Session>, view: Readonly<View>, until = LANDFALL): boolean => Boolean(s.map.run) && s.phase === 'day'
+export const landing = (s: Readonly<Session>, view: Readonly<View>, until = LANDFALL.said): boolean => Boolean(s.map.run) && s.phase === 'day'
   && s.nightIndex === 0 && s.buildings.length === 0 && s.clock < until && !view.tool && !view.paused;
 
 const last = (s: Readonly<Session>): boolean => s.nightIndex === s.map.nights.length - 1;
@@ -27,9 +25,28 @@ const moving = (s: Readonly<Session>, view: Readonly<View>): boolean => s.map.ru
 const { here, left } = RUN.field;
 const kept = (progress: Readonly<Progress>, ...coasts: string[]): boolean => coasts.some((id) => progress.marks[id]?.kept);
 
-/** The first that is due is the one shown. */
+const lamps = (s: Readonly<Session>): number => s.buildings.filter((b) => b.kind === 'lamp').length;
+const chosen = (s: Readonly<Session>, view: Readonly<View>): Building | undefined => s.buildings.find((b) => b.id === view.selected);
+
+/** The first that is due is the one shown: what is in hand comes before what can wait, and what is true all day comes last. */
 export const RUN_NOTES: readonly RunNote[] = [
   { id: 'unsaved', night: 0, when: 'day', text: UNSAVED, due: (_s, view) => view.unsaved },
+  {
+    id: 'lash', night: 0, when: 'night', pin: false,
+    text: 'To tie this lamp where it points, press the right button, L, or a second finger while you hold it. It stays tied until dawn, or until you take it again.',
+    // It stays due once the first hold is over, or a quick hand would never have time to read it.
+    due: (s) => s.rules.lash && (s.night?.held ?? 0) > 0,
+  },
+  {
+    id: 'counter', night: 0, when: 'day', pin: false,
+    text: 'Choose on this card which way round the lighthouse turns. A beam that sweeps the way a ship is sailing stays on it longer.',
+    due: (s, view) => s.rules.counterTurn && chosen(s, view)?.kind === 'lamp',
+  },
+  {
+    id: 'pair', night: 0, when: 'day',
+    text: 'Two lighthouses that face exactly opposite ways at nightfall are a matched pair, and each reaches a third further all night.',
+    due: (s, view) => s.rules.pairReach > 1 && view.tool === 'lamp',
+  },
   {
     id: 'mirror', night: 0, when: 'day',
     text: 'A mirror throws on any light that strikes it, the way you point it. Use it to reach water that high ground hides.',
@@ -50,6 +67,11 @@ export const RUN_NOTES: readonly RunNote[] = [
     due: (s, view) => view.tool === 'field' && !moving(s, view),
   },
   {
+    id: 'great', night: 0, when: 'day',
+    text: 'Now you may keep one lighthouse, and its beam crosses the whole chart. High ground still stops it, so stand it where it sees the most water.',
+    due: (s) => s.rules.greatLight && lamps(s) === 0,
+  },
+  {
     id: 'carry', night: 0, when: 'day',
     text: `Tonight is the last night here. All that the dawn brings sails on with you, but only ${RUN.carry} of the oil you keep back.`,
     due: (s, view) => last(s) && moving(s, view) && s.oil > RUN.carry,
@@ -61,12 +83,18 @@ export const RUN_NOTES: readonly RunNote[] = [
   {
     id: 'behind', night: 0, when: 'day',
     text: `You keep this coast for ${inWords(RUN_COASTS[0]!.nights.length).toLowerCase()} nights. Whatever you build stays here when you sail on.`,
-    due: (s) => s.nightIndex === 0 && s.buildings.length === 0,
+    due: (s) => s.nightIndex === 0 && (s.buildings.length === 0 || s.rules.greatLight),
+  },
+  {
+    id: 'blind', night: 0, when: 'day',
+    text: 'No marks will show where ships strike. A ship that loses the light drifts with the tide, so look for the rocks that lie that way.',
+    due: (s) => s.rules.blind,
   },
 ];
 
 export function runNote(s: Readonly<Session>, view: Readonly<View>, progress: Readonly<Progress>): RunNote | null {
-  if (!s.map.run || landing(s, view, LANDFALL + FADE) || !['day', 'dusk', 'night'].includes(s.phase)) return null;
-  // By night there is only one thing that cannot wait.
-  return RUN_NOTES.find((n) => (s.phase === 'day' || n.id === 'unsaved') && !progress.told.includes(n.id) && n.due(s, view, progress)) ?? null;
+  // While a gift waits there is nothing else to be done.
+  if (!s.map.run || s.boons.length > 0 || landing(s, view, LANDFALL.gone) || !['day', 'dusk', 'night'].includes(s.phase)) return null;
+  // What is said by day waits for the next one, but for the one thing that cannot.
+  return RUN_NOTES.find((n) => ((s.phase === 'day') === (n.when === 'day') || n.id === 'unsaved') && !progress.told.includes(n.id) && n.due(s, view, progress)) ?? null;
 }

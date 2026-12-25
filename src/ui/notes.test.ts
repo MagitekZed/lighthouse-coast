@@ -1,8 +1,9 @@
 import type { Progress, View } from '../app/view';
 import { newRun, type Run } from '../game/run';
-import { place } from '../game/session';
-import { at } from '../game/testkit';
-import { COLS, RUN } from '../game/tuning';
+import type { GiftId } from '../game/gifts';
+import { hold, lightLamps, place, release, step, takeBoon } from '../game/session';
+import { at, decline, until } from '../game/testkit';
+import { COLS, DT, RUN } from '../game/tuning';
 import { landing, runNote } from './notes';
 
 const told = (...ids: string[]): Partial<Progress> => ({ told: ids, marks: {} });
@@ -12,6 +13,7 @@ const seen = (run: Run, view: Partial<View> = {}, progress = told()): string | n
 const ashore = (): Run => {
   const run = newRun(4);
   run.session.clock = 10;
+  decline(run.session);
   return run;
 };
 
@@ -24,6 +26,7 @@ describe('notes about a run', () => {
   it('waits until the coast has said its name', () => {
     const run = newRun(4);
     expect(landing(run.session, { tool: null, run } as View)).toBe(true);
+    decline(run.session);
     expect(seen(run)).toBeNull();
     expect(seen(run, { tool: 'field' })).toBe('fields');
   });
@@ -60,6 +63,59 @@ describe('notes about a run', () => {
     const kept = { kept: true, allHome: false, clockwork: false, steadyHand: false };
     const taught = { ...told('behind'), marks: { 'blind-side': kept, haar: kept } };
     expect([seen(run, { tool: 'mirror' }, taught), seen(run, { tool: 'buoy' }, taught)]).toEqual([null, null]);
+  });
+
+  it('keeps quiet while a gift waits, whatever else is due', () => {
+    const run = newRun(4);
+    run.session.clock = 10;
+    expect(seen(run)).toBeNull();
+    expect(seen(run, { unsaved: true })).toBeNull();
+    decline(run.session);
+    expect(seen(run)).toBe('behind');
+  });
+
+  it('shows how a gift is used at the moment it first matters, and only with that gift', () => {
+    const having = (...ids: GiftId[]): Run => {
+      const run = ashore();
+      for (const id of ids) {
+        run.session.boons = [id];
+        takeBoon(run.session, id);
+      }
+      return run;
+    };
+    const lampOn = (run: Run): number => {
+      for (let k = 0; ; k++) {
+        const b = place(run.session, 'lamp', at(k % COLS, Math.floor(k / COLS)));
+        if (b) return b.id;
+      }
+    };
+    const blind = having('blind');
+    expect([seen(blind), seen(blind, { tool: 'mirror' })]).toEqual(['behind', 'mirror']);
+    const great = having('great');
+    expect([seen(great), seen(great, { tool: 'buoy' })]).toEqual(['great', 'buoy']);
+    lampOn(great);
+    // There was no moment before this for what every keeper of a run is told.
+    expect([seen(great), seen(great, {}, told('behind'))]).toEqual(['behind', null]);
+    lampOn(blind);
+    expect(seen(blind)).toBe('blind');
+
+    const counter = having('counter');
+    const selected = lampOn(counter);
+    expect([seen(counter), seen(counter, { selected })]).toEqual([null, 'counter']);
+    const pair = having('pair');
+    expect([seen(pair, { tool: 'lamp' }), seen(ashore(), { tool: 'lamp' })]).toEqual(['pair', 'behind']);
+
+    const lash = having('lash');
+    lampOn(lash);
+    lightLamps(lash.session);
+    until(lash.session, 'night');
+    expect(seen(lash)).toBeNull();
+    hold(lash.session, { x: 700, y: 500 });
+    step(lash.session, DT);
+    release(lash.session);
+    // One quick hold is not long enough to read it, so it stays when that is over.
+    expect(seen(lash)).toBe('lash');
+    expect(seen(lash, {}, told('lash'))).toBeNull();
   });
 
   it('says at once, by day or by night, that nothing is being saved', () => {

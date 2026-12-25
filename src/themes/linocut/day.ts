@@ -1,12 +1,14 @@
 // Daytime: the forecast printed along the lanes, lamps rehearsing their turn, and
 // whatever is being placed or aimed.
 import { handleReach } from '../../app/view';
-import { BUOY_RADIUS, CELL } from '../../game/tuning';
+import { BUOY_RADIUS, CELL, TAU } from '../../game/tuning';
+import type { Vec2 } from '../../game/types';
 import type { LanePath, World } from '../../game/world';
 import { visibility } from '../../render/beams';
 import type { Ink } from '../../render/ink';
 import { arcPoints, type Pen } from '../../render/Pen';
-import { laneArrows, type LanePlan, type PlannedLight } from '../../render/plan';
+import { laneArrows, type LanePlan, type PlannedLight, type Rehearsal } from '../../render/plan';
+import type { Route } from '../../render/print';
 import { INK } from './palette';
 
 /** Arrowheads along a lane, showing which way ships run. */
@@ -66,12 +68,32 @@ export function forecast(pen: Pen, lanes: readonly LanePlan[], clock: number, al
   pen.alpha(1);
 }
 
+/** The channel cut and left empty: nothing is known of how ships fare along it. */
+export function unseen(pen: Pen, lanes: readonly Route[], alpha: number): void {
+  pen.alpha(alpha);
+  const wide = pen.stature;
+  for (const { lane, path } of lanes) {
+    pen.path(path, 15 * wide, INK.key);
+    pen.path(path, 9 * wide, INK.clear);
+    chevrons(pen, lane, INK.main, 1.05, INK.clear);
+  }
+  pen.alpha(1);
+}
+
 /** Outlines of what the lamp in hand could light; the light itself is cut by the shader. */
-export function reach(_wash: Pen, pen: Pen, { x, y, outline: o, bearings, halfArc, range }: PlannedLight, w: World): void {
+export function reach(_wash: Pen, pen: Pen, { x, y, outline: o, grasp: g, bearings, halfArc, range }: PlannedLight, w: World): void {
+  if (g) {
+    const dots = (p: readonly number[]): void => pen.dash([...p, p[0]!, p[1]!], 5 * pen.stature, INK.key, 4, 13);
+    dots(g.outline);
+    for (const a of bearings) dots([x, y, ...visibility(x, y, a, halfArc, g.range, w.occluders)]);
+  }
   if (o.length > 0) pen.dash([...o, o[0]!, o[1]!], 4, INK.key, 12, 9);
   for (const a of bearings) pen.path([x, y, ...visibility(x, y, a, halfArc, range, w.occluders)], 5, INK.key, 1, 1, true);
 }
-export const earshot = (wash: Pen, x: number, y: number): void => wash.disc(x, y, BUOY_RADIUS, INK.light);
+export function earshot(wash: Pen, pen: Pen, x: number, y: number, woken: number): void {
+  wash.disc(x, y, BUOY_RADIUS, INK.light);
+  if (woken > 0) pen.dash(arcPoints(x, y, woken, 0, TAU), 4, INK.key, 12, 9);
+}
 
 export const spot = (pen: Pen, x: number, y: number, water: boolean): void =>
   pen.disc(x, y, water ? 2.4 : 4, water ? INK.key : INK.yellow, water ? 0.6 : 1);
@@ -100,7 +122,36 @@ export function handle(pen: Pen, x: number, y: number, facing: number, strong: b
   pen.home();
 }
 
-export function rehearse(pen: Pen, x: number, y: number, a: number, far: number): void {
+/** A curved arrow over the lantern. Against the clock is the odd one out, so it is cut in red. */
+export function turning(pen: Pen, x: number, y: number, spin: 1 | -1): void {
+  const r = 38;
+  const at = (t: number, off = 0): [number, number] => [spin * Math.sin(t) * (r + off), -Math.cos(t) * (r + off)];
+  const head = [...at(1.3), ...at(0.78, 12), ...at(0.78, -11)];
+  const tail = arcPoints(0, 0, r, -Math.PI / 2 - spin * 0.95, -Math.PI / 2 + spin * 0.82);
+  // Over a lantern at the top of the chart there is no paper left, so there it hangs to one side.
+  pen.stand(x, y, y < 50 * pen.stature ? (2 * Math.PI) / 3 : 0);
+  pen.brush(tail, 7, 11, INK.key);
+  pen.path(head, 5, INK.key, 1, 1, true);
+  const tint = spin > 0 ? INK.paper : INK.red;
+  pen.brush(tail, 2.4, 6, tint);
+  pen.fill(head, tint);
+  pen.home();
+}
+
+/** A cord drawn tight from one lantern to the other. */
+export function pair(pen: Pen, a: Vec2, b: Vec2): void {
+  const angle = Math.atan2(b.y - a.y, b.x - a.x);
+  const cord = [a.x, a.y, b.x, b.y];
+  const k = pen.stature;
+  pen.path(cord, 8 * k, INK.key);
+  pen.path(cord, 3.6 * k, INK.yellow);
+  // Two halves that meet.
+  pen.stand((a.x + b.x) / 2, (a.y + b.y) / 2, angle);
+  for (const s of [-1, 1]) pen.shape([s * 2.4, 0, s * 17, -10, s * 17, 10], INK.yellow, INK.key, 4.4);
+  pen.home();
+}
+
+export function rehearse(pen: Pen, { x, y, angle: a, far }: Rehearsal): void {
   const c = Math.cos(a);
   const n = Math.sin(a);
   pen.gouge(x + c * far, y + n * far, x + c * 24, y + n * 24, 9, INK.key);

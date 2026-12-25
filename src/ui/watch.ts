@@ -1,8 +1,10 @@
 // The Long Watch before it sails, or while it waits: what it is, the coasts ahead and the best so far.
 import type { Actions } from '../app/view';
-import type { Run } from '../game/run';
+import { giftsOf, type Run } from '../game/run';
+import type { GiftId } from '../game/gifts';
 import { CAMPAIGN } from '../game/maps';
 import { attr, button, differ, h, show, sureButton, text, type Part } from './dom';
+import { giftList } from './gifts';
 import { landing } from './notes';
 import { route } from './route';
 import { coastText, plural, RUN_TERMS, watchText } from './words';
@@ -10,6 +12,7 @@ import { coastText, plural, RUN_TERMS, watchText } from './words';
 export function createWatch(actions: Actions): Part {
   const terms = h('ul', { class: 'terms' }, ...RUN_TERMS.map((t) => h('li', {}, t)));
   const where = h('p', { class: 'sentence' });
+  const gifts = h('div');
   const coasts = h('div', { class: 'coasts' });
   const go = button('primary', () => actions.playRun());
   const over = sureButton('Start over', 'Press again to end this watch and begin another', () => actions.newRun());
@@ -19,13 +22,14 @@ export function createWatch(actions: Actions): Part {
   const el = h('main', { class: 'charts', 'data-plate': 'day' },
     h('div', { class: 'index voyage' },
       h('header', {}, h('h1', {}, 'The Long Watch'), button('plain', () => actions.openTitle(), 'Back')),
-      terms, where, coasts, h('footer', {}, h('div', { class: 'go' }, go, over.el), record, lesson)));
+      terms, where, gifts, coasts, h('footer', {}, h('div', { class: 'go' }, go, over.el), record, lesson)));
   const visible = show(el);
   const setGo = text(go);
   const setWhere = text(where);
   const parts = [terms, where, over.el, record, lesson].map((x) => show(x));
   const [showTerms, showWhere, showOver, showRecord, showLesson] = parts as [typeof visible, typeof visible, typeof visible, typeof visible, typeof visible];
   const setBest = differ<string>((v) => { best.replaceChildren(...v.split('|').map((w) => h('li', {}, w.charAt(0).toUpperCase() + w.slice(1)))); });
+  const setGifts = differ<string>((v) => gifts.replaceChildren(...(v ? [giftList(v.split(' ') as GiftId[], 'Gifts aboard')] : [])));
   let open = false;
   let waiting: Readonly<Run> | null = null;
   const draw = differ<string | null>(() => coasts.replaceChildren(route(waiting)));
@@ -44,6 +48,7 @@ export function createWatch(actions: Actions): Part {
       showTerms(run === null);
       showWhere(run !== null);
       showOver(run !== null && run.stage !== 'over');
+      setGifts(run ? giftsOf(run).join(' ') : '');
       setGo(!run ? 'Begin the watch' : run.stage === 'over' ? 'See how it ended' : 'Carry on the watch');
       if (run) {
         const { session: s } = run;

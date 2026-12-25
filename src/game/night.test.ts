@@ -153,15 +153,15 @@ describe('the hand', () => {
     const ready = building('lamp', at(16, 7), Math.PI / 2);
     const p = { x: 700, y: 480 };
     const n = nightWith([near, ready], calm(), []);
-    expect(pickLamp(open, n.emitters, p)).toMatchObject({ emitter: { id: ready.id }, clear: true });
+    expect(pickLamp(open, n, p)).toMatchObject({ emitter: { id: ready.id }, clear: true });
     // A wall just below the ready lamp: only the slower one can see the spot now.
     const walled = buildWorld(coast({ ridges: [[{ x: 640, y: 286 }, { x: 720, y: 286 }, { x: 720, y: 298 }, { x: 640, y: 298 }]] }));
-    expect(pickLamp(walled, n.emitters, p)).toMatchObject({ emitter: { id: near.id }, clear: true });
-    expect(pickLamp(open, n.emitters, { x: 700, y: 999 })?.clear).toBe(false);
-    expect(pickLamp(open, [], p)).toBeNull();
+    expect(pickLamp(walled, n, p)).toMatchObject({ emitter: { id: near.id }, clear: true });
+    expect(pickLamp(open, n, { x: 700, y: 999 })?.clear).toBe(false);
+    expect(pickLamp(open, nightWith([], calm(), []), p)).toBeNull();
     // Twin: the back beam is as good as the front one.
     const twin = building('lamp', at(16, 7), -Math.PI / 2, 'twin');
-    expect(pickLamp(open, nightWith([near, twin], calm(), []).emitters, p)?.emitter.id).toBe(twin.id);
+    expect(pickLamp(open, nightWith([near, twin], calm(), []), p)?.emitter.id).toBe(twin.id);
   });
 
   it('ignores a pointer that is nowhere', () => {

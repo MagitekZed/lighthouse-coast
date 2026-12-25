@@ -160,6 +160,31 @@
 .lc-ui .dial .paper-disc { stroke: none; }
 .lc-ui .dial .lamp.dark { stroke: var(--hair); }
 
+/* Gifts held on a run: a row of pegs beside the coast's name. What one does is said below it. */
+.lc-ui .shelf { position: relative; margin-right: auto; }
+.lc-ui .pegs { display: flex; }
+.lc-ui .says {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  width: min(300px, calc(100vw - 20px));
+  line-height: 1.25;
+}
+.lc-ui .says strong { font-weight: 800; }
+/* Gifts on offer, put aside to look at the chart. */
+.lc-ui .waiting { display: flex; align-items: center; gap: 8px 14px; pointer-events: auto; max-width: 560px; }
+.lc-ui .waiting p { color: var(--soft); line-height: 1.2; }
+.lc-ui .waiting .primary { white-space: nowrap; flex: none; }
+.lc-ui .marks-waiting { display: flex; gap: 4px; }
+.lc-ui .marks-waiting .icon { width: 34px; height: 34px; }
+/* Out of the row, so that nothing else moves when a lamp is taken in hand. */
+.lc-ui .tie { position: absolute; left: 14px; bottom: 14px; display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.lc-ui .tie kbd { font: inherit; opacity: 0.75; }
+@media (pointer: coarse) { .lc-ui .tie kbd { display: none; } }
+
 /* Notes on the chart */
 .lc-ui .floats { position: absolute; inset: 0; overflow: hidden; }
 .lc-ui .floats > :is(.card, .tag),
@@ -183,6 +208,10 @@
   white-space: nowrap;
 }
 .lc-ui .facing .tool { border-color: var(--hair); }
+.lc-ui .ways { display: grid; grid-template-columns: 1fr 1fr; }
+.lc-ui .way { padding: 4px 6px; line-height: 1.15; }
+.lc-ui .way + .way { margin-left: -1px; }
+.lc-ui .match { line-height: 1.25; }
 .lc-ui .lenses { display: grid; }
 .lc-ui .lens {
   display: grid;
@@ -412,6 +441,31 @@
 }
 .lc-ui .gift strong { font-weight: 800; }
 .lc-ui .gift[aria-pressed='true'] { color: var(--ink); border-color: var(--magenta); box-shadow: inset 5px 0 0 var(--magenta); }
+/* A long sheet on a small window is read by scrolling, and its top stays in reach. */
+.lc-ui .report-wrap:has([data-offer]:not([hidden])) { place-items: safe center; overflow: auto; }
+.lc-ui .report[data-offer] { max-height: none; overflow: visible; }
+/* On a run they are three, each with its picture: laid side by side like tools on a bench. */
+.lc-ui .report[data-offer] { width: min(840px, 100%); }
+.lc-ui .report[data-offer] .gifts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.lc-ui .report[data-offer] .gift {
+  position: relative;
+  grid-template-rows: auto auto 1fr;
+  justify-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 16px 12px 14px;
+}
+.lc-ui .report[data-offer] .gift .icon { width: 92px; height: 92px; }
+.lc-ui .report[data-offer] .gift strong { font-size: 21px; line-height: 1.1; }
+.lc-ui .report[data-offer] .gift kbd { position: absolute; left: 10px; top: 7px; }
+.lc-ui .report[data-offer] .news { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 28px; }
+.lc-ui .report[data-offer] .news .takings { grid-area: 1 / 2 / 3 / 3; align-self: center; }
+.lc-ui .decide { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+.lc-ui .carried { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; }
+.lc-ui .carried > span { color: var(--soft); }
+.lc-ui .carried ul { display: contents; }
+.lc-ui .carried li { display: flex; align-items: center; gap: 6px; }
+.lc-ui .carried .icon { width: 24px; height: 24px; }
 .lc-ui .marks-won { display: grid; gap: 10px; }
 .lc-ui .marks-won li {
   display: flex;
@@ -483,6 +537,7 @@
 .lc-ui .keepsake .mark { color: var(--ink); }
 /* Once a turn like every lamp on the coast, whoever is there to see it. */
 .lc-ui[data-calm='false'] .keepsake .turning { animation: lc-turn 8s linear infinite; }
+.lc-ui .keepsake .turning.counter { animation-direction: reverse; }
 @keyframes lc-turn { to { rotate: 360deg; } }
 .lc-ui .behind { display: grid; gap: 4px; }
 .lc-ui .books h3 { font-weight: 800; }
@@ -600,12 +655,24 @@
   .lc-ui .sheets { gap: 10px; grid-auto-rows: minmax(168px, 1fr); }
 }
 @media (max-height: 560px) {
+  .lc-ui .report[data-offer] .gift { grid-template: auto 1fr / auto 1fr; justify-items: start; text-align: left; gap: 1px 8px; padding: 5px 8px; }
+  .lc-ui .report[data-offer] .gift .icon { width: 40px; height: 40px; grid-row: 1; align-self: center; }
+  .lc-ui .report[data-offer] .gift strong { font-size: 16px; align-self: center; }
+  .lc-ui .report[data-offer] .gift > span { grid-column: 1 / -1; }
+  .lc-ui .report[data-offer] .gift kbd { display: none; }
   .lc-ui .farewell .frame { aspect-ratio: 16 / 7; }
   .lc-ui .books .pay > div { min-height: 24px; }
 }
 @media (max-height: 560px) and (min-width: 700px) {
   .lc-ui .menu { grid-template-columns: none; }
   .lc-ui .menu button:not(.half) { grid-column: auto; }
+}
+/* A tablet held upright has no width for one line of furniture, and height to spare. */
+@media (max-width: 860px) and (max-aspect-ratio: 5/4) {
+  .lc-ui .bar { flex-wrap: wrap; }
+  .lc-ui .bottom { justify-content: flex-end; }
+  .lc-ui .tonight { order: -1; }
+  .lc-ui .tray { margin-right: auto; }
 }
 @media (max-width: 760px) {
   .lc-ui .bar { flex-wrap: wrap; }
@@ -619,6 +686,36 @@
   .lc-ui .conditions { grid-column: 1 / 3; flex-wrap: wrap; }
   .lc-ui .tray { margin-right: auto; }
   .lc-ui .item { font-size: 14px; }
+  .lc-ui .tie { left: 10px; bottom: 148px; }
+  .lc-ui .top { position: relative; }
+  .lc-ui .shelf { position: static; }
+  .lc-ui .pegs .tool { min-width: 0; width: 25px; }
+  .lc-ui .pegs .icon { width: 20px; height: 20px; }
+  .lc-ui .waiting { order: 1; width: 100%; max-width: none; flex-wrap: wrap; }
+  .lc-ui .waiting .primary { flex: 1 0 auto; }
+  /* One under another, the picture beside the words. */
+  .lc-ui .report[data-offer] .gifts { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+  .lc-ui .report[data-offer] .gift {
+    grid-template: auto 1fr / auto 1fr;
+    justify-items: start;
+    text-align: left;
+    gap: 2px 12px;
+    padding: 7px 10px;
+  }
+  .lc-ui .report[data-offer] .gift .icon { width: 56px; height: 56px; grid-row: 1 / 3; align-self: center; }
+  .lc-ui .report[data-offer] .gift strong { font-size: 18px; }
+  .lc-ui .report[data-offer] .gift kbd { display: none; }
+  .lc-ui .report[data-offer] .news { grid-template-columns: minmax(0, 1fr); }
+  .lc-ui .report[data-offer] .news .takings { grid-area: auto; align-self: auto; }
+  .lc-ui .report[data-offer] .news .sentence { font-size: 16px; line-height: 1.25; }
+  .lc-ui .report[data-offer] .news .ships-tally > div { flex-direction: row-reverse; align-items: center; gap: 8px; }
+  .lc-ui .report[data-offer] .news .ships-tally dd { font-size: 26px; }
+  .lc-ui .report .carried { font-size: 14px; gap: 0 10px; }
+  .lc-ui .report .carried .icon { width: 21px; height: 21px; }
+  .lc-ui .decide { grid-template-columns: 96px 1fr; }
+  .lc-ui .decide button { font-size: 17px; line-height: 1.15; padding-inline: 8px; }
+  /* The shelf's own pictures, whose names are a touch away. */
+  .lc-ui .report[data-offer] .carried li { font-size: 0; }
   .lc-ui .play:has(.speed:not([hidden])) .dial { width: 124px; height: 124px; }
   .lc-ui .sheets, .lc-ui .sheets.route { grid-template-columns: 1fr; }
   /* A stop on the way takes one line: its picture, its name and how it stands. */

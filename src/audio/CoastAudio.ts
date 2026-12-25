@@ -3,6 +3,7 @@ import type { IAudio, UiSound, View } from '../app/view';
 import type { Building, Ship, SimEvent } from '../game/types';
 import type { Session } from '../game/session';
 import type { Night } from '../game/night';
+import { isFaint } from '../game/light';
 import { PERIOD } from '../game/tuning';
 import { Bed } from './Bed';
 import { HORIZON, pulseGap, pulseNote, strikesIn } from './danger';
@@ -10,10 +11,10 @@ import { Graph, type Voice } from './Graph';
 import { Music, type Mood } from './Music';
 import { paletteFor, type Ease } from './phrases';
 import {
-  BEAT, GRID, handPassed, holdNotes, homeNotes, lampNote, panAt, pentatonic, quantise,
+  BEAT, crossNotes, GRID, handPassed, holdNotes, homeNotes, lampNote, panAt, pentatonic, quantise,
 } from './theory';
 import {
-  buoyBell, click, glass, holdTone, horn, knell, knock, mellow, pulse, wash, type HoldTone,
+  buoyBell, click, glass, holdTone, horn, knell, knock, mellow, pulse, rope, wash, wokenBell, type HoldTone,
 } from './voices';
 
 const LOOKAHEAD = 0.25;
@@ -22,6 +23,8 @@ const LOOK_STEP = 0.05;
 /** Seconds for which the music stays uneasy after a scare. */
 const UNEASE = 6;
 const HORN_EVERY = 4;
+/** Shortest time from one ship's cross bearings to the next that is heard, seconds. */
+const CROSS_GAP = 1.5;
 /** Shortest repeat of the same small sound, seconds. */
 const UI_GAP = 0.06;
 
@@ -115,6 +118,9 @@ export class CoastAudio implements IAudio {
   }
 
   private flash(g: Graph, t: number, e: SimEvent & { type: 'flash' }, session: Readonly<Session>): void {
+    // A ship sailing into what is left of a light has not been found by a lamp.
+    const from = session.night?.emitters.find((x) => x.id === e.emitter);
+    if (from && isFaint(from)) return;
     const mirror = session.buildings.find((b) => b.id === e.emitter)?.kind === 'mirror';
     const lane = session.night?.ships.find((s) => s.id === e.ship)?.lane ?? 0;
     const own = lampNote(orderOf(session.buildings, e.emitter), lane) + (mirror ? 12 : 0);
@@ -158,6 +164,20 @@ export class CoastAudio implements IAudio {
         g.duck(t, PERIOD);
         this.music?.quiet(t + PERIOD * 2);
         if (this.allow('knell', t, 1)) knell(g, t, panAt(e.x));
+        break;
+      case 'lash':
+        rope(g, now, panAt(session.buildings.find((b) => b.id === e.emitter)?.x ?? 0));
+        break;
+      case 'crossed': {
+        const lamps = session.night?.ships.find((s) => s.id === e.ship)?.lamps;
+        if (!lamps || !this.allow('crossed', t, CROSS_GAP)) break;
+        for (const n of crossNotes(Math.min(...lamps.map((id) => orderOf(session.buildings, id))))) glass(g, t, n, panAt(e.x), 0.075);
+        break;
+      }
+      case 'woken':
+        // It speaks for itself: no need to ring again for the ships that hear it now.
+        this.played.set('buoy', now);
+        if (this.allow('woken', now, 0.6)) wokenBell(g, t, panAt(e.x));
         break;
       case 'dry':
         wash(g, now, 0, 0.12, 2400, 200, 0.9);
@@ -220,7 +240,9 @@ export class CoastAudio implements IAudio {
     if (playing && session.phase !== 'night') {
       const wrecked = (session.reports.at(-1)?.lost ?? 0) > 0;
       const settled = session.phase === 'day' ? session.forecast.trouble < 0.1 : !wrecked;
-      const ease: Ease = settled ? 'safe' : session.phase === 'day' ? 'even' : 'tense';
+      // A blind chart promises nothing, and neither may the music.
+      const blind = session.phase === 'day' && session.forecast.blind;
+      const ease: Ease = settled && !blind ? 'safe' : session.phase === 'day' ? 'even' : 'tense';
       return { night: session.phase === 'dusk', ease, palette };
     }
     const ships = (session.night?.ships ?? []).filter((s) => s.state === 'sailing' || s.state === 'aground');
@@ -302,7 +324,11 @@ export class CoastAudio implements IAudio {
     }
   }
 
-  /** By day each lamp sounds as the clock hand passes its facing: alternation can be heard before dusk. */
+  /**
+   * By day each lamp sounds as the clock hand passes its facing: alternation can be heard before dusk.
+   * One that turns against the clock does too. Its facing is its mark on the dial, and the hand is
+   * seen to pass it; and lamps that turn the same way stay as far apart by night as they sound here.
+   */
   private rehearse(g: Graph, buildings: readonly Building[], from: number, to: number, now: number): void {
     for (const b of buildings) {
       if (b.kind !== 'lamp') continue;

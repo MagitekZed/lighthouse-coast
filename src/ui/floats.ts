@@ -1,13 +1,14 @@
 // Notes that belong to a place on the chart: the selected building, the ghost's price
 // and the margin hints. All of them stay between the top and bottom furniture.
-import type { Actions, Box, ScreenPoint, View } from '../app/view';
+import type { Actions, Box, Ghost, ScreenPoint, View } from '../app/view';
 import { handleReach, runInPlay } from '../app/view';
 import { sentBy } from '../game/run';
 import type { Building, Cell, HintDef, HintWhen, LensKind, Vec2 } from '../game/types';
 import type { Mark } from '../game/forecast';
 import type { Night } from '../game/night';
 import type { Session } from '../game/session';
-import { canUse, lensPrice, reachedByLamp, refundFor } from '../game/session';
+import { canFeed, canLight, canUse, lensPrice, refundFor, withOneMore } from '../game/session';
+import { partnersOf } from '../game/light';
 import { fieldYield } from '../game/build';
 import { LENS, TAU, WORLD_H } from '../game/tuning';
 import { cellCentre, cellsOf } from '../game/world';
@@ -15,12 +16,14 @@ import { attr, button, differ, h, show, svg, text, type Part } from './dom';
 import { icon } from './dress';
 import type { Hud } from './hud';
 import { READING, runNote, type RunNote } from './notes';
-import { BUILD_NAME, compass, LENS_NAME, LENS_TEXT, quoteText, rehearsalText, shareText, UNLIT_SPOT } from './words';
+import { BUILD_NAME, buoyText, compass, LENS_NAME, LENS_TEXT, mirrorText, pairText, quoteText, rehearsalText, shareText, unlitText } from './words';
 
 type ToScreen = (p: Vec2) => ScreenPoint;
 interface Boxed extends Part { box(): Box | null }
 const MARGIN = 14;
 const NUDGE = TAU / 24;
+/** A note beside a card is folded to the room there is, if that is between these: css pixels. No theme's notes are wider. */
+const NOTE = { narrowest: 180, widest: 310 };
 
 const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const around = (p: Vec2, r: number): Box => ({ x: p.x - r, y: p.y - r, w: r * 2, h: r * 2 });
@@ -42,26 +45,31 @@ interface Layout {
   free: Box;
   /** Where each piece of furniture stands. */
   panels: { el: HTMLElement | SVGElement; box: Box }[];
+  /** The button that ties a lamp, while there is one to tie. */
+  rope: Box | null;
   /** A phone held upright. */
   phone: boolean;
 }
 
 /** Measured only when something changes size, never per frame. */
 function measureLayout(root: HTMLElement, hud: Hud): () => Layout {
-  const now: Layout = { free: { x: 0, y: 0, w: 0, h: 0 }, panels: [], phone: false };
+  const now: Layout = { free: { x: 0, y: 0, w: 0, h: 0 }, panels: [], rope: null, phone: false };
   const panels = [...hud.furniture, hud.tray];
   const measure = (): void => {
     const top = hud.top.offsetHeight + MARGIN;
     now.free = { x: MARGIN, y: top, w: root.clientWidth - MARGIN * 2, h: root.clientHeight - top - hud.bottom.offsetHeight - MARGIN };
     now.phone = root.clientWidth <= 760 && root.clientHeight > root.clientWidth;
     const o = root.getBoundingClientRect();
-    now.panels = panels.map((el) => {
+    const boxOf = (el: Element): Box => {
       const r = el.getBoundingClientRect();
-      return { el, box: { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height } };
-    });
+      return { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height };
+    };
+    now.panels = panels.map((el) => ({ el, box: boxOf(el) }));
+    const rope = boxOf(hud.rope);
+    now.rope = rope.w > 0 ? rope : null;
   };
   const seen = new ResizeObserver(measure);
-  for (const el of [root, hud.top, hud.bottom, ...panels]) seen.observe(el);
+  for (const el of [root, hud.top, hud.bottom, hud.rope, ...panels]) seen.observe(el);
   return () => {
     if (now.free.w === 0) measure();
     return now;
@@ -69,10 +77,10 @@ function measureLayout(root: HTMLElement, hud: Hud): () => Layout {
 }
 
 /** On an upright window, the clear sheet between the chart and the panels along the foot: what is said there hides nothing. */
-function seaBelow(toScreen: ToScreen, { free }: Layout): Box | null {
+function seaBelow(toScreen: ToScreen, { free, rope }: Layout): Box | null {
   if (window.innerHeight <= window.innerWidth) return null;
   const y = toScreen({ x: 0, y: WORLD_H }).y + MARGIN;
-  return { ...free, y, h: free.y + free.h - y };
+  return { ...free, y, h: Math.min(free.y + free.h, rope ? rope.y - 6 : Infinity) - y };
 }
 
 /** First spot that fits; if none does, the first pushed back inside. */
@@ -94,12 +102,19 @@ const mover = (el: HTMLElement): ((p: Vec2) => void) => {
 /** `left`: oil a dawn that a field will send once its coast is left; 0 if it never will be. */
 const what = (s: Readonly<Session>, b: Building, left: number): string => {
   if (b.kind === 'lamp') return `Turns once every 8 seconds. Burns ${LENS[b.lens].upkeep} oil a night.`;
-  if (b.kind === 'mirror') return reachedByLamp(s, b.x, b.y) ? 'Throws light onward whenever a lamp strikes it.' : `${UNLIT_SPOT}, so the mirror stays dark.`;
-  if (b.kind === 'buoy') return 'Ships within earshot keep their course, even in fog.';
+  if (b.kind === 'mirror') return mirrorText(s.rules, canFeed(s, b.x, b.y));
+  if (b.kind === 'buoy') return buoyText(s.rules, canLight(s, b.x, b.y));
   const gives = `Gives ${fieldYield(s.buildings, b, s.rules)} oil every dawn`;
   if (s.map.run) return left > 0 ? `${gives} while you are here, and ${left} once you have sailed on.` : `${gives}.`;
   return `${gives}. ${s.rules.field.neighbour > 0 ? 'Better beside other fields.' : ''}`;
 };
+
+/** Would a lamp built here make a matched pair, with oil enough to light them all? */
+function matches(s: Readonly<Session>, g: Ghost): boolean {
+  if (s.rules.pairReach === 1 || g.kind !== 'lamp') return false;
+  const all = withOneMore(s, g.kind, g.cell, g.facing, g.quote);
+  return partnersOf(all.at(-1)!, all, s.rules).length > 0;
+}
 
 function leftBy(s: Readonly<Session>, view: Readonly<View>, b: Building): number {
   const run = runInPlay(s, view);
@@ -117,6 +132,12 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
     Object.assign(button('tool', () => actions.turn(id, by), icon(glyph)), { ariaLabel: label });
   const facing = h('div', { class: 'facing' },
     turn(-NUDGE, 'Turn anticlockwise', 'turnBack'), bearing, turn(NUDGE, 'Turn clockwise', 'turnOn'));
+  const ways = ([[false, 'With the clock'], [true, 'Against the clock']] as const).map(([counter, label]) => {
+    const el = button('way', () => actions.setCounter(id, counter), label);
+    return { counter, el, pressed: attr(el, 'aria-pressed') };
+  });
+  const wayBox = h('div', { class: 'ways', role: 'group', 'aria-label': 'Which way it turns' }, ...ways.map((w) => w.el));
+  const pair = h('p', { class: 'match' });
   const lenses = (['standard', 'twin', 'long'] as const).map((lens: LensKind) => {
     const cost = h('span', { class: 'cost' });
     const el = button('lens', () => actions.setLens(id, lens),
@@ -130,7 +151,7 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
   const remove = button('quiet', () => actions.remove(id));
   const el = h('section', { class: 'paper card', 'aria-label': 'Selected building' },
     h('div', { class: 'card-head' }, name, Object.assign(button('tool', () => actions.select(null), icon('close')), { ariaLabel: 'Close' })),
-    line, facing, lensBox, remove);
+    line, facing, wayBox, pair, lensBox, remove);
 
   const visible = show(el);
   const aside = attr(el, 'data-aside');
@@ -139,6 +160,9 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
   const setBearing = text(bearing);
   const showFacing = show(facing);
   const showLenses = show(lensBox);
+  const showWays = show(wayBox);
+  const showPair = show(pair);
+  const setPair = text(pair);
   const setRemove = text(remove);
   const move = mover(el);
   let box: Box | null = null;
@@ -161,6 +185,11 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
       setLine(what(s, b, leftBy(s, view, b)));
       showFacing(b.kind === 'lamp' || b.kind === 'mirror');
       setBearing(b.kind === 'lamp' ? `Points ${compass(b.facing)} at nightfall` : `Throws light ${compass(b.facing)}`);
+      showWays(b.kind === 'lamp' && s.rules.counterTurn);
+      for (const w of ways) w.pressed(String(w.counter === Boolean(b.counter)));
+      const match = pairText(b, s.buildings, s.rules);
+      showPair(match !== null);
+      setPair(match ?? '');
       const choice = b.kind === 'lamp' && (canUse(s, 'twin') || canUse(s, 'long'));
       showLenses(choice);
       if (choice) {
@@ -190,9 +219,11 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
       const { free: a, phone } = layout();
       const sea = seaBelow(toScreen, layout());
       // A phone's chart is no larger than the card, so there it would sooner stand over the panels.
-      if (sea && (sea.h >= hgt || (phone && sea.y + hgt <= window.innerHeight - MARGIN))) {
+      // One a little too tall for that takes a strip of the chart's foot rather than the whole of it.
+      const y = sea && Math.min(sea.y, window.innerHeight - MARGIN - hgt);
+      if (sea && y !== null && (sea.h >= hgt || (phone && y >= sea.y - 3 * MARGIN))) {
         side = '';
-        const at = { x: Math.round(a.x + (a.w - w) / 2), y: Math.round(sea.y) };
+        const at = { x: Math.round(a.x + (a.w - w) / 2), y: Math.round(y) };
         move(at);
         box = { ...at, w, h: hgt };
         return;
@@ -223,10 +254,12 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
 function createTag(toScreen: ToScreen, area: () => Box): Boxed {
   const price = h('strong');
   const after = h('span');
-  const el = h('div', { class: 'tag', role: 'status' }, price, after);
+  const match = h('span');
+  const el = h('div', { class: 'tag', role: 'status' }, price, after, match);
   const visible = show(el);
   const setPrice = text(price);
   const setAfter = text(after);
+  const setMatch = text(match);
   const refused = attr(el, 'data-refused');
   const move = mover(el);
   let box: Box | null = null;
@@ -243,7 +276,8 @@ function createTag(toScreen: ToScreen, area: () => Box): Boxed {
       setPrice(quoteText(g.quote));
       refused(String(g.quote.refusal !== null));
       setAfter(!g.forecast || g.quote.refusal || g.kind === 'field' ? ''
-        : g.kind === 'mirror' && !reachedByLamp(s, g.x, g.y) ? UNLIT_SPOT : rehearsalText(g.forecast, s.forecast));
+        : g.kind === 'mirror' && !canFeed(s, g.x, g.y) ? unlitText(s.rules) : rehearsalText(g.forecast, s.forecast));
+      setMatch(!g.quote.refusal && matches(s, g) ? 'Makes a matched pair' : '');
       const foot = footOf(g, toScreen);
       // A refusal is about the ground; anything else is about the light.
       const p = g.quote.refusal ? foot : toScreen(g);
@@ -311,6 +345,7 @@ function createHint(actions: Actions, toScreen: ToScreen, layout: () => Layout, 
     setAside(String(v));
   };
   const move = mover(note);
+  const narrow = differ<string>((v) => { note.style.maxWidth = v; });
   const draw = differ<string>((v) => {
     leader.toggleAttribute('hidden', v === '');
     if (v === '') return;
@@ -333,7 +368,7 @@ function createHint(actions: Actions, toScreen: ToScreen, layout: () => Layout, 
     return layout().phone && hgt < free.y ? MARGIN / 2 : null;
   };
   /** Where a note hides least of what it is talking about, as an offset from its point. */
-  const clearest = (s: Readonly<Session>, p: Vec2, w: number, hgt: number, a: Box, block: Box | null): Vec2 => {
+  const clearest = (s: Readonly<Session>, p: Vec2, w: number, hgt: number, { free: a, panels }: Layout, block: Box | null): Vec2 => {
     const busy = [
       ...s.def.ships.flatMap((c) => (s.world.lanes[c.lane]?.points ?? []).filter((_, i) => i % 8 === 0).map((q) => ({ q, cost: 3 }))),
       ...s.world.reefs.map((q) => ({ q, cost: 4 })),
@@ -341,20 +376,30 @@ function createHint(actions: Actions, toScreen: ToScreen, layout: () => Layout, 
     ].map(({ q, cost }) => ({ ...toScreen(q), w: 1, h: 1, cost }))
       // Circle, figure and all: they are what most notes are about.
       .concat(s.forecast.lanes.flatMap((l) => l.marks.map((q) => ({ ...around(toScreen(q), 30), w: 60, h: 60, scale: 1, cost: 30 }))));
+    // Something has to be covered where there is no room, and then as little of it as can be.
+    const hides = (b: Box, box: Box, cost: number): number => {
+      const wide = Math.min(b.x + b.w, box.x + box.w) - Math.max(b.x, box.x);
+      const high = Math.min(b.y + b.h, box.y + box.h) - Math.max(b.y, box.y);
+      return wide > 0 && high > 0 ? cost * (1 + (3 * wide * high) / (w * hgt)) : 0;
+    };
+    const spots = [46, 100, 170, 250].flatMap((gap) => Array.from({ length: 16 }, (_, k) => {
+      const angle = (k * Math.PI) / 8;
+      return { x: p.x + Math.cos(angle) * (gap + w / 2) - w / 2, y: p.y + Math.sin(angle) * (gap + hgt / 2) - hgt / 2, cost: gap * 0.02 };
+    }));
+    if (block) {
+      const { x, y } = block;
+      for (const at of [{ x: x + block.w + 6, y }, { x: x - w - 6, y }, { x, y: y - hgt - 6 }, { x, y: y + block.h + 6 }]) spots.push({ ...at, cost: 6 });
+    }
     let best = { x: 0, y: 0 };
     let least = Infinity;
-    for (const gap of [46, 100, 170, 250]) {
-      for (let k = 0; k < 16; k++) {
-        const angle = (k * Math.PI) / 8;
-        const x = p.x + Math.cos(angle) * (gap + w / 2) - w / 2;
-        const y = p.y + Math.sin(angle) * (gap + hgt / 2) - hgt / 2;
-        const box = { ...pushed({ x, y }, w, hgt, a), w, h: hgt };
-        const cost = busy.reduce((sum, b) => sum + (overlaps(b, box) ? b.cost : 0), 0)
-          + gap * 0.02 + (overlaps({ ...p, w: 1, h: 1 }, box) ? 40 : 0) + (block && overlaps(block, box) ? 60 : 0);
-        if (cost < least) {
-          least = cost;
-          best = { x: box.x - p.x, y: box.y - p.y };
-        }
+    for (const spot of spots) {
+      const box = { ...pushed(spot, w, hgt, a), w, h: hgt };
+      const cost = spot.cost + busy.reduce((sum, b) => sum + (overlaps(b, box) ? b.cost : 0), 0)
+        + (overlaps({ ...p, w: 1, h: 1 }, box) ? 40 : 0) + (block ? hides(block, box, 60) : 0)
+        + panels.reduce((sum, f) => sum + hides(f.box, box, 25), 0);
+      if (cost < least) {
+        least = cost;
+        best = { x: box.x - p.x, y: box.y - p.y };
       }
     }
     return best;
@@ -377,46 +422,51 @@ function createHint(actions: Actions, toScreen: ToScreen, layout: () => Layout, 
       if (telling !== due) {
         if (telling && read >= READING) actions.tell(telling.id);
         read = 0;
-      } else if (due && !hidden) read += Math.max(0, s.clock - clock);
+      } else if (due && !hidden) read += Math.max(0, s.clock - clock) / (s.phase === 'night' ? view.speed : 1);
+      // By night the chart is worth more than words already read.
+      if (due?.when === 'night' && read >= READING * 2 && !s.night?.hold) actions.tell(due.id);
       clock = s.clock;
       telling = due;
       now ??= due;
-      // Whatever a run asks, it is the harbour that asks it. But the meadow lies beside that, and whoever
-      // takes up a field is on the way there: then it is said from the top of the chart.
-      const point = now !== due ? now?.at : view.tool === 'field' ? undefined : cellCentre(s.map.harbour);
+      // Whatever a run asks, it is the harbour that asks it, unless it is about the lamp in hand or its card.
+      // But the meadow lies beside that, and whoever takes up a field is on the way there. All these are
+      // said from the top of the chart, or from beside the card.
+      const point = now !== due ? now?.at : view.tool === 'field' || due?.pin === false ? undefined : cellCentre(s.map.harbour);
       visible(now !== null);
       if (!now) return;
       setWords(now.text);
+      const block = card.box();
+      const { free: a, panels, phone } = layout();
+      const beside = block && !phone ? Math.floor(Math.max(block.x - a.x, a.x + a.w - block.x - block.w)) - 6 : Infinity;
+      narrow(beside >= NOTE.narrowest && beside < NOTE.widest ? `${beside}px` : '');
       const w = note.offsetWidth;
       const hgt = note.offsetHeight;
-      const { free: a, panels } = layout();
-      const dock = docked(card.box(), hgt);
+      const dock = docked(block, hgt);
       if (dock !== null) {
         const at = { x: Math.round(a.x + (a.w - w) / 2), y: Math.round(dock) };
         move(at);
         yieldTo(view, { ...at, w, h: hgt });
         // No line where it would have to cross a card or a panel on its way.
-        draw(point && dock > a.y && !card.box() ? lead(toScreen(point), at, w, hgt, panels) : '');
+        draw(point && dock > a.y && !block ? lead(toScreen(point), at, w, hgt, panels) : '');
         return;
       }
-      if (!point) {
+      if (!point && !block) {
         const at = pushed({ x: a.x + (a.w - w) / 2, y: a.y }, w, hgt, a);
         move(at);
         yieldTo(view, { ...at, w, h: hgt });
         draw('');
         return;
       }
-      const p = toScreen(point);
-      const block = card.box();
-      const k = `${now.text}${point.x},${point.y},${s.nightIndex},${a.w}${a.h}${hgt}${block ? `${block.x} ${block.y} ${block.h}` : ''}`;
+      const p = point ? toScreen(point) : { x: block!.x + block!.w / 2, y: block!.y + block!.h / 2 };
+      const k = `${now.text}${point ? `${point.x},${point.y}` : ''},${s.nightIndex},${a.w}${a.h}${hgt}${block ? `${block.x} ${block.y} ${block.h}` : ''}`;
       if (k !== key) {
         key = k;
-        spot = clearest(s, p, w, hgt, a, block);
+        spot = clearest(s, p, w, hgt, layout(), block);
       }
       const at = pushed({ x: p.x + spot.x, y: p.y + spot.y }, w, hgt, a);
       move(at);
       yieldTo(view, { ...at, w, h: hgt });
-      draw(lead(p, at, w, hgt, panels));
+      draw(block ? '' : lead(p, at, w, hgt, panels));
     },
   };
 }
@@ -483,7 +533,7 @@ export function createFloats(root: HTMLElement, hud: Hud, actions: Actions, toSc
   };
 
   return {
-    el: h('div', { class: 'floats' }, covered.el, hint.el, card.el, tag.el),
+    el: h('div', { class: 'floats' }, covered.el, card.el, hint.el, tag.el),
     update(s, view, progress) {
       const pointer = view.pointer && toScreen(view.pointer);
       const spots = working(s, view, pointer);

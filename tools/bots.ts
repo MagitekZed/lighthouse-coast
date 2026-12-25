@@ -2,24 +2,30 @@
 // solve.ts plays them on one coast, runs.ts up a whole run.
 import type { BuildKind, Cell, Ship, Vec2 } from '../src/game/types';
 import { COLS, FOUNDER, LENS, OMEGA, SHIP, TAU } from '../src/game/tuning';
-import { pickLamp, type Night } from '../src/game/night';
+import { pickLamp, turnLamp, type Night } from '../src/game/night';
+import type { Rules } from '../src/game/rules';
 import { sail } from '../src/game/ships';
 import { signalsNow, tell } from '../src/game/signals';
-import { canUse, hold, nightUpkeep, place, quoteAt, reachedByLamp, release, type Session } from '../src/game/session';
+import { canUse, hold, lash, loose, nightUpkeep, place, quoteAt, release, type Session } from '../src/game/session';
 import type { World } from '../src/game/world';
-import { build, sites, type Style } from './planner';
+import { bestTie, build, outOfReach, sites, type Style, type Tie } from './planner';
 
 export type Bot = 'builder' | 'hands' | 'both' | 'careless' | 'nobody';
 
 // ── By day ───────────────────────────────────────────────────────────────────
 const ALL: readonly BuildKind[] = ['lamp', 'mirror', 'buoy'];
+/** What a keeper who otherwise builds only lamps takes up for the sake of a gift. */
+const besides = ({ chain, afterglow, wakes, greatLight }: Rules): BuildKind[] =>
+  [...(chain || afterglow > 0 || greatLight ? ['mirror' as const] : []), ...(wakes > 0 || greatLight ? ['buoy' as const] : [])];
 const style = (bot: Bot, s: Session, thrift: number): Style => {
   const tries = s.map.endless ? 600 : 1100;
   const ships = s.def.ships.reduce((n, c) => n + c.count, 0);
   // On a run something is put by for tomorrow, when the tide will have moved.
   if (bot === 'builder') return { kinds: ALL, maxLamps: 10, reserve: s.map.run ? 6 + ships : 0, thrift, clockwork: 1, tries };
   if (bot === 'both') return { kinds: ALL, maxLamps: 10, reserve: 6 + ships, thrift, clockwork: 0.8, tries };
-  return { kinds: ['lamp'], maxLamps: s.map.steadyLamps, reserve: 4 + ships, thrift, clockwork: 0.3, tries };
+  // Where the work of a hand burns next to nothing, more of it may be left to the night.
+  const light = s.rules.freeHold > 0 || s.rules.lash;
+  return { kinds: ['lamp', ...besides(s.rules)], maxLamps: s.map.steadyLamps, reserve: light ? 4 + ships / 2 : 4 + ships, thrift, clockwork: light ? 0.15 : 0.3, tries };
 };
 
 /** Bring the fields up to `count`: beside what is planted where that pays, nearest the harbour first. */
@@ -56,70 +62,145 @@ export function work(s: Session, bot: Bot, r: () => number, thrift: number, all 
   const plan = { ...style(bot, s, thrift), ...(all ? { reserve: 0 } : {}) };
   build(s, plan, r);
   // Few lamps is a wish: a keeper adds one rather than leave ships where no hand can reach.
-  if (s.forecast.lanes.some((l) => l.marks.some((m) => !reachedByLamp(s, m.x, m.y)))) {
-    build(s, { ...plan, maxLamps: plan.maxLamps + 1 }, r);
-  }
+  if (outOfReach(s)) build(s, { ...plan, maxLamps: plan.maxLamps + 1 }, r);
 }
 
 // ── By night ─────────────────────────────────────────────────────────────────
-/** Seconds until this ship touches rock if the clockwork is left to itself. */
-function timeToRock(w: World, n: Night, ship: Ship, horizon: number): number {
-  const c: Ship = { ...ship };
-  const lamps = n.emitters.filter((e) => e.kind === 'lamp' && e.on && !e.held).map((e) => ({ ...e }));
+/** When this ship touches rock if the clockwork, and the rope, are left to themselves; and where. */
+function strike(w: World, n: Night, ship: Ship, horizon: number): { due: number; at: Vec2 } | null {
+  const c: Ship = { ...ship, lamps: [...ship.lamps], since: [...ship.since] };
+  const { chain, afterglow, wakes } = n.rules;
+  // Nobody reckons with a mirror's one flash in time to act on it, unless a gift has made more of it.
+  const mirrors = chain || afterglow > 0 || wakes > 0;
+  const lights = n.emitters.filter((e) => (e.kind === 'lamp' ? e.on && !e.held : mirrors)).map((e) => ({ ...e }));
+  const bells = n.bells.map((b) => ({ ...b }));
+  const tied = { t: n.t, hold: null, lashed: n.lashed, rules: n.rules };
   const dt = 0.1;
   for (let t = 0; t < horizon; t += dt) {
-    for (const e of lamps) e.bearing += OMEGA * dt;
-    tell(signalsNow(w, lamps, n.buoys, dt), c);
+    for (const e of lights) {
+      if (e.id === n.lashed?.emitter) turnLamp(tied, e, 0, dt);
+      else if (e.kind === 'lamp') e.bearing += e.spin * OMEGA * dt;
+    }
+    tell(signalsNow(w, lights, bells, dt, n.rules), c);
     sail(w, n.sea, c, dt);
-    if (c.state === 'aground') return t;
-    if (c.state !== 'sailing') return Infinity;
+    if (c.state === 'aground') return { due: t, at: { x: c.x, y: c.y } };
+    if (c.state !== 'sailing') return null;
   }
-  return Infinity;
+  return null;
 }
 
 const REACTION = 0.5;
 const LOOK = 0.25;
 const SLIP = 0.15;
+/** Seconds it takes to lay hold of a lamp and make it fast. */
+const KNOT = 0.4;
+/** With less free time than this left on a lamp, a short touch is over. */
+const SPENT = 0.3;
+/** Oil and lanterns a keeper wants in hand before letting a ship strike for the pay. */
+const WAGER = { oil: 12, lanterns: 3 };
 
 /** One pointer: sees trouble a few seconds out, reacts late, sometimes picks the wrong ship. */
 export class Hand {
   private next = 0;
   private want: { at: number; ship: number | null }[] = [];
   private on: number | null = null;
+  /** The lamp that does more good tied than turning tonight; and the ship aground that one is tied on now. */
+  private post: Tie | null | undefined;
+  private saving: number | null = null;
+  /** When the hand last closed on a lamp. */
+  private grip = 0;
   /** `rescues`: leaves sailing ships to the clockwork, and only takes a lamp to one already aground. */
   constructor(private readonly r: () => number, private readonly rescues = false) {}
 
   act(s: Session): void {
     const n = s.night;
     if (!n || s.phase !== 'night') return;
+    if (!n.hold) this.grip = n.t;
+    if (n.rules.lash) this.untie(s, n);
     if (n.t >= this.next) {
       this.next = n.t + LOOK;
-      this.want.push({ at: n.t + REACTION, ship: this.choose(s.world, n) });
+      this.want.push({ at: n.t + REACTION, ship: this.choose(s, n) });
     }
     while (this.want.length > 0 && this.want[0]!.at <= n.t) {
       const { ship } = this.want.shift()!;
-      if (ship !== this.on) release(s);
+      if (ship !== this.on) this.letGo(s, n);
       this.on = ship;
     }
     const ship = n.ships.find((x) => x.id === this.on && (x.state === 'sailing' || x.state === 'aground'));
-    if (!ship) return release(s);
+    // Made fast on her already: the hand is free for another.
+    if (!ship || (ship.id === this.saving && ship.state === 'aground')) return n.rules.lash ? this.stand(s, n) : release(s);
+    if (this.touched(n, ship)) {
+      this.on = null;
+      return release(s);
+    }
     const p: Vec2 = { x: ship.x, y: ship.y };
-    if (n.hold || pickLamp(s.world, n.emitters, p)?.clear) hold(s, p);
+    if (n.hold || pickLamp(s.world, n, p)?.clear) hold(s, p);
+    if (n.rules.lash && ship.state === 'aground' && this.gripped(n) && lash(s)) this.saving = ship.id;
   }
 
-  private choose(w: World, n: Night): number | null {
-    const risks: { id: number; due: number }[] = [];
+  /** Has this ship had all the light that costs nothing? */
+  private touched(n: Night, ship: Ship): boolean {
+    if (n.rules.freeHold === 0 || ship.state === 'aground' || !n.hold) return false;
+    const free = n.emitters.find((e) => e.held)?.free ?? 0;
+    return free < SPENT && (ship.lit || this.rescues);
+  }
+
+  private gripped(n: Night): boolean {
+    return n.hold !== null && n.t - this.grip >= KNOT;
+  }
+
+  private letGo(s: Session, n: Night): void {
+    release(s);
+    this.grip = n.t;
+  }
+
+  /** Let the rope go once the ship it was for is off the rocks, or past saving. */
+  private untie(s: Session, n: Night): void {
+    if (this.saving === null || n.ships.some((x) => x.id === this.saving && x.state === 'aground')) return;
+    this.saving = null;
+    loose(s);
+  }
+
+  /** With nothing nearer to do, see that the lamp that is best tied is tied. */
+  private stand(s: Session, n: Night): void {
+    if (this.post === undefined) this.post = bestTie(s);
+    const { post } = this;
+    const e = n.emitters.find((x) => x.id === post?.lamp);
+    if (!post || !e || this.saving !== null || n.lashed?.emitter === e.id) return release(s);
+    if (n.hold && n.hold.emitter !== e.id) this.letGo(s, n);
+    hold(s, { x: e.x + Math.cos(post.facing) * e.reach, y: e.y + Math.sin(post.facing) * e.reach }, e.id);
+    if (this.gripped(n)) lash(s);
+  }
+
+  private choose(s: Session, n: Night): number | null {
+    const { world: w } = s;
+    const free = n.rules.freeHold > 0;
+    const risks: { id: number; due: number; at: Vec2 | null; wager: boolean }[] = [];
     for (const ship of n.ships) {
       if (ship.state !== 'sailing' && ship.state !== 'aground') continue;
-      if (this.rescues && ship.state === 'sailing') continue;
+      if (this.rescues && !free && ship.state === 'sailing') continue;
+      if (ship.id === this.saving && ship.state === 'aground') continue;
+      const hit = ship.state === 'aground' ? null : strike(w, n, ship, free ? 6 : 5);
       const due = ship.state === 'aground'
         ? FOUNDER - ship.groundT - (SHIP[ship.kind].refloat - ship.refloatT) - 2
-        : timeToRock(w, n, ship, 5);
-      if (due > 9 || !pickLamp(w, n.emitters, ship)?.clear) continue;
-      risks.push({ id: ship.id, due: due - (ship.id === this.on ? 0.6 : 0) });
+        : hit?.due ?? Infinity;
+      if (due > 9) continue;
+      const lamp = pickLamp(w, n, ship);
+      if (!lamp?.clear) continue;
+      // The builder touches a lamp for a ship under way only while that costs nothing.
+      if (this.rescues && ship.state === 'sailing' && lamp.emitter.free < SPENT && ship.id !== this.on) continue;
+      risks.push({ id: ship.id, due: due - (ship.id === this.on ? 0.6 : 0), at: hit?.at ?? null, wager: hit !== null && ship.id !== this.on });
     }
     risks.sort((a, b) => a.due - b.due);
+    if (this.wagers(s, n, risks)) return null;
     if (risks.length > 1 && this.r() < SLIP) return risks[1]!.id;
     return risks[0]?.id ?? null;
+  }
+
+  /** Where a ship pulled off the rocks pays double: leave one to strike, if she is alone in it and a lamp can surely reach her. */
+  private wagers(s: Session, n: Night, risks: readonly { at: Vec2 | null; wager: boolean }[]): boolean {
+    if (n.rules.scraped <= 1 || risks.length !== 1 || n.oil < WAGER.oil || s.lives < WAGER.lanterns) return false;
+    const { at, wager } = risks[0]!;
+    return wager && at !== null && pickLamp(s.world, n, at)?.clear === true;
   }
 }

@@ -1,35 +1,56 @@
 // What a ship can steer by at one moment: the light that falls on it and the bells it can hear.
 // The night, the forecast and the bots looking ahead all ask here, and what a ship makes of the
 // answer is `nextFix` in ships.ts, so none of them can disagree with the others.
-import type { Building, Edge, Emitter, Ship, Vec2 } from './types';
-import { BUOY_RADIUS } from './tuning';
-import { litBy, packBeams, updateMirrors, type Beams } from './light';
+import type { Bell, Building, Edge, Emitter, Ship } from './types';
+import { BUOY_RADIUS, GIFT } from './tuning';
+import { isFaint, isLive, litBy, packBeams, updateMirrors, type Beams } from './light';
+import { RULES, type Rules } from './rules';
+import { takeBearings } from './ships';
 import type { World } from './world';
-
-const EARSHOT = BUOY_RADIUS ** 2;
 
 export interface Signals {
   readonly beams: Beams;
-  readonly buoys: readonly Vec2[];
+  /** The afterglow of mirrors, when there is any. */
+  readonly faint: Beams | null;
+  readonly bells: readonly Bell[];
+  readonly dt: number;
+  /** Where cross bearings count: by place in the list of emitters, the id of each lamp and 0 for a mirror. */
+  readonly lamps: readonly number[] | null;
 }
 
-export const buoysOf = (buildings: readonly Building[]): Vec2[] =>
-  buildings.filter((b) => b.kind === 'buoy').map((b) => ({ x: b.x, y: b.y }));
+export const bellsOf = (buildings: readonly Building[]): Bell[] =>
+  buildings.filter((b) => b.kind === 'buoy').map((b) => ({ x: b.x, y: b.y, awake: 0 }));
+
+/** How far off a bell is heard now. */
+export const earshotOf = (bell: Pick<Bell, 'awake'>): number => (bell.awake > 0 ? BUOY_RADIUS * GIFT.wokenReach : BUOY_RADIUS);
 
 /**
  * Every signal on the coast, once the lamps point where they should. `near` may leave out the
  * ridges that could never come between an emitter and a ship within its reach.
  */
 export function signalsNow(
-  w: World, emitters: readonly Emitter[], buoys: readonly Vec2[], dt: number,
+  w: World, emitters: readonly Emitter[], bells: readonly Bell[], dt: number, rules: Rules = RULES,
   near: (e: Emitter) => readonly Edge[] = () => w.occluders,
 ): Signals {
-  updateMirrors(emitters, w.occluders, dt);
-  return { beams: packBeams(emitters, near), buoys };
+  updateMirrors(emitters, w.occluders, dt, rules);
+  const beams = packBeams(emitters, near, isLive);
+  if (rules.wakes > 0) for (const b of bells) b.awake = litBy(beams, b.x, b.y) ? rules.wakes : Math.max(0, b.awake - dt);
+  return {
+    beams, dt,
+    faint: emitters.some(isFaint) ? packBeams(emitters, near, isFaint) : null,
+    // The forecast keeps a whole turn of these side by side.
+    bells: rules.wakes > 0 ? bells.map((b) => ({ ...b })) : bells,
+    lamps: rules.crossFix > 1 ? emitters.map((e) => (e.kind === 'lamp' ? e.id : 0)) : null,
+  };
 }
 
 /** Tell a ship what reaches it now. `by` collects the places in the list of the emitters that light it. */
 export function tell(now: Signals, ship: Ship, by?: number[]): void {
-  ship.lit = litBy(now.beams, ship.x, ship.y, by);
-  ship.heard = now.buoys.some((b) => (b.x - ship.x) ** 2 + (b.y - ship.y) ** 2 <= EARSHOT);
+  const { lamps } = now;
+  const lit = lamps ? by ?? [] : by;
+  const live = litBy(now.beams, ship.x, ship.y, lit);
+  if (lamps) takeBearings(ship, lit!.map((i) => lamps[i]!).filter((id) => id > 0), now.dt);
+  ship.lit = (now.faint !== null && litBy(now.faint, ship.x, ship.y, by)) || live;
+  ship.faint = ship.lit && !live;
+  ship.heard = now.bells.some((b) => (b.x - ship.x) ** 2 + (b.y - ship.y) ** 2 <= earshotOf(b) ** 2);
 }

@@ -1,12 +1,14 @@
 import type { Forecast } from '../game/forecast';
-import { newSession, type NightReport } from '../game/session';
-import { coast } from '../game/testkit';
+import { GIFTS, type GiftId } from '../game/gifts';
+import { RULES, type Rules } from '../game/rules';
+import { hold, lightLamps, newSession, type NightReport } from '../game/session';
+import { at, building, coast, until } from '../game/testkit';
 import { RUN } from '../game/tuning';
 import type { NightDef } from '../game/types';
 import { newRun, sentBy, type Account } from '../game/run';
 import {
-  behindText, burnText, compass, convoy, dawnText, endText, farewellText, forecastText, nightText, priceText, quoteText, rehearsalText, takingsOf, tideText,
-  tomorrowText,
+  behindText, buoyText, burnText, compass, convoy, dawnText, endText, farewellText, forecastText, handText, mirrorText, nightText, pairText, priceText, quoteText, rehearsalText, takingsOf, tideText,
+  tomorrowText, weatherText,
 } from './words';
 
 const forecast = (trouble: number, ships = 8): Forecast => ({ lanes: [], trouble, ships });
@@ -59,6 +61,60 @@ describe('words', () => {
     expect(dawnText(report({ lost: 4 }), false, 1)).toContain('Only one lantern still burns.');
     expect(dawnText(report({ scraped: 1, held: 9 }), false, 5)).toContain('pulled off the rocks');
     expect(dawnText(report({ held: 9 }), true, 5)).toBe('Every ship came in clean, with 9 seconds of your hand. A lantern is lit again.');
+  });
+});
+
+describe('words that gifts change', () => {
+  const having = (...ids: GiftId[]): Rules => ids.reduce<Rules>((r, id) => ({ ...r, ...GIFTS[id].rules }), RULES);
+
+  it('never calls a blind chart safe', () => {
+    const blind: Forecast = { lanes: [], trouble: 0, ships: 6, blind: true };
+    expect(forecastText(blind)).toBe('The chart says nothing of tonight');
+    expect(rehearsalText(blind, blind)).toBe('');
+  });
+
+  it('says what a refloated ship really paid', () => {
+    const r = report({ scraped: 2 });
+    expect(dawnText(r, false, 5)).toBe('Nobody was lost. 2 ships were pulled off the rocks and paid half.');
+    expect(dawnText(r, false, 5, having('luck').scraped)).toContain('paid double.');
+  });
+
+  it('describes mirrors and bells as they now behave', () => {
+    expect(mirrorText(RULES, true)).toBe('Throws light onward whenever a lamp strikes it.');
+    expect(mirrorText(RULES, false)).toBe('No lamp reaches this spot, so the mirror stays dark.');
+    expect(mirrorText(having('hall', 'afterglow'), true)).toBe('Throws light onward whenever a lamp or another mirror strikes it, and glows for 4 seconds after.');
+    expect(mirrorText(having('hall'), false)).toContain('No light reaches');
+    expect(buoyText(RULES, false)).toBe('Ships within earshot keep their course, even in fog.');
+    expect(buoyText(having('bells'), true)).toContain('twice as far for 5 seconds');
+    expect(buoyText(having('bells'), false)).toContain('No light reaches this spot');
+    expect(weatherText('fog', RULES)).toContain('fall short');
+    expect(weatherText('fog', having('great'))).not.toContain('fall short');
+  });
+
+  it('knows a pair when it sees one', () => {
+    const rules = having('pair');
+    const a = building('lamp', at(10, 5), 1);
+    const b = building('lamp', at(20, 5), 1 + Math.PI);
+    expect(pairText(a, [a, b], RULES)).toBeNull();
+    expect(pairText(a, [a], rules)).toContain('No match yet');
+    expect(pairText(a, [a, b], rules)).toBe('Matched with another lighthouse. Both reach a third further.');
+    expect(pairText(a, [a, { ...b, counter: true }], having('pair', 'counter'))).toContain('turning the same way round');
+    expect(pairText({ ...a, fuelled: false }, [a, b], rules)).toContain('no oil');
+  });
+
+  it('counts the seconds of hand, and the ones that come free', () => {
+    const s = newSession(coast({ startOil: 12 }), 1);
+    expect(handText(s)).toBe('no lamp to hold');
+    s.buildings.push(building('lamp', at(20, 6)));
+    expect(handText(s)).toBe('20 s of hand');
+    s.rules = having('free');
+    expect(handText(s)).toBe('20 s of hand, first 3 free');
+    s.oil = 2;
+    expect(handText(s)).toBe('first 3 s of hand free');
+    lightLamps(s);
+    until(s, 'night');
+    hold(s, { x: 820, y: 500 });
+    expect(handText(s)).toBe('0 s of hand, 3 free');
   });
 });
 

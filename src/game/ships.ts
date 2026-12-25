@@ -2,7 +2,7 @@
 // course for a few seconds; when that runs out, the current carries it off.
 import type { Ship, ShipKind } from './types';
 import {
-  DRIFT_RAMP, ENTRY_FIX, FOUNDER, HULL, LOST_SPEED, PILOT, RECOVER, REFLOAT_FADE, SHIP,
+  DRIFT_RAMP, ENTRY_FIX, FOUNDER, GIFT, HULL, LOST_SPEED, PILOT, RECOVER, REFLOAT_FADE, SHIP,
 } from './tuning';
 import { angleDiff } from './geometry';
 import { hazardDistance, laneAt, laneHeading, type World } from './world';
@@ -11,6 +11,8 @@ export interface Sea {
   readonly currentX: number;
   readonly currentY: number;
   readonly fixTime: number;
+  /** How much longer than that a ship keeps its course after cross bearings. */
+  readonly crossFix: number;
 }
 
 export function makeShip(w: World, id: number, kind: ShipKind, lane: number): Ship {
@@ -20,6 +22,8 @@ export function makeShip(w: World, id: number, kind: ShipKind, lane: number): Sh
     id, kind, lane, state: 'sailing', s: 0, offX: 0, offY: 0,
     x: p.x, y: p.y, heading: h, px: p.x, py: p.y, pHeading: h,
     fix: ENTRY_FIX, lostFor: 0, lit: false, heard: false,
+    // No building has the id 0, and nothing was ever so long ago as to matter.
+    faint: false, lamps: [0, 0], since: [99, 99], crossed: false,
     groundT: 0, refloatT: 0, scraped: false, returning: false, goneFor: 0,
   };
 }
@@ -42,6 +46,19 @@ export function stepShip(w: World, sea: Sea, ship: Ship, dt: number): void {
   ship.heading += angleDiff(want, ship.heading) * Math.min(1, 3 * dt);
 }
 
+/** Note which lamps light a ship this step, by building id, and whether it takes cross bearings from them. */
+export function takeBearings(ship: Ship, ids: readonly number[], dt: number): void {
+  const { lamps, since } = ship;
+  since[0] += dt;
+  since[1] += dt;
+  for (const id of ids) {
+    const i = lamps[0] === id || (lamps[1] !== id && since[0] > since[1]) ? 0 : 1;
+    lamps[i] = id;
+    since[i] = 0;
+  }
+  ship.crossed = ids.length > 0 && Math.max(since[0], since[1]) <= GIFT.crossWithin;
+}
+
 /** How long a ship will still know its course. `told` means light, a bell or the pilot reaches it now. */
 export const nextFix = (fix: number, told: boolean, returning: boolean, fixTime: number, dt: number): number =>
   (told ? Math.max(fix, fixTime) : returning ? fix : Math.max(0, fix - dt));
@@ -53,7 +70,7 @@ export function sail(w: World, sea: Sea, ship: Ship, dt: number): void {
 
   if (ship.state === 'aground') {
     ship.groundT += dt;
-    ship.refloatT = ship.lit ? ship.refloatT + dt : Math.max(0, ship.refloatT - REFLOAT_FADE * dt);
+    ship.refloatT = ship.lit && !ship.faint ? ship.refloatT + dt : Math.max(0, ship.refloatT - REFLOAT_FADE * dt);
     if (ship.refloatT >= spec.refloat) {
       ship.state = 'sailing';
       ship.returning = true;
@@ -67,7 +84,7 @@ export function sail(w: World, sea: Sea, ship: Ship, dt: number): void {
   if (ship.state !== 'sailing') return;
 
   const piloted = isPiloted(w, ship);
-  ship.fix = nextFix(ship.fix, ship.lit || ship.heard || piloted, ship.returning, sea.fixTime, dt);
+  ship.fix = nextFix(ship.fix, ship.lit || ship.heard || piloted, ship.returning, ship.crossed ? sea.fixTime * sea.crossFix : sea.fixTime, dt);
 
   ship.lostFor = ship.fix > 0 ? 0 : ship.lostFor + dt;
   const hold = Math.min(1, ship.lostFor / DRIFT_RAMP);

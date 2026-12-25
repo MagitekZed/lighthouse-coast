@@ -1,11 +1,13 @@
 // The authoritative rule for what is lit. The renderer draws the same emitters
 // against the same occluders; if the picture ever disagrees, this file wins.
 import type { Building, BuildKind, Edge, Emitter, LensKind, NightDef } from './types';
-import { FOG_RANGE, LENS, MIRROR, OMEGA, TAU } from './tuning';
-import { lineOfSight } from './geometry';
+import { FOG_RANGE, GIFT, LENS, MIRROR, OMEGA, TAU } from './tuning';
+import { angleDiff, lineOfSight } from './geometry';
+import { RULES, type Rules } from './rules';
 
+export const spinOf = (b: Pick<Building, 'counter'>): 1 | -1 => (b.counter ? -1 : 1);
 /** Where the clockwork puts a lamp at time t: its facing at nightfall, turned. */
-export const clockBearing = (facing: number, t: number): number => facing + OMEGA * t;
+export const clockBearing = (facing: number, t: number, spin: 1 | -1 = 1): number => facing + spin * OMEGA * t;
 
 export const rangeFactor = (night: NightDef): number => (night.weather === 'fog' ? FOG_RANGE : 1);
 
@@ -20,12 +22,14 @@ export interface Beams {
 }
 const STRIDE = 6;
 
-export function packBeams(emitters: readonly Emitter[], occluders: (e: Emitter) => readonly Edge[]): Beams {
+export function packBeams(
+  emitters: readonly Emitter[], occluders: (e: Emitter) => readonly Edge[], throwing: (e: Emitter) => boolean = (e) => e.on,
+): Beams {
   const data: number[] = [];
   const blocks: (readonly Edge[])[] = [];
   const from: number[] = [];
   emitters.forEach((e, i) => {
-    if (!e.on) return;
+    if (!throwing(e)) return;
     for (let k = 0; k < e.beams; k++) {
       const a = e.bearing + (k * TAU) / e.beams;
       data.push(e.x, e.y, e.range * e.range, Math.cos(e.halfArc), Math.cos(a), Math.sin(a));
@@ -65,18 +69,46 @@ export interface Shine {
   readonly halfArc: number;
   readonly range: number;
 }
-/** What a lamp or a mirror throws tonight. */
-export function shineOf(kind: BuildKind, lens: LensKind, night: NightDef): Shine {
-  const spec = kind === 'lamp' ? LENS[lens] : { beams: 1, ...MIRROR };
-  return { beams: spec.beams, halfArc: spec.halfArc, range: spec.range * rangeFactor(night) };
+/** What a lamp or a mirror throws tonight. `paired`: another lamp faces exactly the other way. */
+export function shineOf(kind: BuildKind, lens: LensKind, night: NightDef, rules: Rules = RULES, paired = false): Shine {
+  if (kind !== 'lamp') return { beams: 1, halfArc: MIRROR.halfArc, range: MIRROR.range * rangeFactor(night) * rules.mirrorReach };
+  const { beams, halfArc, range } = LENS[lens];
+  if (rules.greatLight) return { beams, halfArc, range: GIFT.greatReach };
+  return { beams, halfArc, range: range * rangeFactor(night) * rules.lampReach * (paired ? rules.pairReach : 1) };
 }
 
+type Light = Pick<Building, 'id' | 'kind' | 'lens' | 'facing' | 'counter' | 'fuelled'>;
+/** Every facing at which one of `a`'s beams points exactly the other way from one of `b`'s. */
+const against = (a: Light, b: Light): number[] => {
+  // Beams stand evenly round a lens, one or two of them, so the lens with more decides how often two sets fall in line.
+  const beams = Math.max(LENS[a.lens].beams, LENS[b.lens].beams);
+  return Array.from({ length: beams }, (_, i) => b.facing + Math.PI + (i * TAU) / beams);
+};
+const opposite = (a: Light, b: Light): boolean => against(a, b).some((f) => Math.abs(angleDiff(a.facing, f)) <= GIFT.pairSlack);
+/** The burning lamps this one could be matched with, whichever way it faces now. */
+const matchable = (b: Light, all: readonly Light[], rules: Rules): readonly Light[] =>
+  (rules.pairReach === 1 || b.kind !== 'lamp' || !b.fuelled ? []
+    : all.filter((o) => o.id !== b.id && o.kind === 'lamp' && o.fuelled && spinOf(o) === spinOf(b)));
+/** The facings that would make a matched pair of this lamp and another. */
+export const matchesFor = (b: Light, all: readonly Light[], rules: Rules): number[] => matchable(b, all, rules).flatMap((o) => against(b, o));
+/**
+ * The burning lamps that make a matched pair with this one, where the rules know of such pairs. It
+ * is the clockwork that pairs them, set by day: taking one in hand at night does not part them.
+ */
+export const partnersOf = (b: Light, all: readonly Light[], rules: Rules): readonly Light[] =>
+  matchable(b, all, rules).filter((o) => opposite(b, o));
+
+/** What this one throws tonight, standing among the others. */
+export const shineAmong = (b: Light, all: readonly Light[], night: NightDef, rules: Rules): Shine =>
+  shineOf(b.kind, b.lens, night, rules, partnersOf(b, all, rules).length > 0);
+
 /** Lamps first, then mirrors: the order updateMirrors relies on. */
-export function makeEmitters(buildings: readonly Building[], night: NightDef): Emitter[] {
+export function makeEmitters(buildings: readonly Building[], night: NightDef, rules: Rules = RULES): Emitter[] {
   const lamps: Emitter[] = [];
   const mirrors: Emitter[] = [];
   for (const b of buildings) {
     if (b.kind !== 'lamp' && b.kind !== 'mirror') continue;
+    const shine = shineAmong(b, buildings, night, rules);
     (b.kind === 'lamp' ? lamps : mirrors).push({
       id: b.id,
       kind: b.kind,
@@ -84,21 +116,51 @@ export function makeEmitters(buildings: readonly Building[], night: NightDef): E
       y: b.y,
       bearing: b.facing,
       prevBearing: b.facing,
-      ...shineOf(b.kind, b.lens, night),
+      ...shine,
+      reach: shine.range,
+      // One great light has no further to go.
+      grasp: b.kind === 'lamp' && !rules.greatLight ? shine.range * rules.heldReach : shine.range,
+      spin: spinOf(b),
       on: b.kind === 'lamp' && b.fuelled,
+      struck: false,
+      ember: 0,
       glow: 0,
       held: false,
+      free: b.kind === 'lamp' ? rules.freeHold : 0,
     });
   }
   return [...lamps, ...mirrors];
 }
 
-/** A mirror throws light for exactly as long as a lamp strikes it. Mirrors do not chain. */
-export function updateMirrors(emitters: readonly Emitter[], occluders: readonly Edge[], dt: number): void {
-  const lamps = emitters.some((e) => e.kind === 'mirror') ? packBeams(emitters.filter((e) => e.kind === 'lamp'), () => occluders) : null;
-  for (const m of emitters) {
-    if (lamps && m.kind === 'mirror') m.on = litBy(lamps, m.x, m.y);
-    const rate = m.kind === 'mirror' ? 7 : 2.5;
-    m.glow += ((m.on ? 1 : 0) - m.glow) * Math.min(1, rate * dt);
+/** Light thrown by a burning lamp, or by a mirror that one is feeding: the kind that refloats ships and is passed on. */
+export const isLive = (e: Emitter): boolean => (e.kind === 'lamp' ? e.on : e.struck);
+/** The afterglow of a mirror nothing strikes any more. */
+export const isFaint = (e: Emitter): boolean => e.on && !isLive(e);
+
+/** How brightly a mirror glows as its afterglow begins and as it ends. */
+const EMBER = { from: 0.75, to: 0.3 };
+
+/**
+ * A mirror throws light for exactly as long as a lamp strikes it, unless the rules say more. They are
+ * traced afresh from the lamps every time, so two that face each other cannot keep each other alight.
+ */
+export function updateMirrors(emitters: readonly Emitter[], occluders: readonly Edge[], dt: number, rules: Rules = RULES): void {
+  const mirrors = emitters.filter((e) => e.kind === 'mirror');
+  for (const m of mirrors) m.struck = false;
+  let sources = mirrors.length > 0 ? emitters.filter((e) => e.kind === 'lamp') : [];
+  while (sources.length > 0) {
+    const beams = packBeams(sources, () => occluders, isLive);
+    const caught = mirrors.filter((m) => !m.struck && litBy(beams, m.x, m.y));
+    for (const m of caught) m.struck = true;
+    sources = rules.chain ? caught : [];
+  }
+  for (const m of mirrors) {
+    m.ember = m.struck ? rules.afterglow : Math.max(0, m.ember - dt);
+    m.on = m.struck || m.ember > 0;
+  }
+  for (const e of emitters) {
+    const rate = e.kind === 'mirror' ? 7 : 2.5;
+    const want = !e.on ? 0 : isFaint(e) ? EMBER.to + (EMBER.from - EMBER.to) * (e.ember / rules.afterglow) : 1;
+    e.glow += (want - e.glow) * Math.min(1, rate * dt);
   }
 }

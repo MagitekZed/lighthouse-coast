@@ -1,13 +1,12 @@
 // Dawn, the coast kept, left or lost, and the end of a run: one sheet, written afresh each time.
-import { runInPlay, type Actions, type Progress } from '../app/view';
+import { offering, reportWait, runInPlay, type Actions, type Progress } from '../app/view';
 import { isBest, watchOf } from '../app/watches';
 import type { NightReport, Session } from '../game/session';
-import { DAWN_READY } from '../game/session';
-import { lastLeg, summaryOf, type Run } from '../game/run';
-import { BOONS } from '../game/endless';
+import { giftsOf, lastLeg, summaryOf, type Run } from '../game/run';
 import { CAMPAIGN } from '../game/maps';
 import { button, differ, h, showDialog, text, type Part } from './dom';
 import { icon } from './dress';
+import { giftList, offerSheet, waiting, type Offer } from './gifts';
 import { counted } from './hud';
 import { leavingSheet, type LeavingSheet } from './leaving';
 import { framed, waitingPrints } from './prints';
@@ -16,7 +15,6 @@ import { MARKS } from './screens';
 import { keepsake } from './sketch';
 import { dawnText, endText, KEEPER_NIGHTS, plural, takingsOf, watchText } from './words';
 
-const LOST_PAUSE = 1.4;
 const gain = (n: number): string => (n > 0 ? `+${n}` : '0');
 
 function tally(rows: readonly (readonly [string, string])[], cls: string): HTMLElement {
@@ -24,33 +22,27 @@ function tally(rows: readonly (readonly [string, string])[], cls: string): HTMLE
 }
 
 /** The last dawn on a coast of a run leads off it, and on the last coast to the end. */
-function dawnSheet(s: Readonly<Session>, run: Readonly<Run> | null, r: NightReport, actions: Actions): HTMLElement[] {
+function dawnSheet(s: Readonly<Session>, run: Readonly<Run> | null, r: NightReport, actions: Actions, offer: Offer | null): HTMLElement[] {
   const end = run !== null && s.phase === 'won' && lastLeg(run);
   const relit = s.lives > s.dayStart.lives - r.lost;
-  const go = s.phase === 'won' ? button('primary', () => actions.leaveCoast(), end ? 'See how it ended' : `Leave ${s.map.name}`) : button('primary', () => actions.beginDay(), 'Begin the day');
-  const out: HTMLElement[] = [
-    h('h2', { tabindex: '-1' }, `Dawn after night ${r.night + 1}`),
-    h('p', { class: 'sentence' }, dawnText(r, relit, s.lives)),
+  const go = (): HTMLElement => (s.phase === 'won' ? button('primary', () => actions.leaveCoast(), end ? 'See how it ended' : `Leave ${s.map.name}`) : button('primary', () => actions.beginDay(), 'Begin the day'));
+  const news = [
+    h('p', { class: 'sentence' }, dawnText(r, relit, s.lives, s.rules.scraped)),
     tally([['Ships home', String(r.home)], ['Refloated', String(r.scraped)], ['Lost', String(r.lost)]], 'ships-tally'),
     // Nothing that dawn brings can be spent any more.
     ...(end ? [] : [tally(takingsOf(s, r).map(([k, n]) => [k, gain(n)] as const), 'takings')]),
   ];
-  if (s.boons.length > 0) {
-    go.disabled = true;
-    const gifts = s.boons.map((id) => button('gift', () => {
-      actions.takeBoon(id);
-      gifts.forEach((g) => {
-        g.disabled = true;
-        g.setAttribute('aria-pressed', String(g.dataset['id'] === id));
-      });
-      go.disabled = false;
-      go.focus();
-    }, h('strong', {}, BOONS[id].name), h('span', {}, BOONS[id].text)));
-    gifts.forEach((g, i) => { g.dataset['id'] = s.boons[i]!; });
-    out.push(h('div', { class: 'gifts', role: 'group', 'aria-label': 'Choose one gift' }, h('h3', {}, 'Choose one gift'), ...gifts));
-  }
-  return [...out, go];
+  // Three gifts want the width of the sheet, so what the night brought stands above them in two columns.
+  return [h('h2', { tabindex: '-1' }, `Dawn after night ${r.night + 1}`),
+    ...(offer && run ? [h('div', { class: 'news' }, ...news)] : news), ...(offer?.parts ?? [go()])];
 }
+
+/** Before a run's first day. */
+const morningSheet = (offer: Offer): HTMLElement[] => [
+  h('h2', { tabindex: '-1' }, 'Choose a gift'),
+  h('p', { class: 'sentence' }, 'Take one now, and one more after the first night on each coast.'),
+  ...offer.parts,
+];
 
 type News = { el: HTMLElement; update: (progress: Readonly<Progress>) => void };
 /** Word of a print this coast has just earned, and the way to it. */
@@ -117,6 +109,7 @@ function endSheet(run: Readonly<Run>, progress: Readonly<Progress>, actions: Act
       h('p', { class: 'sentence' }, endText(run)),
       tally([['Ships home', String(home)], ['Oil earned', String(earned)], ['Ships lost', String(lost)]], 'ships-tally'),
       ...(best ? [h('p', { class: 'best' }, yours ? 'Your best watch yet' : `Best so far: ${watchText(best)}`)] : [])),
+    giftList(giftsOf(run), 'You carried'),
     route(run),
     h('div', { class: 'pair' }, button('primary', () => actions.newRun(), 'Begin another watch'), button('plain', () => actions.openTitle(), 'Title')),
   ];
@@ -130,9 +123,11 @@ export function createReport(actions: Actions, openPrints: () => void): Part {
   let write: () => HTMLElement[] = () => [];
   let news: News | null = null;
   let leaving: LeavingSheet | null = null;
+  let offer: Offer | null = null;
   const setSheet = differ<unknown>((key) => {
     news = null;
     leaving = null;
+    offer = null;
     counting = -1;
     sheet.replaceChildren(...(key ? write() : []));
     sheet.scrollTop = 0;
@@ -152,21 +147,25 @@ export function createReport(actions: Actions, openPrints: () => void): Part {
       const r = s.reports[s.reports.length - 1];
       const run = runInPlay(s, view);
       const stage = run?.stage ?? null;
-      const wait = view.settings.reducedMotion ? 0.5 : s.phase === 'lost' ? LOST_PAUSE : DAWN_READY;
-      const ready = view.screen === 'play' && r !== undefined && s.phaseT >= wait
-        && (s.phase === 'dawn' || s.phase === 'won' || s.phase === 'lost');
+      const morning = s.phase === 'day' && offering(s, view);
+      const told = r !== undefined && s.phaseT >= reportWait(s, view) && (s.phase === 'dawn' || s.phase === 'won' || s.phase === 'lost');
+      const ready = view.screen === 'play' && !waiting(s, view) && (morning || told);
       if (ready) {
         write = () => {
+          if (s.boons.length > 0) offer = offerSheet(s, actions);
+          if (morning) return morningSheet(offer!);
           if (run && stage === 'over') return endSheet(run, progress, actions);
           if (run && stage === 'leaving') return (leaving = leavingSheet(run, run.accounts.at(-1)!, actions)).parts;
-          if (s.phase === 'dawn' || run) return dawnSheet(s, run, r, actions);
+          if (s.phase === 'dawn' || run) return dawnSheet(s, run, r!, actions, offer);
           return s.phase === 'won' ? wonSheet(s, actions, (news = printNews(progress, openPrints))) : lostSheet(s, actions);
         };
         sheet.dataset['kind'] = stage === 'leaving' || stage === 'over' ? stage : s.phase;
+        sheet.toggleAttribute('data-offer', run !== null && s.boons.length > 0);
       }
       // Each sheet is known by what it reports: a night, or a coast whose books are closed.
-      setSheet(!ready ? null : stage === 'coast' || !run ? r : run.accounts.at(-1));
+      setSheet(!ready ? null : morning ? s.boons : stage === 'coast' || !run ? r : run.accounts.at(-1));
       visible(ready);
+      offer?.update(view.choice ?? null);
       news?.update(progress);
       leaving?.update(view.count);
       if (!leaving) setCount(ready ? counted(s, view) : 0);

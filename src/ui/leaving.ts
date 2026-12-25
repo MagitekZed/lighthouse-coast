@@ -2,10 +2,11 @@
 // told one piece at a time. What is told when is decided in src/app/leaving.ts.
 import type { Actions } from '../app/view';
 import { incomeOf, toldBy, type Part } from '../app/leaving';
-import type { Account, Run } from '../game/run';
+import { giftsOf, type Account, type Run } from '../game/run';
 import { RUN_COASTS } from '../game/maps/run';
 import { button, differ, h, text } from './dom';
 import { icon, lantern } from './dress';
+import { giftList } from './gifts';
 import { stopSketch } from './route';
 import { keepsake } from './sketch';
 import { behindText, coastText, farewellText, plural } from './words';
@@ -37,6 +38,7 @@ export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): 
   const share = (whole: number, n: number, of: number): string => (n === 0 || of === 0 ? '0' : gain(Math.round((whole * n) / of)));
   const income = h('dl', { class: 'takings' }, ...incomeOf(a).map(([label, n], i) => line(h('div', {}, h('dt', {}, label), h('dd', {}, gain(n))), 'income', i + 1)));
 
+  const gifts = giftsOf(run);
   const aboard = h('strong');
   const sayAboard = text(aboard);
   const total = h('p', { class: 'aboard' }, icon('oil'), aboard, h('span', {}, `oil to begin ${next.name}`));
@@ -48,7 +50,7 @@ export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): 
       row('kept', icon('allHome'), 'For keeping the coast', () => gain(c.kept)),
       row('ship', icon('sloop'), `${a.clean === 0 ? 'No ship' : plural(a.clean, 'ship')} home without a scrape`, (n) => share(c.clean, n, a.clean), Math.min(1, a.clean)),
       row('lantern', lamps, `${plural(a.lanterns, 'lantern')} still lit`, (n) => share(c.lanterns, n, a.lanterns))),
-    total);
+    total, ...(gifts.length > 0 ? [giftList(gifts, 'And your gifts')] : []));
   const behind = behindText(a, s.buildings);
   const farewell = h('div', { class: 'farewell' }, h('div', { class: 'frame' }, keepsake(s)),
     h('p', { class: 'sentence' }, farewellText(a)),

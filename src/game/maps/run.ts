@@ -119,7 +119,9 @@ const TOOLS: readonly Unlock[] = ['lamp', 'twin', 'long', 'mirror', 'buoy', 'fie
  * The chart for one leg of a run. Its id is its own, so nothing kept for the campaign coast,
  * a save or a picture, is ever taken for it.
  */
-export function runCoast(leg: Leg, index: number, startOil: number, sent: number): MapDef {
+export function runCoast(
+  leg: Leg, index: number, startOil: number, sent: number, brought: Pick<NonNullable<MapDef['run']>, 'seed' | 'gifts'>,
+): MapDef {
   const c = RUN_COASTS.find((x) => x.chart.id === leg.coast);
   if (!c) throw new Error(`No run calls at ${leg.coast}`);
   const { name, blurb, land, ridges, meadows, reefs, harbour, lanes, labels, steadyLamps } = c.chart;
@@ -133,6 +135,6 @@ export function runCoast(leg: Leg, index: number, startOil: number, sent: number
       pay: RUN.pay, bonus: RUN.ease.ship, handOil: RUN.handOil, cost: { ...RULES.cost, ...RUN.cost },
       field: { ...RULES.field, yields: RUN.field.here.first, neighbour: 0, full: RUN.field.full, beyond: RUN.field.here.rest, sells: false },
     },
-    run: { leg: index, from: leg.coast },
+    run: { leg: index, from: leg.coast, ...brought },
   };
 }

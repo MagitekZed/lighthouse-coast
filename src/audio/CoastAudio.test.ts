@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { UiSound, View } from '../app/view';
-import { hold, newSession, release, step } from '../game/session';
+import type { GiftId } from '../game/gifts';
+import { hold, lash, lightLamps, newSession, place, release, step, type Session } from '../game/session';
+import { at, coast, until } from '../game/testkit';
 import { CAMPAIGN } from '../game/maps';
 import { DT } from '../game/tuning';
+import type { SimEvent } from '../game/types';
 import { CoastAudio } from './CoastAudio';
 import { fakeContext } from './testkit';
 
@@ -84,6 +87,54 @@ describe('CoastAudio with a counted context', () => {
     // Paused, the last voices run out and are let go.
     listen(fake, audio, s, 20, { ...view, paused: true }, false);
     expect(fake.connected()).toBe(sea);
+  });
+
+  const aboard = (...gifts: GiftId[]): Session => newSession(coast({ run: { leg: 1, from: 'test', seed: 5, gifts } }));
+  /** How many sources one event starts. */
+  const startedBy = (fake: ReturnType<typeof fakeContext>, audio: CoastAudio, s: Session, e: SimEvent): number => {
+    const before = fake.started();
+    audio.events([e], s);
+    return fake.started() - before;
+  };
+
+  it('hears rope, cross bearings and a woken bell, and lets each go again', () => {
+    const { fake, audio } = open();
+    const s = aboard('lash', 'bearings', 'bells');
+    place(s, 'lamp', at(10, 5), 1);
+    place(s, 'lamp', at(16, 5), 2);
+    lightLamps(s);
+    until(s, 'night');
+    listen(fake, audio, s, 14, view, false);
+    const [ship] = s.night!.ships;
+    hold(s, { x: 500, y: 400 });
+    expect(lash(s)).toBe(true);
+    s.night!.events.length = 0;
+    expect(startedBy(fake, audio, s, { type: 'lash', emitter: s.buildings[0]!.id })).toBeGreaterThan(0);
+    ship!.lamps = [s.buildings[0]!.id, s.buildings[1]!.id];
+    const crossed = { type: 'crossed', ship: ship!.id, x: 500, y: 500 } as const;
+    expect(startedBy(fake, audio, s, crossed)).toBeGreaterThan(0);
+    // A fleet in the light of two lamps is not a peal.
+    expect(startedBy(fake, audio, s, crossed)).toBe(0);
+    expect(startedBy(fake, audio, s, { type: 'woken', x: 500, y: 500 })).toBeGreaterThan(0);
+    const paused = { ...view, paused: true };
+    listen(fake, audio, s, 20, paused, false);
+    expect(fake.endless()).toBe(fake.connected());
+  });
+
+  it('is silent when a ship sails into the afterglow of a mirror, and not when it is struck', () => {
+    const { fake, audio } = open();
+    const s = aboard('afterglow');
+    place(s, 'lamp', at(10, 5), 1);
+    const m = place(s, 'mirror', at(16, 5), 1)!;
+    lightLamps(s);
+    until(s, 'night');
+    listen(fake, audio, s, 14, view, false);
+    const e = s.night!.emitters.find((x) => x.id === m.id)!;
+    const flash = { type: 'flash', emitter: m.id, ship: s.night!.ships[0]!.id, x: 500, y: 500 } as const;
+    Object.assign(e, { on: true, struck: false });
+    expect(startedBy(fake, audio, s, flash)).toBe(0);
+    e.struck = true;
+    expect(startedBy(fake, audio, s, flash)).toBeGreaterThan(0);
   });
 
   it('begins no new phrase while paused', () => {

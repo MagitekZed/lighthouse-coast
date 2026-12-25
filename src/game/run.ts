@@ -1,7 +1,7 @@
 // The Long Watch: a run up four coasts. It sits above the session, which plays one coast as it
 // always has, and holds what carries from one coast to the next.
 //
-//   newRun -> [ stepRun ... beginDay ] x 3 nights -> leaveCoast -> nextCoast -> ... -> leaveCoast -> over
+//   newRun -> takeBoon -> [ stepRun ... beginDay ] x 3 nights -> leaveCoast -> nextCoast -> ... -> leaveCoast -> over
 //
 // Day work goes straight to `run.session` through the commands in session.ts.
 import { RUN } from './tuning';
@@ -9,6 +9,7 @@ import { rng } from './rng';
 import { newSession, resumeSession, saveSession, step, type NightReport, type SavedSession, type Session } from './session';
 import { drawRoute, runCoast, type Leg } from './maps/run';
 import type { MapDef } from './types';
+import type { GiftId } from './gifts';
 
 /** `coast`: a coast is in play. `leaving`: it is kept and paid for, and the next lies ahead. */
 export type RunStage = 'coast' | 'leaving' | 'over';
@@ -49,6 +50,8 @@ export interface Account {
   readonly commission: Commission;
   /** Fields standing. Once the coast is left they send oil to the end of the run. */
   readonly fields: number;
+  /** Gifts taken there. They sail on with the crew. */
+  readonly gifts: readonly GiftId[];
   /** Oil left over, and how much of it sails on: all that the last dawn brought, and some of what was saved. */
   readonly unspent: number;
   readonly carried: number;
@@ -81,6 +84,9 @@ export function sentBy(fields: number): number {
   const { full, left } = RUN.field;
   return Math.min(fields, full) * left.first + Math.max(0, fields - full) * left.rest;
 }
+/** Every gift the run holds, in the order they came. */
+export const giftsOf = (run: Pick<Run, 'session'>): GiftId[] =>
+  [...run.session.map.run!.gifts, ...run.session.gifts.map((g) => g.id as GiftId)];
 export const totalOf = (c: Commission): number => c.kept + c.clean + c.lanterns;
 
 /** The chart in play. Everything the run brings to it follows from the books of the coasts before. */
@@ -91,6 +97,8 @@ export function chartOf(run: Pick<RunState, 'route' | 'leg' | 'accounts'>): MapD
     run.route[run.leg]!, run.leg,
     last ? last.carried + totalOf(last.commission) : RUN.startOil,
     sum(before, (a) => sentBy(a.fields)),
+    // The first leg's seed was drawn for this run alone, so it can draw the gifts as well.
+    { seed: run.route[0]!.seed, gifts: before.flatMap((a) => a.gifts) },
   );
 }
 
@@ -126,6 +134,7 @@ export function accountOf(run: Run): Account {
     },
     commission,
     fields: s.buildings.filter((b) => b.kind === 'field').length,
+    gifts: s.gifts.map((g) => g.id as GiftId),
     unspent, carried: moving ? brought + Math.min(RUN.carry, unspent - brought) : 0,
   };
 }

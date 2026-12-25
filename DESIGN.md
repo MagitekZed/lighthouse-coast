@@ -113,9 +113,9 @@ seed before it sets out, so nothing can be drawn again.
   rest makes a fine stay clearly better than a poor one.
 - **Five fresh lanterns on every coast.** Lose all five and the run is over.
 - **Money starts tight** and eases for whoever keeps their coasts well. A run starts with 60 oil, ships
-  pay under half of what they do in the campaign, and the harbour sends 5 a dawn. For now each
-  ship brings 1 more and each dawn 3 more, while the run is being learned (`RUN.ease`). Holding a lamp burns twice
-  what it does there, so oil kept back for the night is worth as much thought as what is built by day.
+  pay under half of what they do in the campaign, and the harbour sends 5 a dawn. Holding a lamp
+  burns twice what it does there, so oil kept back for the night is worth as much thought as what is built
+  by day. `RUN.ease` can make every ship and dawn kinder; it stands at nothing since there are gifts.
 - **Fields outlast the stay.** A field pays 4 a dawn while you are there and 2 a dawn after you leave,
   to the end of the run. From the fourth on a coast it is 3 and 1, and neighbours add nothing. With
   track a field costs 13 or 14, so planting pays up to the first day of the third coast. A field
@@ -127,6 +127,42 @@ seed before it sets out, so nothing can be drawn again.
   skipped. The last night of all gets its dawn report like any other, and then the end: the last coast by
   night, the run's ships and oil, and the four coasts side by side. A run has its own slot and earns
   nothing in the campaign; the three best that kept a coast are remembered.
+
+### Gifts
+One gift is taken before the first day and one more at the first dawn of each coast: five a run, out of
+twelve. Three are held out each time and one is chosen. They follow from the run's seed and from what was
+chosen before, so closing the game never brings others. What was just turned down is not offered again at once.
+
+Three rules make a gift:
+1. **It changes where you build or what you do.** More oil or longer nights are not gifts.
+2. **Whatever acts by itself is in the forecast.** The chart runs the same rules as the night. Only the Blind
+   chart, which gives the forecast up, says nothing.
+3. **None leaves a ship that nothing could have saved.**
+
+| Gift | What it does | What it asks of you |
+|---|---|---|
+| Cross bearings | A ship lit by two different lamps within 2 seconds keeps its course 3 times as long | Aim lamps to meet |
+| Matched pair | Two lamps that face exactly opposite ways each reach a third further | Build and turn in twos |
+| Counter-turn | Any lamp may turn the other way | Sweep with the ships |
+| Burning glass | A lamp reaches twice as far while held | Fewer lamps, a busier hand |
+| Lashed lamp | A held lamp can be tied where it points until dawn, for no oil; one at a time | Pick the one place that matters |
+| First hand free | The first 3 seconds of a hold burn no oil; a lamp must fall back into step before it gives them again | Many short touches |
+| Hall of mirrors | Mirrors cost 6, reach twice as far and light other mirrors | Lead light round corners |
+| Afterglow | Mirrors cost 6, reach twice as far and glow for 4 seconds after the beam; the glow guides, but frees nobody | Mirrors where a lamp would have stood |
+| Woken bells | A bell struck by light is heard twice as far for 5 seconds | Bells within reach of a beam |
+| Blind chart | Every lamp reaches a third further; the chart no longer shows where ships will strike | Read the tide yourself |
+| Wreckers' luck | A ship pulled off the rocks pays double, not half | Dare to let one strike |
+| One great light | One plain lighthouse only, whose beam crosses the whole chart in any weather. Those that stand come down for all they cost | Find the one spot that sees everything |
+
+One great light is never held together with Cross bearings, Matched pair, Burning glass, Blind chart (it would
+make them useless) or Lashed lamp (one touch would keep a whole coast).
+
+- **The chart shows what a gift does before it is paid for**: a pair's reach and the cord between them, how far
+  a lamp reaches in the hand, how far a bell will be heard, which way a lamp turns. Aiming near a match settles on it.
+- **Gifts held stand on a small shelf** by the coast's name. Each says what it does when pointed at.
+- **The offer can be put aside** for a look at the chart. Nothing can be built until one is taken.
+- **How hard a run is** was set with bots that choose well and bots that choose at random. No gift by itself
+  should decide a run, and none should be worth less than nothing (`npm run solve gifts`).
 
 ## Art direction: two prints of one coast
 Every picture in the game follows one idea: the coast is **printed, on two plates**, one for day

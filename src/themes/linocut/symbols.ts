@@ -1,6 +1,6 @@
 // Stamps for everything the keeper builds, and for what the sea keeps. Towers, houses and
 // ships stand upright, as on an old picture map: a lamp's light leaves from its lantern.
-import { BUOY_RADIUS, CELL, TAU } from '../../game/tuning';
+import { CELL, TAU } from '../../game/tuning';
 import type { LensKind, ShipKind } from '../../game/types';
 import type { World } from '../../game/world';
 import type { Field } from '../../render/field';
@@ -111,6 +111,31 @@ export function lighthouse(pen: Pen, { x, y, drop, bearing, lens, live, alpha, l
   pen.alpha(1).home();
 }
 
+/** Rope wound round the tower, and from its lantern a taut line, knotted, that keeps the light from turning. */
+export function lashing(pen: Pen, { x, y, drop, bearing }: Pick<Tower, 'x' | 'y' | 'drop' | 'bearing'>): void {
+  const base = drop + FOOTING;
+  const rise = Math.min(RISE, base * (pen.stature - 1));
+  const foot = (base + rise) / (TALL * pen.stature);
+  pen.stand(x, y - rise, 0, TALL);
+  const rope = (p: readonly number[]): void => {
+    pen.path(p, 8.4, INK.key);
+    pen.path(p, 4.6, INK.spark);
+    pen.dash(p, 4.6, INK.key, 1.2, 4.2);
+  };
+  for (const k of [0.3, 0.52, 0.74]) {
+    const v = 11 + (foot - 11) * k;
+    const h = 11.6 + 4 * k;
+    rope([-h, v + 2, h, v - 2]);
+  }
+  pen.stand(x, y, bearing, TALL);
+  rope([17, 0, 54, 0]);
+  rope([60, 0, 74, -10]);
+  rope([60, 0, 74, 10]);
+  pen.disc(58, 0, 9.4, INK.key);
+  pen.ring(58, 0, 5.4, 4, INK.spark);
+  pen.home();
+}
+
 export function mirror(pen: Pen, x: number, y: number, facing: number, glow: number | null, alpha: number): void {
   pen.alpha(alpha).stand(x, y, facing);
   if (glow !== null) {
@@ -131,18 +156,20 @@ export function mirror(pen: Pen, x: number, y: number, facing: number, glow: num
   pen.alpha(1).home();
 }
 
-/** Bell buoy on its mooring, with earshot rippling out. */
-export function buoy(pen: Pen, x: number, y: number, time: number, moving: boolean, alpha: number): void {
+/** Bell buoy on its mooring, with earshot rippling out: hot, and from every side, while light has it awake. */
+export function buoy(pen: Pen, x: number, y: number, time: number, moving: boolean, alpha: number, earshot: number, awake: boolean): void {
   pen.alpha(alpha);
-  for (let i = 0; i < 22; i++) {
-    const a = (i / 22) * TAU;
-    pen.brush(arcPoints(x, y, BUOY_RADIUS, a, a + TAU / 40), 1.4, 3.6, INK.main);
+  const tint = awake ? INK.spark : INK.main;
+  const cuts = Math.round(earshot * 0.344);
+  for (let i = 0; i < cuts; i++) {
+    const a = (i / cuts) * TAU;
+    pen.brush(arcPoints(x, y, earshot, a, a + (TAU / cuts) * 0.55), awake ? 2.4 : 1.4, awake ? 6 : 3.6, tint);
   }
   if (moving) {
-    for (const o of [0, 0.5]) {
+    for (const o of awake ? [0, 0.25, 0.5, 0.75] : [0, 0.5]) {
       const t = (time / 4 + o) % 1;
-      const r = 22 + (BUOY_RADIUS - 24) * t;
-      for (const s of [-0.5, Math.PI - 0.5]) pen.brush(arcPoints(x, y, r, s, s + 1), 0.6, 4.6 * (1 - t), INK.main);
+      const r = 22 + (earshot - 24) * t;
+      for (const s of awake ? [-0.5, 1.07, 2.64, 4.21] : [-0.5, Math.PI - 0.5]) pen.brush(arcPoints(x, y, r, s, s + 1), 0.6, 4.6 * (1 - t), tint);
     }
   }
   const lean = moving ? Math.sin(time * 1.7 + x) * 0.16 : 0.08;

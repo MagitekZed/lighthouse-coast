@@ -4,7 +4,7 @@ import { beatsOf, incomeOf, toldBy } from './leaving';
 const account = (a: Partial<Account>): Account => ({
   coast: 'two-clocks', name: 'Two Clocks', nights: 3, home: 16, clean: 14, lost: 1, lanterns: 4,
   income: { ships: 30, stipend: 12, fields: 8, sent: 0, commission: 69 },
-  commission: { kept: 35, clean: 14, lanterns: 20 }, fields: 1, unspent: 52, carried: 40, ...a,
+  commission: { kept: 35, clean: 14, lanterns: 20 }, fields: 1, gifts: [], unspent: 52, carried: 40, ...a,
 });
 const end = (a: Account): number => beatsOf(a).at(-1)!.at;
 

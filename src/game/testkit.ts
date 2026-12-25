@@ -52,6 +52,12 @@ export function run(w: World, n: Night, buildings: readonly Building[], seconds 
   }
 }
 
+/** Set aside a gift on offer without taking one, where a test is about something else. */
+export function decline<T extends { boons: unknown[] }>(s: T): T {
+  s.boons = [];
+  return s;
+}
+
 export const json = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
 /** Step a session until it reaches one of these phases. */

@@ -4,6 +4,7 @@
 // World space is continuous, y-down, 1600 x 1000 units. Buildings snap to 40u cells.
 
 import type { Rules } from './rules';
+import type { GiftId } from './gifts';
 
 export interface Vec2 {
   readonly x: number;
@@ -49,13 +50,20 @@ export interface Ship {
   lostFor: number;
   /** In a beam this step. */
   lit: boolean;
+  /** Only in the afterglow of a mirror: it can hold a course by that, but not be refloated. */
+  faint: boolean;
+  /** The last two lamps to light it, by building id, and the seconds since each did. */
+  lamps: [number, number];
+  since: [number, number];
+  /** Lit this step by one of those with the other close behind: it takes cross bearings. */
+  crossed: boolean;
   /** Within earshot of a bell buoy this step. */
   heard: boolean;
   /** Seconds spent aground this grounding. */
   groundT: number;
   /** Seconds of light received while aground; fades slowly in the dark. */
   refloatT: number;
-  /** Has been aground at least once (arrives at half pay). */
+  /** Has been aground at least once, which changes what it pays. */
   scraped: boolean;
   /** Easing back to the lane after being refloated; cannot ground meanwhile. */
   returning: boolean;
@@ -80,6 +88,8 @@ export interface Building {
   facing: number;
   /** Lamps only. */
   lens: LensKind;
+  /** Lamps only: turns against the clock. */
+  counter?: boolean;
   /** Track cells from the harbour, inclusive. Empty for buoys and islets. */
   readonly path: readonly Cell[];
   /** Reached by jetty rather than track. */
@@ -183,8 +193,11 @@ export interface MapDef {
   readonly rules?: Partial<Omit<Rules, 'stipend'>>;
   /** Endless coast: nights beyond the list are generated. */
   readonly endless?: boolean;
-  /** Set on a coast of a run: which leg it is, from 0, and the campaign coast it was made from. */
-  readonly run?: { readonly leg: number; readonly from: string };
+  /**
+   * Set on a coast of a run: which leg it is, from 0, the campaign coast it was made from, what draws
+   * the run's gifts, and the gifts it arrives with.
+   */
+  readonly run?: { readonly leg: number; readonly from: string; readonly seed: number; readonly gifts: readonly GiftId[] };
   /** Oil that fields on coasts already left send each dawn (default 0). */
   readonly sent?: number;
 }
@@ -202,13 +215,29 @@ export interface Emitter {
   prevBearing: number;
   beams: number;
   halfArc: number;
+  /** How far it reaches now; and by itself, and in the keeper's hand. */
   range: number;
-  /** Lamps: always true when fuelled. Mirrors: struck by a beam this step. */
+  readonly reach: number;
+  readonly grasp: number;
+  /** Lamps: 1 with the clock, -1 against it. */
+  readonly spin: 1 | -1;
+  /** Lamps: always true when fuelled. Mirrors: throwing light, whether struck or still glowing. */
   on: boolean;
+  /** Mirrors: light that began at a burning lamp falls on it this step. Only that is ever passed on. */
+  struck: boolean;
+  /** Mirrors: seconds of afterglow left. */
+  ember: number;
   /** Smoothed 0..1 brightness, for the renderer. */
   glow: number;
   /** Lamps: under the keeper's hand. */
   held: boolean;
+  /** Lamps: seconds it may still be held for no oil. */
+  free: number;
+}
+/** A bell buoy at night. */
+export interface Bell extends Vec2 {
+  /** Seconds for which it is still heard further. */
+  awake: number;
 }
 
 // ── Events (drained by audio and effects) ────────────────────────────────────
@@ -222,4 +251,7 @@ export type SimEvent =
   | { readonly type: 'foundered'; readonly ship: number; readonly x: number; readonly y: number }
   | { readonly type: 'hold'; readonly emitter: number }
   | { readonly type: 'release'; readonly emitter: number }
+  | { readonly type: 'lash'; readonly emitter: number }
+  | { readonly type: 'crossed'; readonly ship: number; readonly x: number; readonly y: number }
+  | { readonly type: 'woken'; readonly x: number; readonly y: number }
   | { readonly type: 'dry' };

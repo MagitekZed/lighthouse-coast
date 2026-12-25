@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BUOY_RADIUS } from './tuning';
 import { makeEmitters } from './light';
 import { makeShip } from './ships';
-import { buoysOf, signalsNow, tell } from './signals';
+import { bellsOf, signalsNow, tell } from './signals';
 import { at, building, calm, coast } from './testkit';
 import { buildWorld } from './world';
 
@@ -32,7 +32,7 @@ describe('what a ship can steer by', () => {
 
   it('hears a bell exactly as far as it carries, and forgets it again', () => {
     const bell = building('buoy', at(19, 13));
-    const now = signalsNow(w, [], buoysOf([bell, building('lamp', at(3, 3))]), 1);
+    const now = signalsNow(w, [], bellsOf([bell, building('lamp', at(3, 3))]), 1);
     const s = ship();
     s.x = bell.x + BUOY_RADIUS;
     s.y = bell.y;

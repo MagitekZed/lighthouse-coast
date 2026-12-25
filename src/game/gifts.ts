@@ -1,0 +1,118 @@
+// The gifts of The Long Watch. Each changes a rule rather than a number of casks, so that the best
+// place for the next lamp, or the best use of a hand, is somewhere else than it was before.
+import type { BuildKind, MapDef } from './types';
+import { GIFT } from './tuning';
+import { rng } from './rng';
+import { rulesOf, type Rules } from './rules';
+import { boonRules, BOONS, type BoonId } from './endless';
+
+export type GiftId = 'bearings' | 'pair' | 'counter' | 'glass' | 'lash' | 'free' | 'hall' | 'afterglow' | 'bells' | 'blind' | 'luck' | 'great';
+/** Which way of keeping a coast it favours. */
+export type Family = 'clockwork' | 'hand' | 'mirrors' | 'bargain';
+
+export interface GiftDef {
+  readonly name: string;
+  readonly text: string;
+  readonly family: Family;
+  readonly rules: Partial<Rules>;
+  /** Prices it changes. */
+  readonly cost?: Partial<Record<BuildKind, number>>;
+}
+
+export const GIFTS: Readonly<Record<GiftId, GiftDef>> = {
+  bearings: {
+    name: 'Cross bearings', family: 'clockwork', rules: { crossFix: GIFT.crossFix },
+    text: `A ship lit by two different lamps within ${GIFT.crossWithin} seconds keeps its course ${GIFT.crossFix} times as long.`,
+  },
+  pair: {
+    name: 'Matched pair', family: 'clockwork', rules: { pairReach: GIFT.pairReach },
+    text: 'Two lamps that face exactly opposite ways each reach a third further.',
+  },
+  counter: {
+    name: 'Counter-turn', family: 'clockwork', rules: { counterTurn: true },
+    text: 'By day you may set any lamp to turn the other way.',
+  },
+  glass: {
+    name: 'Burning glass', family: 'hand', rules: { heldReach: GIFT.heldReach },
+    text: 'A lamp reaches twice as far while you hold it.',
+  },
+  lash: {
+    name: 'Lashed lamp', family: 'hand', rules: { lash: true },
+    text: 'Tie the lamp you are holding and it stays pointing there for no oil until dawn, or until you take it again. One at a time.',
+  },
+  free: {
+    name: 'First hand free', family: 'hand', rules: { freeHold: GIFT.freeHold },
+    text: `The first ${GIFT.freeHold} seconds of a hold burn no oil. A lamp must fall back into step before it gives them again.`,
+  },
+  hall: {
+    name: 'Hall of mirrors', family: 'mirrors', rules: { chain: true, mirrorReach: GIFT.mirrorReach }, cost: { mirror: GIFT.mirrorCost },
+    text: `Mirrors cost ${GIFT.mirrorCost}, reach twice as far, and pass light on to other mirrors.`,
+  },
+  afterglow: {
+    name: 'Afterglow', family: 'mirrors', rules: { afterglow: GIFT.afterglow, mirrorReach: GIFT.mirrorReach }, cost: { mirror: GIFT.mirrorCost },
+    text: `Mirrors cost ${GIFT.mirrorCost}, reach twice as far, and glow for ${GIFT.afterglow} seconds after the beam has passed. The glow guides ships, but cannot refloat one.`,
+  },
+  bells: {
+    name: 'Woken bells', family: 'mirrors', rules: { wakes: GIFT.wakes },
+    text: `A bell buoy struck by light is heard twice as far for ${GIFT.wakes} seconds.`,
+  },
+  blind: {
+    name: 'Blind chart', family: 'bargain', rules: { lampReach: GIFT.blindReach, blind: true },
+    text: 'Every lamp reaches a third further, but the chart no longer shows where ships will strike, or how many.',
+  },
+  luck: {
+    name: 'Wreckers\' luck', family: 'bargain', rules: { scraped: GIFT.scraped },
+    text: 'A ship pulled off the rocks pays double, not half.',
+  },
+  great: {
+    name: 'One great light', family: 'bargain', rules: { greatLight: true },
+    text: 'You may keep one lighthouse only, with one plain beam that crosses the whole chart. Any that stand now come down, and all their oil is given back.',
+  },
+};
+export const GIFT_IDS = Object.keys(GIFTS) as GiftId[];
+
+/** A gift taken, and the night whose dawn brought it. */
+export interface Taken {
+  readonly id: BoonId | GiftId;
+  readonly night: number;
+}
+
+/**
+ * Gifts the great light would make useless or that would leave it nothing to give, and the rope, with
+ * which one touch at nightfall would lay its beam along a whole lane and leave the night nothing to ask.
+ */
+const SPOILED: readonly GiftId[] = ['bearings', 'pair', 'glass', 'blind', 'lash'];
+const clash = (a: GiftId, b: GiftId): boolean => (a === 'great' && SPOILED.includes(b)) || (b === 'great' && SPOILED.includes(a));
+
+export const withGift = (r: Rules, id: GiftId): Rules => ({ ...r, ...GIFTS[id].rules, cost: { ...r.cost, ...GIFTS[id].cost } });
+
+/** The rules on this night: the coast's own, then whatever each gift has changed. */
+export function rulesFor(map: MapDef, taken: readonly Taken[], night: number): Rules {
+  if (map.endless) return boonRules(map, taken, night);
+  if (!map.run) return rulesOf(map);
+  return [...map.run.gifts, ...taken.map((t) => t.id as GiftId)].reduce(withGift, rulesOf(map));
+}
+
+const CHOICES = 3;
+/**
+ * The gifts on offer once these have been taken, in this order. It follows from the seed and the
+ * choices alone, so nothing is drawn twice. What was just turned down is not held out again at once.
+ */
+export function offersOf(seed: number, taken: readonly GiftId[]): GiftId[] {
+  let refused: readonly GiftId[] = [];
+  let out: GiftId[] = [];
+  for (let n = 0; n <= taken.length; n++) {
+    const held = taken.slice(0, n);
+    const r = rng(seed * 31 + n * 7919);
+    const open = GIFT_IDS.filter((id) => !held.includes(id) && !held.some((h) => clash(h, id)));
+    const news = open.filter((id) => !refused.includes(id));
+    const pool = news.length >= CHOICES ? news : open;
+    out = Array.from({ length: CHOICES }, () => pool.splice(Math.floor(r() * pool.length), 1)[0]!);
+    refused = out.filter((id) => id !== taken[n]);
+  }
+  return out;
+}
+
+/** What a gift is called and what it does, on Watch Island or on a run. */
+export const giftOf = (id: BoonId | GiftId): { readonly name: string; readonly text: string } =>
+  (id in GIFTS ? GIFTS[id as GiftId] : BOONS[id as BoonId]);

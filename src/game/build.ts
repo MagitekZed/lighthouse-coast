@@ -9,7 +9,8 @@ import { cellIndex, cellsOf, inBounds, type World } from './world';
 export type Refusal =
   | 'water' | 'land' | 'ridge' | 'reef' | 'taken' | 'meadow' | 'harbour' | 'crowded' | 'too-many' | 'oil' | 'chart'
   // The foot may stand here, but the lantern above it may not.
-  | 'top' | 'shadow' | 'overhead';
+  | 'top' | 'shadow' | 'overhead'
+  | 'only';
 
 export const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   water: 'Needs dry land',
@@ -26,6 +27,7 @@ export const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   top: 'Too close to the top of the chart',
   shadow: 'High ground would block its light',
   overhead: 'No room above for the lantern',
+  only: 'The great light stands alone',
 };
 
 export interface Quote {
@@ -96,7 +98,7 @@ function lanternRefusal(w: World, others: readonly Building[], foot: Cell): Refu
 }
 
 /** Why this may not stand here, whatever oil there is; null if it may. */
-export function siteRefusal(w: World, buildings: readonly Building[], kind: BuildKind, cell: Cell): Refusal | null {
+export function siteRefusal(w: World, buildings: readonly Building[], kind: BuildKind, cell: Cell, rules: Rules = RULES): Refusal | null {
   if (!inBounds(cell)) return 'chart';
   const k = cellIndex(cell);
   const ground = w.ground[k]!;
@@ -112,6 +114,7 @@ export function siteRefusal(w: World, buildings: readonly Building[], kind: Buil
   if (kind === 'field' && !w.meadowCells.has(k)) return 'meadow';
   if (kind !== 'lamp') return null;
   const lamps = buildings.filter((b) => b.kind === 'lamp');
+  if (rules.greatLight && lamps.length > 0) return 'only';
   if (lamps.length >= MAX_LAMPS) return 'too-many';
   if (lamps.some((b) => Math.max(Math.abs(b.cell.col - cell.col), Math.abs(b.cell.row - cell.row)) < 2)) {
     return 'crowded';
@@ -125,7 +128,7 @@ export const trackPrice = (squares: number): number => Math.round(squares * TRAC
 export function quote(
   w: World, buildings: readonly Building[], oil: number, kind: BuildKind, cell: Cell, rules: Rules = RULES,
 ): Quote {
-  const refusal = siteRefusal(w, buildings, kind, cell);
+  const refusal = siteRefusal(w, buildings, kind, cell, rules);
   const base = rules.cost[kind];
   if (refusal || kind === 'buoy') {
     return { cost: base, path: [], jetty: false, newTrack: 0, refusal: refusal ?? (oil < base ? 'oil' : null) };

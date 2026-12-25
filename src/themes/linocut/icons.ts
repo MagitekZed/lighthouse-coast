@@ -8,6 +8,15 @@ const ink = (d: string, w = 3.2): string =>
   `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linejoin="miter"/>`;
 const solid = (d: string, fill = 'currentColor'): string => `<path d="${d}" fill="${fill}"/>`;
 
+// Small pictures the gifts share. `clear` cuts round a shape, so that it stands off whatever is behind it.
+const clear = (d: string, fill = 'currentColor'): string => `<path d="${d}" fill="${fill}" stroke="${P}" stroke-width="3.4" paint-order="stroke"/>`;
+/** A lighthouse with its lantern at x, y; 30 units tall at full size. */
+const tower = (x: number, y: number, wide = 1, high = wide): string => `<g transform="translate(${x} ${y}) scale(${wide} ${high})">`
+  + clear('M-4 -4L0 -9L4 -4V5H6V8.4H4.4L6 22H-6L-4.4 8.4H-6V5H-4Z') + solid('M-2.4 -2.6H2.4V4H-2.4Z', HOT) + solid('M-3 11L3.2 10L3.7 14L-3.5 15.4Z', RED) + '</g>';
+/** A slab of glass seen edge on, silvered on the side the light strikes. */
+const slab = (x: number, y: number, turn: number): string =>
+  `<g transform="translate(${x} ${y}) rotate(${turn})">${solid('M-6.4 -1L-5 -3.6H5L6.4 -1V2H-6.4Z')}${solid('M-5 -2.2H5V-0.4H-5Z', P)}</g>`;
+
 export const ICONS: Readonly<Record<IconName, string>> = {
   lamp: solid('M16 9L30 1L31 7ZM16 11L31 11L30 16ZM14 6L19 0L22 3Z', HOT) + solid('M7 30L9 13H7V10H8L8 5L12 1L16 5V10H17V13H15L17 30Z') + solid('M9.4 28L10.2 21L14 20L14.6 28ZM10.6 17.4L11 14H13L13.3 16.6Z', RED) + solid('M9.8 6H14.2V9.6H9.8Z', HOT),
   mirror: solid('M15 13L31 3L30 10ZM15 16L32 14L31 20ZM15 19L30 24L28 29Z', HOT) + solid('M9 3L15 1L18 9V23L15 31L9 29L3 20V12Z') + solid('M12 6L14 5L15.4 10V22L14 27L12 26Z', P) + solid('M9 8L9 24L5.6 19V13Z', RED),
@@ -28,6 +37,18 @@ export const ICONS: Readonly<Record<IconName, string>> = {
   allHome: ink('M16 10V28M9 14.5H23M5 18C6 25 10 28 16 28S26 25 27 18', 4) + ink('M16 3L20 7L16 11L12 7Z', 3.2),
   clockwork: solid('M12 2H20L30 12V20L20 30H12L2 20V12Z') + solid('M14.4 6H17.6V15L24 19L22.4 21.6L14.4 17Z', P),
   steadyHand: solid('M8 31L10 14H7V11H9V6L15 1L21 6V11H23V14H20L22 31Z') + solid('M11.6 27L12.6 19L17.8 18L18.6 27ZM12 6.6H18V11H12Z', P) + ink('M25 5L31 2M26 9H32M5 5L-1 2M4 9H-2', 2.6),
+  bearings: solid('M-3 3L3 -3L34 21L25 34ZM35 3L29 -3L-2 21L7 34Z', HOT) + clear('M7.4 20L12.4 21.2L25.4 19.6L21.8 26.6H10.6Z') + clear('M15.2 8.6V19.2L8.6 18.2ZM17.4 10.8L23.4 18.2L17.4 19Z', RED),
+  pair: solid('M8 11L-1 2V20ZM24 11L33 2V20Z', HOT) + tower(11.6, 9.4, 0.72, 0.98) + tower(20.4, 9.4, 0.72, 0.98),
+  counter: ink('M28.6 21A13 13 0 1 0 5 12', 4) + solid('M0 9.6L10.6 9L6 19.6Z', RED) + tower(16, 14.6, 0.78),
+  glass: solid('M0 0L10 4V16L0 20ZM22 5L32 10L22 15Z', HOT) + solid('M16 0L23 3L26 10L23 17L18.4 19.4V23H13.6V19.4L9 17L6 10L9 3Z') + solid('M16 3.4L20.6 5.4L22.6 10L20.6 14.6L16 16.6L11.4 14.6L9.4 10L11.4 5.4Z', HOT) + solid('M12 10L13.4 6.6L16.6 5.2L14.6 9.6Z', P) + clear('M8.6 24L11 21.4H24L25.6 23.4L24.6 25.2L26 27L24.8 29L25.4 32H10L4 28L6.6 22L9.6 19L12 20.6Z') + solid('M13 24.4H25V25.8H13ZM13 28H25.2V29.4H13Z', P),
+  lash: solid('M18 8L32 1V15Z', HOT) + tower(14, 9) + ['M5.4 14.4L22.6 12.6L23.4 15.8L5.8 17.8Z', 'M4.6 19L23.4 17L24.2 20.2L5 22.4Z'].map((d) => clear(d, RED)).join('') + clear('M22 13L27 11.4L30.4 15L28 19.4L31 28L27 29.6L23.4 20.4L20.6 17Z', RED) + solid('M25 14.4L27 15.4L25.8 17.4L23.8 16.4Z', P),
+  free: solid('M4 32L3.4 25L0 19L2.8 17L6 20.6V10H9V19H10V7.6H13V19H14V9.4H17V20H18V13.4H20.8V26L18.6 32Z') + solid('M23.6 0.6L29 2.6L31.6 8L29.4 13.4L24 15.8L18.6 13.4L16.2 8L18.4 2.8Z') + solid('M24 3L18.8 5.4L18.6 10.6L21 13L24 13.4L27 13L29.4 10.8V8.6H24Z', P) + solid('M24.8 2.6L28 4L29.6 7.4H24.8Z', HOT),
+  hall: `<path d="M-1 25L8 8L18 25L27 5" fill="none" stroke="${HOT}" stroke-width="5"/>` + solid('M22.4 7L30.4 0L31.6 10.6Z', HOT) + slab(8, 5, 180) + slab(18, 28, 0),
+  afterglow: solid('M15.4 12L20 9.4L20.8 12.6ZM15.4 16L20.6 14V18ZM15.4 20L20.8 19.4L20 22.6ZM22 8.4L25.6 6.4L26.2 9ZM22.6 14.8H26.6V17.2H22.6ZM22 23.6L26.2 23L25.6 25.6ZM27.6 5.2L30 3.8L30.4 5.6ZM28.6 15.2H31V16.8H28.6ZM27.6 26.8L30.4 26.4L30 28.2Z', HOT) + solid('M7 3L12 1L14.4 9V23L12 31L7 29L1.6 20V12Z') + solid('M9.4 6L11 5L12 10V22L11 27L9.4 26Z', HOT) + solid('M7 8.4V23.6L4 19V13Z', RED),
+  bells: solid('M0 0H9L14 8L8 12Z', HOT) + clear('M14.4 3H17.6V6L21.4 8.6L23 19L26 24H6L9 19L10.6 8.6L14.4 6ZM13.4 25.4H18.6L17.4 29H14.6Z') + solid('M9.6 19.4H22.4L23 21.6H9Z', RED) + solid('M13 9.6L15 8.6L14 17H11.8Z', P) + ink('M4.6 13Q2 19 4 25M27.4 13Q30 19 28 25', 2.4) + ink('M27 5Q34 15 31.4 28', 2.4),
+  blind: solid('M1 4L10 2L22 4.4L31 2V28L22 30.4L10 28L1 30Z') + solid('M3.6 6.4L10 5L22 7.2L28.4 5.6V26L22 27.6L10 25.4L3.6 26.8Z', P) + ink('M7 13.4Q16 22 25 13.4', 3.2) + ink('M8.6 17L6 21M13.4 19.4L12.4 24M18.6 19.4L19.6 24M23.4 17L26 21', 2.6),
+  luck: solid('M0 17L9 19.6L22 8L25 12L17 25H4Z') + solid('M11 17L5.6 2L8.6 1L14.4 14Z') + solid('M9 4L18 3.4L15 6.4L17.4 9.4L11 9.6Z', RED) + solid('M4 21.4L15 19L14 21L5 23.4Z', P) + [[24, 27.4], [17, 28], [24, 21.6]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="5.6" ry="3.6" fill="${HOT}" stroke="currentColor" stroke-width="2.2"/>`).join(''),
+  great: solid('M5 13L32 -2V32H20Z', HOT) + solid('M14 12L32 4.4V8ZM15 15L32 15.6V19.6ZM14 18L32 26.4V30.6Z') + tower(6.6, 12, 0.9),
 };
 
 export const LANTERN: Art = {

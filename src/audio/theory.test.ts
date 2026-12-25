@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  Air, BEAT, GRID, handPassed, holdNotes, homeNotes, hz, lampNote, panAt, pentatonic, quantise,
+  Air, BEAT, crossNotes, GRID, handPassed, holdNotes, homeNotes, hz, lampNote, panAt, pentatonic, quantise,
 } from './theory';
 
 const DORIAN = new Set([2, 4, 5, 7, 9, 11, 0]);
@@ -22,7 +22,7 @@ describe('pitch', () => {
     const notes: number[] = [];
     for (let i = 0; i < 10; i++) {
       for (let lane = 0; lane < 6; lane++) notes.push(lampNote(i, lane));
-      notes.push(...Object.values(holdNotes(i)), ...homeNotes(i));
+      notes.push(...Object.values(holdNotes(i)), ...homeNotes(i), ...crossNotes(i));
     }
     for (const n of notes) {
       expect(DORIAN.has(n % 12)).toBe(true);
@@ -36,6 +36,13 @@ describe('pitch', () => {
       const { note, sus, third } = holdNotes(i);
       expect([3, 4]).toContain(third - note);
       expect(sus).toBeGreaterThanOrEqual(third);
+    }
+  });
+
+  it('makes two lamps agree: never closer than a third nor wider than a fourth', () => {
+    for (let i = 0; i < 10; i++) {
+      const [a, b] = crossNotes(i);
+      expect([3, 4, 5]).toContain(b - a);
     }
   });
 

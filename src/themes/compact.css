@@ -41,10 +41,14 @@
 /* A phone held upright: a building's card lies under the chart, and what it does not need
    makes way for it. */
 @media (max-width: 760px) and (orientation: portrait) {
+  .lc-ui .report-wrap:has([data-kind='dawn'][data-offer]:not([hidden])) { inset: 6px; }
+  .lc-ui .report[data-offer] h2 { font-size: 24px; padding-block: 10px 8px; }
   .lc-ui .card { width: calc(100vw - 20px); }
   .lc-ui .note { width: calc(100vw - 20px); max-width: none; justify-content: space-between; }
   .lc-ui .play:has(.card:not([hidden])) :is(.tray, .dial, .conditions) { display: none; }
   .lc-ui .card:has(.lenses:not([hidden])) .what { display: none; }
+  /* The gifts cover most of tonight's ticket, and half a warning is worse than none. It keeps its room. */
+  .lc-ui .play:has(.report[data-offer]:not([hidden])) .tonight { visibility: hidden; }
 }
 /* The same with the browser's own bars showing: only what is acted on. */
 @media (max-width: 760px) and (orientation: portrait) and (max-height: 760px) {
@@ -55,6 +59,36 @@
   .lc-ui .lens .cost { display: block; }
   .lc-ui .play .burn:not([data-short='true']) { display: none; }
   .lc-ui .conditions .tomorrow { font-size: 14px; }
+  /* Gifts put aside to see the coast: then the coast comes first. */
+  .lc-ui .play:has(.waiting:not([hidden])) :is(.dial, .conditions) { display: none; }
+}
+/* The narrowest phones: five gifts still stand beside the longest name. */
+@media (max-width: 380px) {
+  .lc-ui .pegs .tool { width: 20px; }
+  .lc-ui .pegs .icon { width: 18px; height: 18px; }
+}
+/* Where a gift has given a lamp's card more to say, a small window has room only for the lenses' names. */
+@media (max-height: 560px), (max-width: 760px) and (orientation: portrait) {
+  .lc-ui .card:has(:is(.ways, .match):not([hidden])) {
+    gap: 5px;
+    & .lens .does { display: none; }
+    & .lenses { grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    & .lens { display: block; padding: 3px 6px; margin: 0; }
+    & .lens .cost { display: block; }
+  }
+}
+@media (max-height: 560px) {
+  /* The gifts and what the night brought, all in sight at once. */
+  .lc-ui .report-wrap:has([data-offer]:not([hidden])) { inset: 6px; }
+  .lc-ui .report[data-offer] { gap: 5px; padding: 10px 18px 6px; }
+  .lc-ui .report[data-offer] h2 { font-size: 21px; }
+  .lc-ui .report[data-offer] .sentence { font-size: 15px; line-height: 1.25; }
+  .lc-ui .report[data-offer] .ships-tally { padding-block: 4px; }
+  .lc-ui .report[data-offer] .ships-tally > div { flex-direction: row-reverse; align-items: center; gap: 8px; }
+  .lc-ui .report[data-offer] .takings { display: flex; justify-content: space-between; }
+  .lc-ui .report[data-offer] .takings > div { gap: 8px; align-items: center; }
+  .lc-ui .report[data-offer] .gifts { gap: 5px 10px; }
+  .lc-ui .decide button { min-height: 34px; padding-block: 1px; }
 }
 /* A phone on its side: the margins either side of the chart take the furniture, and the chart
    keeps its whole height but for one line along the foot. */
@@ -78,9 +112,19 @@
   .lc-ui .stores .hand-left { margin: 0; min-width: 0; text-align: center; }
   .lc-ui .stores .lanterns { margin: 0; gap: 1px; }
   .lc-ui .dial { right: 4px; bottom: 4px; margin: 0; }
+  .lc-ui .shelf { position: absolute; right: 4px; bottom: 104px; max-width: 104px; }
+  .lc-ui .shelf .pegs { flex-wrap: wrap; justify-content: center; }
+  .lc-ui .shelf .tool { width: 28px; min-width: 0; min-height: 30px; height: 30px; }
+  .lc-ui .shelf .says { left: auto; right: calc(100% + 4px); top: auto; bottom: 0; }
+  .lc-ui .tie { left: 4px; bottom: 140px; width: var(--side); max-width: 104px; padding: 4px 8px; white-space: normal; justify-content: center; }
+  .lc-ui .waiting { position: absolute; left: 4px; bottom: 4px; width: var(--side); max-width: 104px; flex-direction: column; gap: 4px; text-align: center; }
+  .lc-ui .waiting .primary { white-space: normal; font-size: 15px; padding: 4px; width: 100%; }
+  .lc-ui .waiting p { font-size: 12px; }
+  .lc-ui .marks-waiting .icon { width: 24px; height: 24px; }
   .lc-ui .tonight { left: calc(var(--side) + 14px); right: calc(var(--side) + 14px); bottom: 4px; }
   .lc-ui .tonight:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; min-height: 58px; padding-right: 150px; gap: 1px 14px; }
   .lc-ui .tonight > div { display: contents; }
+  .lc-ui .tonight[data-aside='true']:not(:hover) > div > * { opacity: 0.16; }
   .lc-ui .tonight .ships { order: -1; }
   .lc-ui .tonight .forecast { order: -1; white-space: nowrap; }
   .lc-ui .tonight .primary { position: absolute; right: 2px; top: 50%; translate: 0 -50%; }

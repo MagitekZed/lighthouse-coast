@@ -56,6 +56,9 @@ export class Triangles {
 /** Position, position along and across the beam's axis, then half arc, range and glow. */
 export const BEAM_CORNER = { aPosition: 2, aRel: 2, aBeam: 3 } as const;
 
+/** Added to the glow of a faint light, which is how a shader knows one. */
+export const FAINT = 2;
+
 /** A beam as a fan of triangles from its lamp to the outline of what it can see. */
 export function fan(out: Triangles, x: number, y: number, axis: number, outline: readonly number[], halfArc: number, range: number, glow: number): void {
   const c = Math.cos(axis);

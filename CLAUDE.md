@@ -39,6 +39,7 @@ src/
     build.ts          placement and prices    session.ts   day, dusk, night, dawn; economy
     endless.ts        Watch Island            maps/        one file per coast; run.ts, the run's coasts
     run.ts            The Long Watch: a run up four coasts, a layer above the session
+    gifts.ts          the run's twelve gifts: words, the rules each changes, which are held out
   render/             the chart, whatever the print: canvas, passes, order of marks
     print.ts          what a print must supply       PixiRenderer.ts  what is drawn, and when
     plan.ts           day: lanes, reach, spots       sailing.ts       night: wakes, courses, the hand
@@ -52,6 +53,7 @@ src/
     prints.ts         the chooser; it hangs whatever `themes/prints.ts` lists
     watch.ts, leaving.ts, route.ts, sketch.ts       a run's opening page, farewell, four coasts, small pictures
     notes.ts          the first-time notes, and when each counts as read
+    gifts.ts          the gifts held out, and the shelf of those taken
   themes/             prints.ts (which exist, how each is earned, loading), theme.ts (the interface)
     linocut/          the look of the game
     compact.css       where the furniture goes on small windows, for every theme
@@ -70,6 +72,7 @@ spikes/               the original prototypes, kept for history; not built
 | `npm run typecheck` / `lint` / `test` | Run all three before committing |
 | `npm run solve <coast> [runs] [seedSet]` | Bots play a coast start to finish and check the shipping gates |
 | `npm run solve run [runs] [seedSet] [keeper]` | Bots sail whole runs of The Long Watch. A run takes about 8 s, and the gates need all keepers and 50 runs or more; name one keeper (`builder`, `hands`, `grower`) for a quick look |
+| `npm run solve gifts [runs] [seedSet] [keeper] [gift]` | What each gift is worth: the same runs with it alone and with none. All of it takes the better part of an hour on one core, so name a keeper and a gift and run several side by side |
 | `npx vite-node tools/preview.ts <dir> [coast]` | PNG previews of the maps |
 
 ## Rules of thumb
@@ -79,6 +82,10 @@ spikes/               the original prototypes, kept for history; not built
 - The forecast must run the real ship rule. Never give it a shortcut the night does not take.
 - A rule that can differ from coast to coast is a field of `Rules`, read from `session.rules`. Saves keep
   what led to it (the gifts), never the numbers.
+- A gift only sets fields of `Rules` (and prices): the night, forecast, chart and bots then follow by
+  themselves. It must change where one builds or what one does, whatever it does by itself must show in
+  the forecast, and it may leave no ship that nothing could have saved. Those that would spoil each other
+  are kept apart in `gifts.ts`.
 - `saveSession` and `saveRun` write a sitting or a run at any step, mid-night too, and it must then play
   on step for step the same (`resume.test.ts`). New state on `Session` or `Night` has to be saved there.
 - Step a run with `stepRun`, never `step`. Its coasts have ids of their own (`run-two-clocks`), so they

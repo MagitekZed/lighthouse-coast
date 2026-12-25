@@ -66,6 +66,26 @@ export const knell = (g: Graph, t: number, pan: number): void =>
 
 export const buoyBell = (g: Graph, t: number, pan: number): void =>
   bell(g, 'effects', t, pan, 69, 0.07, false, [[1, 1, 2.4], [2.76, 0.35, 1.2], [5.4, 0.1, 0.4]]);
+/** The same bell close by: fuller below, and more of the clapper in it. */
+export const wokenBell = (g: Graph, t: number, pan: number): void =>
+  bell(g, 'effects', t, pan, 69, 0.1, false, [[0.5, 0.45, 2.8], [1, 1, 2.6], [2.76, 0.5, 1.4], [5.4, 0.24, 0.6]]);
+
+/** Rope drawn tight: three short creaks, each higher, and the knot pulled home. */
+export function rope(g: Graph, t: number, pan: number): void {
+  const v = g.voice('effects', pan, t);
+  if (!v) return;
+  const creak = v.filter('bandpass', 520, 5);
+  const pulls = v.gain(0, creak);
+  [0, 0.09, 0.17].forEach((at, i) => {
+    pulls.gain.setValueAtTime(0, t + at);
+    pulls.gain.linearRampToValueAtTime(0.16, t + at + 0.035);
+    pulls.gain.linearRampToValueAtTime(0, t + at + 0.075);
+    creak.frequency.setValueAtTime(520 + 190 * i, t + at);
+  });
+  v.hiss(pulls);
+  v.osc('triangle', hz(55), v.strike(0.12, 0.004, 0.22, v.out, t + 0.24), t + 0.24);
+  v.finish(t + 0.5);
+}
 
 /** A knuckle on wood. */
 export function knock(g: Graph, t: number, freq: number, level: number): void {

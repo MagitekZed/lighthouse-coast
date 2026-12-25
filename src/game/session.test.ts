@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Building, MapDef } from './types';
 import { DT, FIX_TIME, HAND_OIL, HULL, LENS, SHOALS_FROM, TIRING, TIRING_FROM } from './tuning';
-import { BOONS, boonsFor, endlessNight, risingShoals, rulesFor, type BoonId } from './endless';
+import { BOONS, boonsFor, endlessNight, risingShoals, type BoonId } from './endless';
+import { rulesFor } from './gifts';
 import { RULES } from './rules';
 import {
   beginDay, handSeconds, hold, lightLamps, newSession, nightUpkeep, place, rehearse, release, remove, retryNight,
@@ -48,7 +49,7 @@ describe('a sitting', () => {
   });
 
   it('takes in what fields elsewhere send, and on a run gives no marks', () => {
-    const s = newSession(coast({ nights: [calm()], sent: 5, run: { leg: 1, from: 'test' } }));
+    const s = newSession(coast({ nights: [calm()], sent: 5, run: { leg: 1, from: 'test', seed: 1, gifts: [] } }));
     sleep(s);
     expect(s.reports[0]).toMatchObject({ earned: 20, harvest: 0, stipend: 10, sent: 5 });
     expect([s.phase, s.oil, s.marks]).toEqual(['won', 235, null]);

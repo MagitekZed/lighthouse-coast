@@ -1,11 +1,13 @@
 // Daytime: the forecast printed along the lanes, lamps rehearsing their turn, and
 // whatever is being placed or aimed.
 import { handleReach } from '../../app/view';
-import { BUOY_RADIUS, CELL } from '../../game/tuning';
+import { BUOY_RADIUS, CELL, TAU } from '../../game/tuning';
+import type { Vec2 } from '../../game/types';
 import type { LanePath, World } from '../../game/world';
-import { visibility } from '../../render/beams';
+import { stops, visibility } from '../../render/beams';
 import { arcPoints, type Pen } from '../../render/Pen';
-import { laneArrows, type LanePlan, type PlannedLight } from '../../render/plan';
+import { laneArrows, type LanePlan, type PlannedLight, type Rehearsal } from '../../render/plan';
+import type { Route } from '../../render/print';
 import { INK } from './palette';
 
 /** Small arrowheads along a lane, showing which way ships run. */
@@ -46,19 +48,37 @@ export function forecast(pen: Pen, lanes: readonly LanePlan[], clock: number, al
   }
 }
 
+/** Two hairlines with nothing between them: a track no one has surveyed. */
+export function unseen(pen: Pen, lanes: readonly Route[], alpha: number): void {
+  const wide = pen.stature;
+  for (const { lane, path } of lanes) {
+    pen.path(path, 7.4 * wide, INK.main, alpha * 0.85);
+    pen.path(path, 5 * wide, INK.paper, alpha);
+    chevrons(pen, lane, alpha);
+  }
+}
+
 /** A transparent wash, so reefs and coast stay fully inked under what the lamp in hand could light. */
-export function reach(wash: Pen, pen: Pen, { x, y, outline: o, bearings, halfArc, range }: PlannedLight, w: World): void {
+export function reach(wash: Pen, pen: Pen, { x, y, outline: o, grasp: g, bearings, halfArc, range }: PlannedLight, w: World): void {
+  if (g) {
+    const dots = (p: readonly number[]): void => pen.dash([...p, p[0]!, p[1]!], 2 * pen.stature, INK.magenta, 2, 6, 0.8);
+    dots(g.outline);
+    for (const a of bearings) dots([x, y, ...visibility(x, y, a, halfArc, g.range, stops(g.range, w.occluders))]);
+  }
   if (o.length > 0) {
     wash.fill([x, y, ...o], INK.light);
     pen.dash([...o, o[0]!, o[1]!], 1.5, INK.magenta, 7, 5, 0.75);
   }
   for (const a of bearings) {
-    const p = [x, y, ...visibility(x, y, a, halfArc, range, w.occluders)];
+    const p = [x, y, ...visibility(x, y, a, halfArc, range, stops(range, w.occluders))];
     wash.fill(p, INK.blush);
     pen.path(p, 1.5, INK.magenta, 0.9, 0.9, true);
   }
 }
-export const earshot = (wash: Pen, x: number, y: number): void => wash.disc(x, y, BUOY_RADIUS, INK.light);
+export function earshot(wash: Pen, pen: Pen, x: number, y: number, woken: number): void {
+  wash.disc(x, y, BUOY_RADIUS, INK.light);
+  if (woken > 0) pen.dash(arcPoints(x, y, woken, 0, TAU), 1.5, INK.magenta, 7, 5, 0.75);
+}
 
 export const spot = (pen: Pen, x: number, y: number, water: boolean): void =>
   pen.disc(x, y, water ? 1.6 : 2.3, INK.magenta, water ? 0.4 : 0.6);
@@ -85,11 +105,34 @@ export function handle(pen: Pen, x: number, y: number, facing: number, strong: b
   pen.home();
 }
 
-export function rehearse(pen: Pen, x: number, y: number, a: number, far: number): void {
+/** A curved arrow over the light. */
+export function turning(pen: Pen, x: number, y: number, spin: 1 | -1): void {
+  const r = 20;
+  const end = -Math.PI / 2 + spin * 1;
+  pen.stand(x, y);
+  const arc = arcPoints(0, 0, r, -Math.PI / 2 - spin * 1, end);
+  pen.path(arc, 4.6, INK.paper, 0.8);
+  pen.path(arc, 1.6, INK.magenta);
+  pen.stand(x + Math.cos(end) * r * pen.stature, y + Math.sin(end) * r * pen.stature, end + (spin * Math.PI) / 2);
+  pen.fill([5.5, 0, -4.5, -4.6, -2.4, 0, -4.5, 4.6], INK.magenta);
+  pen.home();
+}
+
+/** A ruled line from light to light, with the sign for opposite bearings at its middle. */
+export function pair(pen: Pen, a: Vec2, b: Vec2): void {
+  const line = [a.x, a.y, b.x, b.y];
+  pen.path(line, 5 * pen.stature, INK.paper, 0.7);
+  pen.path(line, 1.6 * pen.stature, INK.magenta);
+  pen.stand((a.x + b.x) / 2, (a.y + b.y) / 2, Math.atan2(b.y - a.y, b.x - a.x));
+  for (const s of [-1, 1]) pen.fill([s * 1.6, 0, s * 11, -4.6, s * 11, 4.6], INK.magenta);
+  pen.home();
+}
+
+export function rehearse(pen: Pen, { x, y, angle: a, far, spin }: Rehearsal): void {
   const c = Math.cos(a);
   const n = Math.sin(a);
   pen.path([x + c * 13, y + n * 13, x + c * far, y + n * far], 1.5, INK.magenta, 0.85, 0);
-  pen.path(arcPoints(x, y, 62, a - 0.62, a), 1.4, INK.magenta, 0, 0.7);
+  pen.path(arcPoints(x, y, 62, a - spin * 0.62, a), 1.4, INK.magenta, 0, 0.7);
 }
 
 const BRACKETS = { hover: [1, 1.5, 0.75], selected: [2, 2.2, 1], placing: [1, 1.8, 1] } as const;

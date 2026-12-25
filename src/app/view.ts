@@ -6,9 +6,10 @@ import { CELL } from '../game/tuning';
 import type { Quote } from '../game/build';
 import type { Forecast } from '../game/forecast';
 import type { Reach } from '../game/night';
-import type { Marks, Session } from '../game/session';
+import { DAWN_READY, type Marks, type Session } from '../game/session';
 import type { Run } from '../game/run';
 import type { BoonId } from '../game/endless';
+import type { GiftId } from '../game/gifts';
 import type { LensKind } from '../game/types';
 import type { PrintId } from '../themes/prints';
 import type { Theme } from '../themes/theme';
@@ -63,6 +64,10 @@ export interface View {
   run: Run | null;
   /** Seconds of the count on leaving a coast that have been shown: see leaving.ts. */
   count: number;
+  /** The gift marked, of those on offer: it is taken only when the choice is confirmed. */
+  choice?: BoonId | GiftId | null;
+  /** The gifts on offer have been put aside to look at the chart. */
+  aside?: boolean;
   /** The browser refused the last save, so a run lasts only as long as the page is open. */
   unsaved: boolean;
 }
@@ -70,6 +75,16 @@ export interface View {
 /** The run the coast on screen belongs to, if it does. */
 export const runInPlay = (session: Readonly<Session>, view: Readonly<View>): Run | null =>
   (view.run?.session === session ? view.run : null);
+
+/** Seconds for which a new coast says its name, and then for its card to be gone: see `.landfall` in ui.css. */
+export const LANDFALL = { said: 2.6, gone: 3 };
+/** Seconds from the end of a night until its report. */
+export const reportWait = (s: Readonly<Session>, view: Readonly<View>): number =>
+  (view.settings.reducedMotion ? 0.5 : s.phase === 'lost' ? 1.4 : DAWN_READY);
+/** Gifts are held out now, by day only once the coast has said its name. They may have been put aside. */
+export const offering = (s: Readonly<Session>, view: Readonly<View>): boolean => s.boons.length > 0
+  && ((s.phase === 'dawn' && s.phaseT >= reportWait(s, view)) || (s.phase === 'day' && s.clock >= LANDFALL.gone));
+
 /** What Continue goes back to: whatever was played last, or failing that whatever there is. */
 export function nextUp(progress: Readonly<Progress>, run: Readonly<Run> | null): 'run' | 'coast' | null {
   if (run && (progress.last === 'run' || !progress.resume)) return 'run';
@@ -110,9 +125,18 @@ export interface Actions {
   setLens(id: number, lens: LensKind): void;
   remove(id: number): void;
   turn(id: number, by: number): void;
+  /** Set which way round a lamp turns. */
+  setCounter(id: number, counter: boolean): void;
   lightLamps(): void;
+  /** Let go of the lamp in hand and leave it tied where it points. */
+  lash(): void;
   beginDay(): void;
-  takeBoon(id: BoonId): void;
+  /** Mark one of the gifts on offer. Another may still be marked instead. */
+  choose(id: BoonId | GiftId): void;
+  /** Take the one marked. At dawn that begins the day. */
+  takeGift(): void;
+  /** Put the gifts aside to look at the chart, or take them up again. */
+  setAside(aside: boolean): void;
   retryNight(): void;
   restartCoast(): void;
   /** Take up the run in progress, or set out on a first one. */

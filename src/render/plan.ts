@@ -3,11 +3,12 @@
 import type { View } from '../app/view';
 import { BUCKET, type Forecast, type LaneForecast } from '../game/forecast';
 import { siteRefusal } from '../game/build';
-import { clockBearing, shineOf, type Shine } from '../game/light';
-import { reachedByLamp, type Session } from '../game/session';
-import type { BuildKind, LensKind } from '../game/types';
+import { clockBearing, makeEmitters, partnersOf, type Shine } from '../game/light';
+import { canFeed, canLight, withOneMore, type Session } from '../game/session';
+import { earshotOf } from '../game/signals';
+import type { Building, BuildKind, Emitter, Vec2 } from '../game/types';
 import { cellCentre, LANE_STEP, type LanePath, type World } from '../game/world';
-import { beamAngles, visibility } from './beams';
+import { beamAngles, rayLength, stops, visibility } from './beams';
 import { gradient, sample, type Field } from './field';
 import { cellOf } from './track';
 
@@ -83,17 +84,18 @@ export const lanePlans = (w: World, f: Field, forecast: Forecast): LanePlan[] =>
   };
 });
 
-/** Outlines are only re-traced when the lamp, its lens or the weather changes. */
+/** Outlines are only re-traced when the lamp, its reach or the weather changes. */
 export class ReachCache {
-  private key = '';
-  private outline: number[] = [];
+  private readonly traced = new Map<string, number[]>();
   get(w: World, x: number, y: number, range: number): number[] {
     const key = `${w.map.id}|${x}|${y}|${range}`;
-    if (key !== this.key) {
-      this.key = key;
-      this.outline = visibility(x, y, 0, Math.PI, range, w.occluders);
+    let outline = this.traced.get(key);
+    if (!outline) {
+      // A lamp has two at most, by itself and in the hand, and each of those with a partner or without.
+      if (this.traced.size >= 4) this.traced.clear();
+      this.traced.set(key, (outline = visibility(x, y, 0, Math.PI, range, stops(range, w.occluders))));
     }
-    return this.outline;
+    return outline;
   }
 }
 
@@ -104,31 +106,55 @@ export interface PlannedLight extends Shine {
   readonly bearings: readonly number[];
   /** Everything it could light if it faced that way; empty for a mirror, which cannot turn. */
   readonly outline: readonly number[];
+  /** The same in the keeper's hand, and how far that is; null where it is no further. */
+  readonly grasp: { readonly range: number; readonly outline: readonly number[] } | null;
+  /** The lanterns it makes a matched pair with. */
+  readonly partners: readonly Vec2[];
 }
-export type Plan = { readonly kind: 'light'; readonly light: PlannedLight } | { readonly kind: 'buoy'; readonly x: number; readonly y: number };
+export type Plan =
+  | { readonly kind: 'light'; readonly light: PlannedLight }
+  /** `woken`: how far off it is heard once light strikes it, if that is any further. */
+  | { readonly kind: 'buoy'; readonly x: number; readonly y: number; readonly woken: number };
+
+/** Everything built, and what is being placed as it would stand, last. */
+function standing(s: Readonly<Session>, view: Readonly<View>): readonly Building[] {
+  const g = view.ghost;
+  return g && !g.quote.refusal ? withOneMore(s, g.kind, g.cell, g.facing, g.quote) : s.buildings;
+}
+/** The lights tonight would begin with: the night's own, so that nothing drawn by day can promise more. */
+const lightsOf = (s: Readonly<Session>, all: readonly Building[]): Emitter[] => makeEmitters(all, s.def, s.rules);
 
 export function planInHand(s: Readonly<Session>, view: Readonly<View>, cache: ReachCache): Plan | null {
-  const g = view.ghost;
-  const it = g && !g.quote.refusal ? { ...g, lens: 'standard' as LensKind } : s.buildings.find((x) => x.id === view.selected);
+  const all = standing(s, view);
+  const it = all.find((x) => x.id === s.nextId) ?? all.find((x) => x.id === view.selected);
   if (!it || it.kind === 'field') return null;
-  if (it.kind === 'buoy') return { kind: 'buoy', x: it.x, y: it.y };
-  // A mirror no lamp can strike will never throw the light it seems to promise.
-  if (it.kind === 'mirror' && !reachedByLamp(s, it.x, it.y)) return null;
-  const spec = shineOf(it.kind, it.lens, s.def);
+  const { x, y } = it;
+  const { rules } = s;
+  if (it.kind === 'buoy') return { kind: 'buoy', x, y, woken: rules.wakes > 0 && canLight(s, x, y) ? earshotOf({ awake: rules.wakes }) : 0 };
+  // A mirror no light can strike will never throw the light it seems to promise.
+  if (it.kind === 'mirror' && !canFeed(s, x, y)) return null;
+  const { kind, beams, halfArc, range, grasp } = lightsOf(s, all).find((e) => e.id === it.id)!;
+  const paired = new Set(partnersOf(it, all, rules).map((o) => o.id));
   return {
     kind: 'light',
     light: {
-      ...spec, x: it.x, y: it.y, bearings: beamAngles(it.facing, spec.beams),
-      outline: it.kind === 'lamp' ? cache.get(s.world, it.x, it.y, spec.range) : [],
+      beams, halfArc, range, x, y, bearings: beamAngles(it.facing, beams),
+      outline: kind === 'lamp' ? cache.get(s.world, x, y, range) : [],
+      grasp: grasp > range ? { range: grasp, outline: cache.get(s.world, x, y, grasp) } : null,
+      partners: all.filter((o) => paired.has(o.id)),
     },
   };
 }
 
+/** One beam of a lamp turning by day. */
+export interface Rehearsal { readonly x: number; readonly y: number; readonly angle: number; readonly far: number; readonly spin: 1 | -1 }
 /** Every lamp turning as it will tonight, so lamps in step can be seen to be in step. */
-export function rehearsal(s: Readonly<Session>): { x: number; y: number; angle: number; far: number }[] {
-  return s.buildings.filter((b) => b.kind === 'lamp').flatMap((b) => {
-    const spec = shineOf('lamp', b.lens, s.def);
-    return beamAngles(clockBearing(b.facing, s.clock), spec.beams).map((angle) => ({ x: b.x, y: b.y, angle, far: spec.range * 0.62 }));
+export function rehearsal(s: Readonly<Session>, view: Readonly<View>): Rehearsal[] {
+  // A lamp being placed is not turning yet, but it may already be the partner of one that is.
+  return lightsOf(s, standing(s, view)).filter((e) => e.kind === 'lamp' && e.id !== s.nextId).flatMap(({ x, y, range, beams, bearing, spin }) => {
+    const edge = stops(range, []);
+    return beamAngles(clockBearing(bearing, s.clock, spin), beams).map((angle) =>
+      ({ x, y, angle, far: edge.length > 0 ? rayLength(x, y, angle, range * 0.62, edge) : range * 0.62, spin }));
   });
 }
 
@@ -136,6 +162,6 @@ export function rehearsal(s: Readonly<Session>): { x: number; y: number; angle: 
 export function buildSpots(w: World, s: Readonly<Session>, tool: BuildKind): { x: number; y: number; water: boolean }[] {
   return w.ground.flatMap((_, k) => {
     const cell = cellOf(k);
-    return siteRefusal(w, s.buildings, tool, cell) ? [] : [{ ...cellCentre(cell), water: tool === 'buoy' }];
+    return siteRefusal(w, s.buildings, tool, cell, s.rules) ? [] : [{ ...cellCentre(cell), water: tool === 'buoy' }];
   });
 }

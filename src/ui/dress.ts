@@ -1,12 +1,14 @@
 // What the panels wear: every picture in the interface that changes with the theme. The
 // rest of the interface is built once and stays; changing the dress only redraws these.
+import type { GiftId } from '../game/gifts';
 import { svg } from './dom';
 
 /** On a 32 unit square. Ink is currentColor. */
 export type IconName =
   | 'lamp' | 'mirror' | 'buoy' | 'field' | 'oil' | 'sloop' | 'packet' | 'freighter'
   | 'tide' | 'clear' | 'fog' | 'gale' | 'pause' | 'close' | 'turnBack' | 'turnOn'
-  | 'allHome' | 'clockwork' | 'steadyHand';
+  | 'allHome' | 'clockwork' | 'steadyHand'
+  | GiftId;
 
 export interface Art { readonly box: string; readonly art: string }
 

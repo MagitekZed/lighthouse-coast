@@ -1,6 +1,6 @@
 // Night: ships, what they know, what the sea is doing to them, and the keeper's hand.
 import type { Night } from '../../game/night';
-import { TAU } from '../../game/tuning';
+import { BUOY_RADIUS, GIFT, TAU } from '../../game/tuning';
 import type { Pen } from '../../render/Pen';
 import type { Marks } from '../../render/print';
 import { plight, trimStart, type Afloat, type Effect, type EffectLives, type HandPose, type Wake } from '../../render/sailing';
@@ -65,7 +65,7 @@ export function ship(pen: Pen, { ship, x, y, heading }: Afloat, n: Night, moving
   const h = heading + yaw + (aground ? 0.22 : 0);
   hull(pen, ship.kind, x, y, h, aground ? 0.7 : 0, aground ? 0.75 : 1 - lost * 0.9);
 
-  const bright = aground ? (ship.lit ? 0.9 : 0.25) : Math.min(1, ship.fix / n.sea.fixTime);
+  const bright = aground ? (ship.lit && !ship.faint ? 0.9 : 0.25) : Math.min(1, ship.fix / n.sea.fixTime);
   const bx = x + Math.cos(h) * (length / 2 - 1) * pen.stature;
   const by = y + Math.sin(h) * (length / 2 - 1) * pen.stature;
   pen.glow(bx, by, (9 + 12 * bright) * pen.stature, INK.lantern, 0.12 + 0.5 * bright);
@@ -107,13 +107,23 @@ export function hand(pen: Pen, { x, y, holding, lamp: e }: HandPose, clock: numb
 }
 
 export const LIFE = {
-  flash: 0.7, home: 1.8, refloat: 1.1, foundered: 1.4, aground: 0.9, lost: 0.8,
+  flash: 0.7, home: 1.8, refloat: 1.1, foundered: 1.4, aground: 0.9, lost: 0.8, crossed: 1, woken: 0.8,
 } as const satisfies EffectLives;
 
 export function effect(pen: Pen, e: Effect, t: number, out: number): void {
   const a = 1 - t;
   if (e.type === 'flash') pen.ring(e.x, e.y, 13 + 15 * out, 1.8, INK.lantern, a * 0.9);
   else if (e.type === 'lost') pen.ring(e.x, e.y, 24 - 8 * out, 1.5, INK.danger, a * 0.8);
+  else if (e.type === 'crossed') {
+    // The two bearings laid down from the lamps, crossing where the ship is.
+    for (const q of e.toward) {
+      const c = Math.cos(q);
+      const s = Math.sin(q);
+      const [back, far] = [36 + 14 * out, 66 + 54 * out];
+      for (const [r0, r1] of [[24, far], [-24, -back]] as const) pen.line(e.x + c * r0, e.y + s * r0, e.x + c * r1, e.y + s * r1, 3, INK.lantern, Math.min(1, a * 1.6));
+    }
+    pen.ring(e.x, e.y, 24, 2, INK.lantern, a);
+  } else if (e.type === 'woken') pen.ring(e.x, e.y, BUOY_RADIUS * (1 + (GIFT.wokenReach - 1) * out), 2.2, INK.lantern, a);
   else if (e.type === 'home') {
     for (const k of [0, 0.22]) if (t > k) pen.ring(e.x, e.y, 12 + 34 * (1 - (1 - (t - k)) ** 3), 1.6, INK.main, (1 - t) * 0.8);
   } else if (e.type === 'refloat') {

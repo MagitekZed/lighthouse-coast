@@ -4,7 +4,7 @@ import { Container, GlProgram, Mesh, RenderTexture, Shader, UniformGroup } from 
 import type { Night } from '../../game/night';
 import type { Session } from '../../game/session';
 import type { World } from '../../game/world';
-import { beamAngles, visibility } from '../../render/beams';
+import { beamAngles, isEmber, visibility } from '../../render/beams';
 import type { Field } from '../../render/field';
 import { PEN_VERT, QUAD_VERT } from '../../render/glsl';
 import { Layer } from '../../render/Layer';
@@ -13,7 +13,7 @@ import { Pen } from '../../render/Pen';
 import type { PlannedLight } from '../../render/plan';
 import type { Bench, Marks, NoteStyle, Page, Print } from '../../render/print';
 import type { Effects } from '../../render/sailing';
-import { BEAM_CORNER, fan, Triangles } from '../../render/Triangles';
+import { BEAM_CORNER, FAINT, fan, Triangles } from '../../render/Triangles';
 import { drawFurniture, drawLettering, drawPeaks, lettering as cutLetters } from './chart';
 import * as day from './day';
 import { BEAM_FRAG, BEAM_VERT, CHART_FRAG, FLARE_FRAG, FLARE_VERT, HALO, OVERSHOOT, PEN_FRAG, SURROUND_FRAG } from './glsl';
@@ -21,7 +21,7 @@ import { GOUGE } from './gouge';
 import * as night from './night';
 import { HEX } from './palette';
 import { drawSurround, drawSwell, layChart, opening } from './surround';
-import { buoy, colza, harbour, HULL_LENGTH, jetty, lighthouse, mirror, TALLEST, track, wreck } from './symbols';
+import { buoy, colza, harbour, HULL_LENGTH, jetty, lashing, lighthouse, mirror, TALLEST, track, wreck } from './symbols';
 
 /** How far light climbs the near side of a range, in world units. */
 const CLIMB = 190;
@@ -31,10 +31,11 @@ const program = (name: string, vertex: string, fragment: string): GlProgram =>
 
 const MARKS: Marks = {
   hulls: HULL_LENGTH, tallest: TALLEST, upright: true, effectLife: night.LIFE, effectWords: night.SHOUTS,
-  reach: day.reach, earshot: day.earshot, spot: day.spot, forecast: day.forecast, rehearse: day.rehearse,
+  reach: day.reach, earshot: day.earshot, spot: day.spot, forecast: day.forecast, unseen: day.unseen, rehearse: day.rehearse,
+  turning: day.turning, pair: day.pair,
   brackets: day.brackets, handle: day.handle, refused: day.refused,
   track, jetty, field: colza, lighthouse, mirror, buoy, harbour,
-  lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
+  lashing, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
   hand: night.hand, wreck, effect: night.effect,
 };
 
@@ -162,8 +163,9 @@ export function linocutPrint(bench: Bench): Print {
       const bearing = e.prevBearing + (e.bearing - e.prevBearing) * alpha;
       for (const a of beamAngles(bearing, e.beams)) {
         const p = visibility(e.x, e.y, a, e.halfArc + HALO, e.range * OVERSHOOT, w.occluders);
-        climb(e.x, e.y, a, p, e.halfArc, e.range, e.glow);
-        fan(beams, e.x, e.y, a, p, e.halfArc, e.range, e.glow);
+        const ember = isEmber(e, n.rules);
+        if (!ember) climb(e.x, e.y, a, p, e.halfArc, e.range, e.glow);
+        fan(beams, e.x, e.y, a, p, e.halfArc, e.range, e.glow + (ember ? FAINT : 0));
       }
     }
   }

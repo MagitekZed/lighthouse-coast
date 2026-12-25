@@ -3,7 +3,7 @@
 import type { Session } from '../game/session';
 import type { MapDef, Polygon, Vec2 } from '../game/types';
 import { naturalise, smoothPath } from '../game/geometry';
-import { shineOf } from '../game/light';
+import { shineAmong } from '../game/light';
 import { TAU, WORLD_H, WORLD_W } from '../game/tuning';
 import { beamAngles, visibility } from '../render/beams';
 import { svg } from './dom';
@@ -33,14 +33,14 @@ const deg = (a: number): string => ((a * 360) / TAU).toFixed(1);
 const SIZE = { lamp: 150, mirror: 110, buoy: 120, field: 84 } as const;
 
 /** The coast by night with everything that was built on it, its lamps still turning, and stopped by high ground as ever. */
-export function keepsake({ map, buildings, def, world }: Pick<Session, 'map' | 'buildings' | 'def' | 'world'>): SVGSVGElement {
+export function keepsake({ map, buildings, def, world, rules }: Pick<Session, 'map' | 'buildings' | 'def' | 'world' | 'rules'>): SVGSVGElement {
   const el = sketch(map, 'sketch keepsake');
   el.querySelector('.lights')!.innerHTML = buildings.filter((b) => b.kind === 'lamp' || b.kind === 'mirror').map((b) => {
-    const { beams, halfArc, range } = shineOf(b.kind, b.lens, def);
+    const { beams, halfArc, range } = shineAmong(b, buildings, def, rules);
     const beam = beamAngles(b.facing, beams).map((a) => `<path d="${wedge(halfArc, range)}" transform="rotate(${deg(a)})"/>`).join('');
     const seen = visibility(b.x, b.y, 0, Math.PI, range, world.occluders).map((v) => v.toFixed(0)).join(' ');
     return `<clipPath id="seen-${b.id}"><polygon points="${seen}"/></clipPath><g clip-path="url(#seen-${b.id})">`
-      + `<g transform="translate(${b.x} ${b.y})"><g${b.kind === 'lamp' ? ' class="turning"' : ''}>${beam}</g></g></g>`;
+      + `<g transform="translate(${b.x} ${b.y})"><g${b.kind === 'lamp' ? ` class="turning${b.counter ? ' counter' : ''}"` : ''}>${beam}</g></g></g>`;
   }).join('');
   for (const b of [...buildings].sort((p, q) => p.y - q.y)) {
     const mark = icon(b.kind, 'mark');

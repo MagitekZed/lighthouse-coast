@@ -33,12 +33,44 @@ export interface Rules {
   /** Before track and lenses. */
   readonly cost: Readonly<Record<BuildKind, number>>;
   readonly field: FieldRule;
+  /** Share of its pay that a ship pulled off the rocks still brings. */
+  readonly scraped: number;
+
+  // What the gifts of The Long Watch change: see gifts.ts. Times are in seconds, and nothing is none.
+  /** How much longer a ship keeps its course once two lamps have lit it together. */
+  readonly crossFix: number;
+  /** How much further two lamps reach that face opposite ways. */
+  readonly pairReach: number;
+  /** Lamps may be set to turn the other way. */
+  readonly counterTurn: boolean;
+  /** How much further a lamp reaches while held. */
+  readonly heldReach: number;
+  /** A held lamp may be tied where it points. */
+  readonly lash: boolean;
+  /** How long each hold burns no oil. */
+  readonly freeHold: number;
+  /** How much further a mirror throws its light. */
+  readonly mirrorReach: number;
+  /** Mirrors light other mirrors. */
+  readonly chain: boolean;
+  /** How long a mirror shines after the light has left it. */
+  readonly afterglow: number;
+  /** How long a bell struck by light is heard further. */
+  readonly wakes: number;
+  /** How much further every lamp reaches. */
+  readonly lampReach: number;
+  /** The chart makes no forecast. */
+  readonly blind: boolean;
+  /** One lighthouse only, whose light crosses the whole chart. */
+  readonly greatLight: boolean;
 }
 
 /** The game as the campaign plays it. */
 export const RULES: Rules = {
   fixTime: FIX_TIME, handOil: HAND_OIL, pay: 1, bonus: 0, stipend: 0, upkeepOff: 0, cost: COST,
   field: { yields: FIELD_YIELD, neighbour: FIELD_NEIGHBOUR, full: Infinity, beyond: 0, sells: true },
+  scraped: 0.5, crossFix: 1, pairReach: 1, counterTurn: false, heldReach: 1, lash: false, freeHold: 0,
+  mirrorReach: 1, chain: false, afterglow: 0, wakes: 0, lampReach: 1, blind: false, greatLight: false,
 };
 
 /** The rules a coast opens with. */
