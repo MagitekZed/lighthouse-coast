@@ -3,8 +3,8 @@ import { beatsOf, incomeOf, toldBy } from './leaving';
 
 const account = (a: Partial<Account>): Account => ({
   coast: 'two-clocks', name: 'Two Clocks', nights: 3, home: 16, clean: 14, lost: 1, lanterns: 4,
-  income: { ships: 30, stipend: 12, fields: 8, sent: 0, commission: 69 },
-  commission: { kept: 35, clean: 14, lanterns: 20 }, fields: 1, gifts: [], unspent: 52, carried: 40, ...a,
+  income: { ships: 30, stipend: 12, fields: 8, sent: 0, quay: 0, commission: 69 },
+  commission: { kept: 35, clean: 14, lanterns: 20 }, fields: 1, gifts: [], crew: [], unspent: 52, carried: 40, ...a,
 });
 const end = (a: Account): number => beatsOf(a).at(-1)!.at;
 
@@ -34,5 +34,8 @@ describe('the count on leaving a coast', () => {
 
   it('leaves out what brought in nothing', () => {
     expect(incomeOf(account({})).map(([k]) => k)).toEqual(['Paid by ships', 'Fields here', 'Harbour stipend']);
+    // The man on the quay may have taken more than he gave.
+    const a = account({});
+    expect(incomeOf({ ...a, income: { ...a.income, quay: -16 } }).at(-1)).toEqual(['The man on the quay', -16]);
   });
 });

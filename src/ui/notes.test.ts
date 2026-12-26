@@ -17,6 +17,12 @@ const ashore = (): Run => {
   return run;
 };
 
+/** The same morning on the last coast there is. */
+const ending = (run: Run): Run => {
+  const { map } = run.session;
+  return { ...run, session: { ...run.session, map: { ...map, run: { ...map.run!, leg: run.ways.length - 1 } } } };
+};
+
 describe('notes about a run', () => {
   it('says first that nothing built can come along, and says it once', () => {
     expect(seen(ashore())).toBe('behind');
@@ -42,7 +48,7 @@ describe('notes about a run', () => {
     s.phase = 'night';
     expect(seen(run)).toBeNull();
     s.phase = 'day';
-    expect(seen({ ...run, route: run.route.slice(0, 1) })).toBe('end');
+    expect(seen(ending(run))).toBe('end');
   });
 
   it('tells what a field goes on to send when one is first taken up, and where it no longer pays', () => {
@@ -50,11 +56,20 @@ describe('notes about a run', () => {
     expect(seen(run, { tool: 'field' })).toBe('fields');
     expect(seen(run, { tool: 'lamp' }, told('behind'))).toBeNull();
     // From the last coast there is nowhere to send it.
-    expect(seen({ ...run, route: run.route.slice(0, 1) }, { tool: 'field' }, told('behind'))).toBe('late');
+    expect(seen(ending(run), { tool: 'field' }, told('behind'))).toBe('late');
     const { meadowCells } = run.session.world;
     run.session.oil = 99;
     for (const k of [...meadowCells].slice(0, RUN.field.full)) place(run.session, 'field', at(k % COLS, Math.floor(k / COLS)));
     expect(seen(run, { tool: 'field' })).toBeNull();
+  });
+
+  it('tells on a second morning what the crew learns from, until they have a trade, and not on the last coast', () => {
+    const run = ashore();
+    run.session.nightIndex = 1;
+    expect(seen(run)).toBe('crew');
+    expect(seen(ending(run))).toBeNull();
+    const { map } = run.session;
+    expect(seen({ ...run, session: { ...run.session, map: { ...map, run: { ...map.run!, crew: ['growers'] } } } })).toBeNull();
   });
 
   it('explains a tool the campaign has not taught, and no other', () => {

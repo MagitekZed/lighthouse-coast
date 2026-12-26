@@ -9,7 +9,7 @@ import type { BuildKind } from '../game/types';
 import { worksAt } from '../game/world';
 import { buildSpots, planInHand, ReachCache, rehearsal, type PlannedLight } from './plan';
 
-const aboard = (...gifts: GiftId[]): Session => newSession(coast({ run: { leg: 1, from: 'test', seed: 5, gifts } }));
+const aboard = (...gifts: GiftId[]): Session => newSession(coast({ run: { leg: 1, from: 'test', seed: 5, gifts, crew: [], pledge: null } }));
 const looking = (over: Partial<View> = {}): View => ({
   screen: 'play', tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null, reach: null, paused: false, speed: 1,
   settings: { music: 0, effects: 0, reducedMotion: false, dimLight: false }, run: null, count: 0, unsaved: false, ...over,

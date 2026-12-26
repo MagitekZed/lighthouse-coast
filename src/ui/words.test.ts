@@ -5,15 +5,17 @@ import { hold, lightLamps, newSession, type NightReport } from '../game/session'
 import { at, building, coast, until } from '../game/testkit';
 import { RUN } from '../game/tuning';
 import type { NightDef } from '../game/types';
-import { newRun, sentBy, type Account } from '../game/run';
+import { newRun, sentBy, tradeOf, type Account } from '../game/run';
+import { settle, type Pledge } from '../game/stops';
+import { TRADE_IDS, withTrade } from '../game/crew';
 import {
-  behindText, buoyText, burnText, compass, convoy, dawnText, endText, farewellText, forecastText, handText, mirrorText, nightText, pairText, priceText, quoteText, rehearsalText, takingsOf, tideText,
+  behindText, buoyText, burnText, compass, convoy, crewText, dawnText, nightsText, oathText, pledgeText, tradeText, endText, farewellText, forecastText, handText, mirrorText, nightText, pairText, priceText, quoteText, rehearsalText, takingsOf, tideText,
   tomorrowText, weatherText,
 } from './words';
 
 const forecast = (trouble: number, ships = 8): Forecast => ({ lanes: [], trouble, ships });
 const report = (r: Partial<NightReport>): NightReport => ({
-  night: 0, home: 5, scraped: 0, lost: 0, earned: 25, harvest: 0, stipend: 10, sent: 0, held: 0, wrecks: [], ...r,
+  night: 0, home: 5, scraped: 0, lost: 0, earned: 25, harvest: 0, stipend: 10, sent: 0, quay: 0, held: 0, wrecks: [], ...r,
 });
 const night: NightDef = {
   ships: [{ lane: 0, kind: 'packet', count: 1 }, { lane: 0, kind: 'sloop', count: 2 }, { lane: 1, kind: 'sloop', count: 3 }],
@@ -133,6 +135,48 @@ describe('words for a run', () => {
     expect(priceText('buoy', newSession(coast()).rules)).toBe('20');
   });
 
+  it('asks nothing in the tray for what the crew brings', () => {
+    const { rules } = newRun(1).session;
+    const all = TRADE_IDS.reduce(withTrade, rules);
+    expect([priceText('buoy', all), priceText('buoy', all, [building('buoy', at(20, 12))])]).toEqual(['free', String(RUN.cost.buoy)]);
+    expect(priceText('mirror', all)).toBe('12');
+    expect(quoteText({ cost: 0, path: [], jetty: false, newTrack: 0, refusal: null })).toBe('Free');
+  });
+
+  it('sums up a coast that may come next', () => {
+    const leg = newRun(1).ways[3]![0]!;
+    const { ships, oil } = tradeOf(leg);
+    expect(tradeText(leg)).toBe(`${ships} ships, up to ${oil} oil`);
+    expect(nightsText(leg.nights).match(/Night \d: \d+ ships, tide runs [a-z-]+, [a-z]+, (clear air|fog|gale)\./g)).toHaveLength(3);
+  });
+
+  it('says what each trade is good for', () => {
+    expect(crewText(['lampwrights'], ['great'])).toBe('');
+    expect(crewText(['glaziers', 'bellfounders'], ['great'])).toBe('Glaziers: mirrors need no track. Bellfounders: the first bell buoy on each coast is free.');
+  });
+
+  it('keeps the terms of the man on the quay in sight for as long as they stand', () => {
+    const at2 = (pledge: Pledge, ...touched: number[]) => {
+      const { map } = newRun(1).session;
+      const reports: NightReport[] = [];
+      for (const scraped of touched) reports.push(report({ scraped, quay: settle(pledge, reports, { scraped, lost: 0 }) }));
+      return { map: { ...map, run: { ...map.run!, pledge } }, reports, nightIndex: Math.max(0, touched.length - 1) };
+    };
+    expect(oathText(at2('back'))).toBe('He pays you 30 oil if no ship touches bottom on this coast\'s first two nights.');
+    expect(pledgeText(at2('back', 0))).toBe('One more night without a scrape, and the man on the quay pays you 30 oil.');
+    expect(pledgeText(at2('back', 0, 0))).toBe('The man on the quay pays you 30 oil.');
+    expect([oathText(at2('back', 1)), pledgeText(at2('back', 1))]).toEqual([null, 'A ship touched bottom, so the man on the quay keeps your 15 oil.']);
+    // That is said once.
+    expect(pledgeText(at2('back', 1, 1))).toBeNull();
+    expect(pledgeText(at2('back', 0, 0, 0))).toBeNull();
+    expect(oathText(at2('advance'))).toContain('8 oil for each ship that touched bottom, 24 at most.');
+    expect(oathText(at2('advance', 1))).toContain('and 16 more at most.');
+    expect(oathText(at2('advance', 3))).toBeNull();
+    // After his second dawn he is done, whatever came of it.
+    expect([oathText(at2('advance', 1, 0)), oathText(at2('back', 0, 0))]).toEqual([null, null]);
+    expect(oathText(newRun(1).session)).toBeNull();
+  });
+
   it('tells the evening before of a new tide, foul weather and a lane that opens', () => {
     const lane = (name: string, opens: number) => ({ name, opens, points: [] });
     const nights = [night, { ...night, weather: 'fog' as const, currentDir: Math.PI }, { ...night, ships: night.ships.slice(0, 2) }];
@@ -148,7 +192,7 @@ describe('words for a run', () => {
     const { session } = newRun(1);
     const kinds = (s: typeof session, r: Partial<NightReport>): string[] => takingsOf(s, report(r)).map(([k]) => k);
     expect(kinds(session, {})).toEqual(['Paid by ships', 'Harbour stipend']);
-    expect(kinds(session, { sent: 4, harvest: 8 })).toEqual(['Paid by ships', 'Fields here', 'Fields left behind', 'Harbour stipend']);
+    expect(kinds(session, { sent: 4, harvest: 8 })).toEqual(['Paid by ships', 'Fields here', 'Fields elsewhere', 'Harbour stipend']);
     expect(kinds(newSession(coast()), {})).toEqual(['Paid by ships', 'From the fields', 'Harbour stipend']);
   });
 

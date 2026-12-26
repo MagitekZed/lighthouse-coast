@@ -425,7 +425,7 @@
 .lc-ui .ships-tally > div { display: flex; flex-direction: column-reverse; }
 .lc-ui .takings > div { display: flex; justify-content: space-between; }
 /* Not counted yet. */
-.lc-ui[data-calm='false'] .report :is(.takings > div, .behind, .ahead) { transition: opacity 160ms ease-out; }
+.lc-ui[data-calm='false'] .report :is(.takings > div, .behind, .learnt, .ahead) { transition: opacity 160ms ease-out; }
 .lc-ui .report .due { opacity: 0.25; }
 .lc-ui .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .lc-ui .gifts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -461,6 +461,7 @@
 .lc-ui .report[data-offer] .news { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 28px; }
 .lc-ui .report[data-offer] .news .takings { grid-area: 1 / 2 / 3 / 3; align-self: center; }
 .lc-ui .decide { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+.lc-ui .decide:has(> :nth-child(3)) { grid-template-columns: auto auto 1fr; }
 .lc-ui .carried { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; }
 .lc-ui .carried > span { color: var(--soft); }
 .lc-ui .carried ul { display: contents; }
@@ -483,14 +484,33 @@
 /* The Long Watch: a run up four coasts */
 .lc-ui .index.voyage { gap: 20px; }
 .lc-ui .terms { display: grid; gap: 4px; font-size: 19px; line-height: 1.3; }
-.lc-ui .coasts { flex: 1; display: grid; max-height: 560px; }
+.lc-ui .coasts { flex: 1; display: grid; }
+/* The whole way: leg beside leg, with the roads between them. */
+.lc-ui .seaway { --road: 48px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--road); min-height: 0; }
+.lc-ui .seaway li { position: relative; display: grid; align-content: space-around; gap: 14px; }
+.lc-ui .seaway .sheet { grid-template-rows: auto 1fr; width: 100%; }
+.lc-ui .seaway .sketch { height: auto; aspect-ratio: 16 / 7; }
+.lc-ui .seaway .words { min-width: 0; gap: 2px; }
+.lc-ui .roads { position: absolute; right: 100%; top: 0; width: var(--road); height: 100%; overflow: visible; }
+.lc-ui .roads path { fill: none; stroke: currentColor; stroke-width: 4; stroke-dasharray: 9 6; vector-effect: non-scaling-stroke; }
+.lc-ui .roads .shut { stroke: var(--hair); stroke-width: 2; }
+.lc-ui .roads .taken { stroke-dasharray: none; }
+.lc-ui .waters { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.lc-ui .waters > span { display: flex; gap: 1px; }
+.lc-ui .waters .icon { width: 21px; height: 21px; }
+.lc-ui .by { display: flex; align-items: center; gap: 6px; }
+.lc-ui .by small { display: block; font-size: 0.88em; line-height: 1.15; opacity: 0.85; }
+.lc-ui .by .icon { width: 26px; height: 26px; flex: none; }
+.lc-ui .seaway [data-state='passed'] { opacity: 0.35; }
+.lc-ui .seaway [aria-pressed='true'] { border-color: var(--magenta); }
+.lc-ui .crew { line-height: 1.3; }
 .lc-ui .sheets.route { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.lc-ui .route .lanterns { margin: 4px 0 0; gap: 1px; }
-.lc-ui .route .lantern { width: 13px; height: 18px; }
+.lc-ui :is(.route, .seaway) .lanterns { margin: 4px 0 0; gap: 1px; }
+.lc-ui :is(.route, .seaway) .lantern { width: 13px; height: 18px; }
 .lc-ui .route .words { min-width: 0; }
-.lc-ui .route [data-state='unseen'] { opacity: 0.45; }
-.lc-ui .route [data-state='here'] .words span { color: var(--magenta); font-weight: 800; }
-.lc-ui .route [data-state='lost'] .words span { color: var(--danger); font-weight: 800; }
+.lc-ui :is(.route, .seaway) [data-state='unseen'] { opacity: 0.45; }
+.lc-ui :is(.route, .seaway) [data-state='here'] .words span { color: var(--magenta); font-weight: 800; }
+.lc-ui :is(.route, .seaway) [data-state='lost'] .words span { color: var(--danger); font-weight: 800; }
 .lc-ui .index footer { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 40px; }
 .lc-ui .index footer .go { display: grid; gap: 8px; width: min(340px, 100%); }
 .lc-ui .index footer h2 { font-weight: 800; }
@@ -514,8 +534,8 @@
 .lc-ui .landfall strong { font-weight: 800; }
 
 /* Leaving a coast, and the end of a run. The chart's own furniture has nothing more to say. */
-.lc-ui .play:is([data-stage='leaving'], [data-stage='over']) .hud { visibility: hidden; }
-.lc-ui .play:is([data-stage='leaving'], [data-stage='over']) .report-wrap {
+.lc-ui .play:is([data-stage='leaving'], [data-stage='stop'], [data-stage='over']) .hud { visibility: hidden; }
+.lc-ui .play:is([data-stage='leaving'], [data-stage='stop'], [data-stage='over']) .report-wrap {
   inset: 0;
   padding: 10px;
   /* These are long sheets: on a small window they are read by scrolling, and their top stays in reach. */
@@ -523,7 +543,21 @@
   overflow: auto;
   pointer-events: auto;
 }
-.lc-ui .report:is([data-kind='leaving'], [data-kind='over']) { max-height: none; overflow: visible; }
+.lc-ui .report:is([data-kind='leaving'], [data-kind='fork'], [data-kind='stop'], [data-kind='over']) { max-height: none; overflow: visible; }
+.lc-ui .report[data-kind='fork'] { width: min(1120px, 100%); }
+/* What is met on the way, and how much oil there is to answer it with. */
+.lc-ui .scene { display: flex; align-items: center; gap: 18px; }
+.lc-ui .scene .emblem { width: 104px; height: 104px; flex: none; }
+.lc-ui .report[data-kind='stop'] .gift { justify-items: start; text-align: left; grid-template-rows: auto 1fr auto; padding: 14px 16px; }
+.lc-ui .report[data-kind='stop'] .gift kbd { left: auto; right: 12px; }
+.lc-ui .report[data-kind='stop'] .gift strong { padding-right: 20px; }
+.lc-ui .report[data-kind='stop'] .gifts[data-of='2'] { grid-template-columns: 1fr 1fr; }
+.lc-ui .gift em { font-style: normal; font-weight: 800; }
+.lc-ui .learnt { display: grid; gap: 6px; }
+.lc-ui .learnt li { display: flex; align-items: center; gap: 10px; }
+.lc-ui .learnt .icon { width: 44px; height: 44px; flex: none; }
+.lc-ui .learnt span { display: grid; line-height: 1.2; }
+.lc-ui .learnt strong { font-weight: 800; }
 .lc-ui .report[data-kind='leaving'] {
   width: min(820px, 100%);
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -551,8 +585,11 @@
 .lc-ui .onward .go { display: grid; gap: 8px; }
 /* Skipping the count and sailing on are one button: it must not grow under the pointer. */
 .lc-ui .onward .go > :first-child { min-height: 52px; }
-.lc-ui .ahead { display: flex; gap: 12px; align-items: center; min-width: 0; }
-.lc-ui .ahead .sketch { flex: none; width: 128px; height: 80px; }
+.lc-ui .ahead { display: flex; gap: 12px; min-width: 0; }
+.lc-ui .ahead > div { flex: 1; display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; }
+/* Two of them share the width: each picture stands over its name. */
+.lc-ui .ahead > div:not(:only-child) { grid-template-columns: 1fr; gap: 3px; align-content: start; }
+.lc-ui .ahead .sketch { width: 128px; height: 72px; }
 .lc-ui .ahead .words { display: grid; line-height: 1.2; }
 .lc-ui .ahead strong { font-weight: 800; }
 .lc-ui .report[data-kind='over'] {
@@ -661,6 +698,18 @@
   .lc-ui .report[data-offer] .gift > span { grid-column: 1 / -1; }
   .lc-ui .report[data-offer] .gift kbd { display: none; }
   .lc-ui .farewell .frame { aspect-ratio: 16 / 7; }
+  .lc-ui .seaway { --road: 30px; }
+  .lc-ui .seaway li { gap: 7px; }
+  .lc-ui .seaway .sketch { aspect-ratio: 16 / 4; }
+  .lc-ui .seaway .legend-block { padding: 2px 8px 4px; }
+  .lc-ui .seaway .words { font-size: 13px; line-height: 1.15; gap: 0; }
+  .lc-ui .waters { gap: 0 6px; }
+  .lc-ui .waters .icon { width: 16px; height: 16px; }
+  .lc-ui .by .icon { width: 18px; height: 18px; }
+  /* No room to show it, but it can still be read aloud. */
+  .lc-ui .by small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .lc-ui .scene .emblem { width: 56px; height: 56px; }
+  .lc-ui .report[data-kind='fork'] .sentence { display: none; }
   .lc-ui .books .pay > div { min-height: 24px; }
 }
 @media (max-height: 560px) and (min-width: 700px) {
@@ -713,6 +762,7 @@
   .lc-ui .report .carried { font-size: 14px; gap: 0 10px; }
   .lc-ui .report .carried .icon { width: 21px; height: 21px; }
   .lc-ui .decide { grid-template-columns: 96px 1fr; }
+  .lc-ui .decide:has(> :nth-child(3)) { grid-template-columns: 84px 84px 1fr; gap: 6px; }
   .lc-ui .decide button { font-size: 17px; line-height: 1.15; padding-inline: 8px; }
   /* The shelf's own pictures, whose names are a touch away. */
   .lc-ui .report[data-offer] .carried li { font-size: 0; }
@@ -720,7 +770,23 @@
   .lc-ui .sheets, .lc-ui .sheets.route { grid-template-columns: 1fr; }
   /* A stop on the way takes one line: its picture, its name and how it stands. */
   .lc-ui .sheets.route { grid-auto-rows: auto; gap: 8px; }
-  .lc-ui .coasts { flex: none; max-height: none; }
+  .lc-ui .coasts { flex: none; }
+  .lc-ui .seaway { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .lc-ui .seaway li { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); align-content: stretch; gap: 8px; grid-auto-flow: column; }
+  .lc-ui .roads { display: none; }
+  .lc-ui .seaway .sketch { aspect-ratio: 16 / 6; }
+  .lc-ui .seaway .legend-block { padding: 5px 7px 6px; align-items: start; }
+  .lc-ui .waters { gap: 0 7px; }
+  .lc-ui .waters .icon { width: 17px; height: 17px; }
+  .lc-ui .by .icon { width: 21px; height: 21px; }
+  .lc-ui .scene { gap: 12px; }
+  .lc-ui .scene .emblem { width: 68px; height: 68px; }
+  .lc-ui .seaway .roads + .sheet:last-child .sketch { aspect-ratio: 16 / 3; }
+  /* A leg that is behind needs no picture any more. */
+  .lc-ui .seaway li:not(:has([data-state='open'], [data-state='ahead'])) .sketch { display: none; }
+  .lc-ui .seaway li:not(:has([data-state='open'], [data-state='ahead'])) .legend-block { padding-left: 46px; }
+  .lc-ui .report[data-kind='stop'] .gifts { grid-template-columns: minmax(0, 1fr); }
+  .lc-ui .report[data-kind='stop'] .gift { grid-template: auto auto auto / minmax(0, 1fr); }
   .lc-ui .index.voyage { gap: 14px; }
   .lc-ui .route .sheet { grid-template: auto / 118px 1fr; }
   .lc-ui .route .sheet .sketch, .lc-ui .report .route .sketch { height: 100%; min-height: 74px; aspect-ratio: auto; border-bottom: 0; }

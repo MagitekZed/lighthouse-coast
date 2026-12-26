@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type { BuildKind } from './types';
+import type { BuildKind, NightDef } from './types';
 import { COLS, COST, DT, ENTRY_FIX, PILOT, ROWS, RUN, SHIP, TAU } from './tuning';
 import { quote } from './build';
 import { forecastNight } from './forecast';
-import { CAMPAIGN } from './maps';
-import { night as drawNight } from './maps/draw';
-import { drawRoute, RUN_COASTS, runCoast, type Leg } from './maps/run';
+import { CAMPAIGN, LONG_WATCH } from './maps';
+import { night as drawNight, sail as convoy } from './maps/draw';
+import { drawWays, planOf, RUN_LEGS, runCoast, type Leg, type RunCoast } from './maps/run';
 import { rng } from './rng';
 import {
-  accountOf, chartOf, leaveCoast, newRun, nextCoast, resumeRun, saveRun, sentBy, stepRun, summaryOf, totalOf, type Run,
+  accountOf, aheadOf, answerStop, chartOf, chooseCoast, choicesOf, crewOf, leaveCoast, legOf, newRun, resumeRun, saveRun, sentBy,
+  stepRun, stopOf, summaryOf, totalOf, type Run,
 } from './run';
 import { beginDay, hold, lightLamps, newSession, place, quoteAt, rehearse, release, type Session } from './session';
+import { STOP_IDS, type ChoiceId } from './stops';
 import { seaOf } from './night';
 import { makeShip, sail } from './ships';
 import { at, decline, json } from './testkit';
@@ -18,28 +20,43 @@ import { buildWorld, type World } from './world';
 
 /** What the harbour sends each dawn of a run. */
 const STIPEND = RUN.stipend + RUN.ease.dawn;
+const LAST = RUN_LEGS.length - 1;
+const NO_TERMS = { seed: 1, gifts: [], crew: [], pledge: null } as const;
 
-const LAST = RUN_COASTS.length - 1;
-
-/** A run on which no ship ever sails: every night is over as soon as it falls. */
-function quiet(seed = 1): Run {
-  const { session: _, ...run } = newRun(seed);
-  const route = run.route.map((l) => ({ ...l, nights: l.nights.map((n) => ({ ...n, ships: [] })) }));
-  return { ...run, route, session: decline(newSession(chartOf({ ...run, route }), 1)) };
+/** A run on which no ship ever sails: every night is over as soon as it falls. It calls only at the quay, where nothing need be signed. */
+function quiet(seed = 1, side = 0): Run {
+  const drawn = newRun(seed);
+  const ways = drawn.ways.map((coasts) => coasts.map((l) => ({
+    ...l, stop: l.stop && 'quay' as const, nights: l.nights.map((n) => ({ ...n, ships: [] })),
+  })));
+  const run: Run = { ...drawn, ways };
+  chooseCoast(run, side);
+  decline(run.session);
+  return run;
 }
+/** Is a night still going on? One that never ends has something wrong with it. */
+const dark = ({ phase, phaseT }: Session): boolean => {
+  if (phaseT > 3000) throw new Error('this night never ends');
+  return phase === 'dusk' || phase === 'night';
+};
 /** Dusk to the next thing that waits for the keeper. */
 function night(run: Run, each?: (s: Session) => void): void {
   lightLamps(run.session);
-  while (run.session.phase === 'dusk' || run.session.phase === 'night') {
+  while (dark(run.session)) {
     each?.(run.session);
     stepRun(run, DT);
   }
   decline(run.session);
 }
+/** From a coast that is kept to the first morning on the next. False when the run is over. */
+function sailOn(run: Run, side = 0, answer: ChoiceId = 'pass'): boolean {
+  if (!leaveCoast(run)) return false;
+  return chooseCoast(run, Math.min(side, aheadOf(run).length - 1)) && answerStop(run, answer);
+}
 /** On to the next morning, over a coast's end if need be. False when the run is over. */
-function onward(run: Run): boolean {
+function onward(run: Run, side = 0): boolean {
   if (run.session.phase === 'dawn') beginDay(run.session);
-  else if (run.stage !== 'over') return leaveCoast(run) && nextCoast(run);
+  else if (run.stage !== 'over') return sailOn(run, side);
   return run.stage !== 'over';
 }
 function plant(run: Run, count: number): number {
@@ -54,29 +71,145 @@ function plant(run: Run, count: number): number {
   return spent;
 }
 
+/** Every coast of every leg, and which leg it is made for. */
+const COASTS = RUN_LEGS.flatMap((coasts, leg) => coasts.map((c) => ({ name: c.chart.name, leg, c })));
+/** Every side of every fork as a year has drawn it. */
+const chartsOf = (ways: Run['ways']): ReturnType<typeof chartOf>[] =>
+  ways.flatMap((coasts, leg) => coasts.map((_, i) => chartOf({ ways, path: ways.map(() => i), leg, accounts: [], answers: [] })));
+
+/** Every night of a coast in every way and on every bearing it may be drawn with, at the ends of the swing and between. */
+function eachSea(
+  c: RunCoast, see: (way: RunCoast['ways'][number], night: number, tide: number, plan: RunCoast['nights'][number]) => void, turns = [-1, 0, 1],
+): void {
+  for (const way of c.ways) for (const tide of way.tides) for (const turn of turns) c.nights.forEach((plan, i) => see(way, i, tide + turn * RUN.swing, plan));
+}
+
+describe('the ways of a run', () => {
+  const YEARS = Array.from({ length: 300 }, (_, seed) => drawWays(rng(seed)));
+
+  it('fork three times and meet for the last coast, each leg with its own coasts', () => {
+    for (const ways of YEARS) {
+      expect(ways.map((coasts) => coasts.length)).toEqual([2, 2, 2, 1]);
+      expect(ways.map((coasts) => coasts.map((l) => l.coast))).toEqual(RUN_LEGS.map((coasts) => coasts.map((c) => c.chart.id)));
+    }
+    expect(new Set(COASTS.map(({ c }) => c.chart.id)).size).toBe(7);
+  });
+
+  it('call nowhere before the first coast, at two different stops from every fork, and at every stop somewhere', () => {
+    for (const ways of YEARS) {
+      const [first, ...rest] = ways.map((coasts) => coasts.map((l) => l.stop));
+      expect(first).toEqual([null, null]);
+      for (const stops of rest) {
+        for (const stop of stops) expect(STOP_IDS).toContain(stop);
+        expect(new Set(stops).size).toBe(stops.length);
+      }
+      expect(new Set(rest.flat()).size).toBe(STOP_IDS.length);
+      // The last stop is new to all who did not turn off the common road for it.
+      expect(rest.slice(0, 2).flat().filter((s) => s === rest[2]![0])).toHaveLength(1);
+    }
+  });
+
+  it('put every stop on every road, some year or other', () => {
+    for (const [leg, side] of [[1, 0], [1, 1], [2, 0], [2, 1], [3, 0]] as const) {
+      expect(new Set(YEARS.map((ways) => ways[leg]![side]!.stop)).size, `leg ${leg}, side ${side}`).toBe(3);
+    }
+  });
+
+  it('are the same for the same seed, and for no other', () => {
+    YEARS.slice(0, 20).forEach((ways, seed) => expect(newRun(seed).ways).toEqual(ways));
+    expect(new Set(YEARS.map((ways) => JSON.stringify(ways))).size).toBe(YEARS.length);
+  });
+
+  it('never change in the sailing: choosing only ever settles which', () => {
+    for (const side of [0, 1]) {
+      const run = quiet(5, side);
+      const drawn = JSON.stringify(run.ways);
+      const seen: string[] = [];
+      do {
+        if (run.session.nightIndex === 0) {
+          seen.push(run.session.map.run!.from);
+          expect(legOf(run, run.leg)).toBe(run.ways[run.leg]![Math.min(side, run.ways[run.leg]!.length - 1)]);
+        }
+        night(run);
+      } while (onward(run, side));
+      expect(seen).toEqual(run.ways.map((coasts) => (coasts[side] ?? coasts[0]!).coast));
+      expect(run.path).toEqual([side, side, side, 0]);
+      expect(JSON.stringify(run.ways)).toBe(drawn);
+    }
+  });
+});
+
+describe('setting out, leaving and calling', () => {
+  const kept = (run: Run): void => { for (let i = 0; i < 3; i++) { night(run); if (i < 2) beginDay(run.session); } };
+
+  it('waits for the first coast to be chosen, and does nothing until then', () => {
+    const run = newRun(4);
+    expect([run.stage, aheadOf(run), stopOf(run), choicesOf(run), run.path]).toEqual(['setting-out', run.ways[0], null, [], []]);
+    const before = JSON.stringify(saveRun(run));
+    for (let i = 0; i < 200; i++) stepRun(run, DT);
+    expect([leaveCoast(run), answerStop(run, 'pass'), chooseCoast(run, 2), chooseCoast(run, -1), chooseCoast(run, NaN)]).toEqual([false, false, false, false, false]);
+    expect(JSON.stringify(saveRun(run))).toBe(before);
+    expect(chooseCoast(run, 1)).toBe(true);
+    expect([run.stage, run.leg, run.path, run.session.map.run!.from]).toEqual(['coast', 0, [1], 'first-light']);
+    expect([chooseCoast(run, 0), aheadOf(run)]).toEqual([false, []]);
+  });
+
+  it('goes leaving, stop and coast in that order, each once', () => {
+    const run = quiet();
+    kept(run);
+    expect([chooseCoast(run, 0), answerStop(run, 'pass'), aheadOf(run), choicesOf(run)]).toEqual([false, false, [], []]);
+    expect([leaveCoast(run), leaveCoast(run)]).toEqual([true, false]);
+    expect([run.stage, run.leg, aheadOf(run), stopOf(run), choicesOf(run)]).toEqual(['leaving', 0, run.ways[1], null, []]);
+    expect(answerStop(run, 'pass')).toBe(false);
+    const session = run.session;
+    expect([chooseCoast(run, 2), chooseCoast(run, 1), chooseCoast(run, 1)]).toEqual([false, true, false]);
+    // Chosen, but not yet sailed to.
+    expect([run.stage, run.leg, run.path, stopOf(run), run.accounts.length]).toEqual(['stop', 0, [0, 1], 'quay', 1]);
+    expect(run.session).toBe(session);
+    stepRun(run, DT);
+    expect(leaveCoast(run)).toBe(false);
+    for (const id of ['sleep', 'watch', 'sell', 'dress', 'row'] as const) expect(answerStop(run, id), id).toBe(false);
+    expect([answerStop(run, 'pass'), answerStop(run, 'pass'), answerStop(run, 'back')]).toEqual([true, false, false]);
+    expect([run.stage, run.leg, run.session.phase, run.session.map.run!.from, run.answers.length]).toEqual(['coast', 1, 'day', 'long-watch', 1]);
+    expect([stopOf(run), choicesOf(run), leaveCoast(run)]).toEqual([null, [], false]);
+  });
+
+  it('ends after the last coast with nowhere to go', () => {
+    const run = quiet();
+    do night(run); while (onward(run));
+    expect([run.stage, run.leg, aheadOf(run), stopOf(run), choicesOf(run)]).toEqual(['over', LAST, [], null, []]);
+    expect([chooseCoast(run, 0), answerStop(run, 'pass'), leaveCoast(run)]).toEqual([false, false, false]);
+    expect([run.path.length, run.answers.length, run.accounts.length]).toEqual([4, 3, 4]);
+  });
+});
+
 describe('the coasts of a run', () => {
   const run = newRun(7);
-  const charts = run.route.map((_, leg) => chartOf({ route: run.route, leg, accounts: [] }));
+  const charts = chartsOf(run.ways);
 
   const worlds = new Map<string, World>();
-  /** Every coast of a year with its water. Two years that use the same lanes share one. */
-  const waters = (seed: number): { leg: Leg; w: World }[] => {
-    const route = drawRoute(rng(seed));
-    return route.map((leg, i) => {
-      const key = `${leg.coast} ${leg.lanes.join()}`;
-      if (!worlds.has(key)) worlds.set(key, buildWorld(chartOf({ route, leg: i, accounts: [] })));
-      return { leg, w: worlds.get(key)! };
-    });
+  /** The water under a leg. Two years that use the same lanes share one. */
+  const waterOf = (leg: Leg, i: number): World => {
+    const key = `${leg.coast} ${leg.lanes.join()}`;
+    if (!worlds.has(key)) worlds.set(key, buildWorld(runCoast(leg, i, 0, [], NO_TERMS)));
+    return worlds.get(key)!;
   };
+  const OFF = (m: { x: number; y: number }): number => Math.min(m.x, m.y, 1600 - m.x, 1000 - m.y);
 
-  it('are four campaign charts in a fixed order, three nights each, under an id of their own', () => {
-    expect(charts.map((m) => m.name)).toEqual(['Two Clocks', 'Yellow Fields', 'The Blind Side', 'The Equinox']);
-    for (const [leg, m] of charts.entries()) {
+  it('are charts of the campaign and Watch Island, three nights each, under an id of their own', () => {
+    expect(charts.map((m) => m.name)).toEqual(['Two Clocks', 'First Light', 'Yellow Fields', 'Watch Island', 'The Blind Side', 'Haar', 'The Equinox']);
+    const known = [...CAMPAIGN, LONG_WATCH].map((c) => c.id);
+    charts.forEach((m, i) => {
+      const { leg, c } = COASTS[i]!;
       expect(m.nights).toHaveLength(3);
-      expect(m.run).toEqual({ leg, from: run.route[leg]!.coast, seed: run.route[0]!.seed, gifts: [] });
-      expect(CAMPAIGN.map((c) => c.id)).toContain(m.run!.from);
-      expect(CAMPAIGN.map((c) => c.id)).not.toContain(m.id);
-    }
+      expect(m.run).toEqual({ leg, from: c.chart.id, seed: run.ways[0]![0]!.seed, gifts: [], crew: [], pledge: null });
+      expect(m.endless).toBeFalsy();
+      expect(m.lanes).toHaveLength(c.ways[0]!.lanes.length);
+      expect(known).toContain(m.run!.from);
+      expect(known).not.toContain(m.id);
+      expect(planOf(m.run!.from)).toBe(c);
+    });
+    expect(() => planOf('nowhere')).toThrow();
   });
 
   it('bring the run its own pay and tools, and none of the campaign\'s notes or lamps', () => {
@@ -92,43 +225,69 @@ describe('the coasts of a run', () => {
   });
 
   it('bring the learner\'s extra oil for each ship and each dawn, and the campaign none', () => {
-    for (const leg of run.route.keys()) {
-      expect(newSession(chartOf({ ...run, leg })).rules).toMatchObject({ bonus: RUN.ease.ship, stipend: RUN.stipend + RUN.ease.dawn });
-    }
+    for (const m of charts) expect(newSession(m).rules).toMatchObject({ bonus: RUN.ease.ship, stipend: RUN.stipend + RUN.ease.dawn });
     for (const m of CAMPAIGN) expect(newSession(m).rules).toMatchObject({ bonus: 0, stipend: m.stipend });
   });
 
-  it('are drawn from the seed: the same year twice alike, another year not', () => {
-    expect(newRun(7).route).toEqual(run.route);
-    const years = Array.from({ length: 12 }, (_, i) => newRun(i).route);
-    expect(new Set(years.map((r) => JSON.stringify(r))).size).toBe(12);
-    // But never harder or easier for it: the same number of ships every year.
-    const ships = (r: typeof run.route): number[] => r.flatMap((l) => l.nights.map((n) => n.ships.reduce((a, c) => a + c.count, 0)));
-    for (const y of years) expect(ships(y)).toEqual(ships(run.route));
+  it('are never harder or easier for the year: the same number of ships every time', () => {
+    const ships = (ways: Run['ways']): number[] => ways.flat().flatMap((l) => l.nights.map((n) => n.ships.reduce((a, c) => a + c.count, 0)));
+    const planned = COASTS.flatMap(({ c }) => c.nights.map((n) => n.ships.reduce((a, b) => a + b, 0)));
+    for (let seed = 0; seed < 12; seed++) expect(ships(newRun(seed).ways)).toEqual(planned);
   });
 
-  it('leave ships in danger every night, whatever the year, and only where they can be seen', () => {
-    for (let seed = 0; seed < 40; seed++) {
-      waters(seed).forEach(({ leg, w }) => leg.nights.forEach((def) => {
-        const f = forecastNight(w, [], def, undefined, 4);
-        expect(f.trouble, `${leg.coast}, year ${seed}`).toBeGreaterThan(f.ships / 2);
-        for (const m of f.lanes.flatMap((l) => l.marks)) expect(Math.min(m.x, m.y, 1600 - m.x, 1000 - m.y)).toBeGreaterThan(20);
-      }));
-    }
-  });
+  describe.each(COASTS)('$name', ({ leg, c }) => {
+    /** This coast in the first so many years. */
+    const years = (count: number): Leg[] => Array.from({ length: count }, (_, seed) => drawWays(rng(seed))[leg]!.find((l) => l.coast === c.chart.id)!);
 
-  it('never carry a lost ship off the chart, where no light could follow it, on any tide they may draw', () => {
-    RUN_COASTS.forEach((c, leg) => {
+    it('is met another way in another year: other lanes, and a tide that never sits still', () => {
+      expect(new Set(years(60).map((y) => y.lanes.join())).size).toBe(c.ways.length);
+      // Each night draws a bearing the last one did not have, so there must be two.
+      for (const way of c.ways) expect(new Set(way.tides).size).toBeGreaterThan(1);
+      for (const y of years(60)) {
+        const dirs = y.nights.map((n) => n.currentDir);
+        for (let n = 1; n < dirs.length; n++) expect(Math.cos(dirs[n]! - dirs[n - 1]!)).toBeLessThan(0.9999);
+      }
+    });
+
+    /** What is wrong with a night on which nothing has been built: too few ships in danger, or some of it out of sight. */
+    const faults = (w: World, def: NightDef, where: string): string[] => {
+      const f = forecastNight(w, [], def, undefined, 4);
+      return [
+        ...(f.trouble > f.ships / 2 ? [] : [`${where}: ${f.trouble.toFixed(1)} of ${f.ships} in danger`]),
+        ...f.lanes.flatMap((l) => l.marks).filter((m) => !(OFF(m) > 20)).map((m) => `${where}: aground at ${m.x.toFixed()}, ${m.y.toFixed()}`),
+      ];
+    };
+
+    it('leaves ships in danger every night, whatever the year, and only where they can be seen', () => {
+      expect(years(40).flatMap((y, seed) => y.nights.flatMap((def, i) => faults(waterOf(y, leg), def, `year ${seed}, night ${i}`)))).toEqual([]);
+    }, 60_000);
+
+    it('leaves ships in danger in every way and on every tide it may be drawn with', () => {
+      const wrong: string[] = [];
+      eachSea(c, (way, i, tide, plan) => {
+        const ships = plan.ships.flatMap((count, l) => (count > 0 ? [convoy(l, 'sloop', count)] : []));
+        const w = waterOf({ coast: c.chart.id, stop: null, seed: 1, lanes: way.lanes, nights: [] }, leg);
+        wrong.push(...faults(w, drawNight(tide, plan.currentSpeed, plan.weather, ...ships), `night ${i}, tide ${tide}, lanes ${way.lanes.join()}`));
+      });
+      expect(wrong).toEqual([]);
+    }, 60_000);
+
+    it('never carries a lost ship off the chart, where no light could follow it, on any tide it may draw', () => {
       const lanes = c.chart.lanes.map((_, i) => i);
-      const w = buildWorld(runCoast({ coast: c.chart.id, seed: 1, lanes, nights: run.route[leg]!.nights }, leg, 0, 0, { seed: 1, gifts: [] }));
-      const tides = new Set(c.ways.flatMap((way) => way.tides));
-      for (const tide of tides) for (const turn of [-1, -0.5, 0, 0.5, 1]) for (const plan of c.nights) {
-        const sea = seaOf(drawNight(tide + turn * RUN.swing, plan.currentSpeed, plan.weather));
+      // Every lane of the chart, and not only those one way opens.
+      const w = buildWorld({ ...runCoast({ coast: c.chart.id, stop: null, seed: 1, lanes: [], nights: [] }, leg, 0, [], NO_TERMS), lanes: lanes.map((i) => c.chart.lanes[i]!) });
+      const sailed = new Set<string>();
+      const gone: string[] = [];
+      eachSea(c, (way, _, tide, plan) => {
+        const sea = seaOf(drawNight(tide, plan.currentSpeed, plan.weather));
         const kinds = (['sloop', 'packet', 'freighter'] as const).filter((k) => k === 'sloop' || plan[`${k}s`] > 0);
-        const sailed = new Set(c.ways.filter((way) => way.tides.includes(tide)).flatMap((way) => way.lanes.filter((_, i) => plan.ships[i]! > 0)));
-        for (const lane of sailed) for (const kind of kinds) {
+        for (const lane of way.lanes.filter((_l, i) => plan.ships[i]! > 0)) for (const kind of kinds) {
+          const key = [tide, plan.currentSpeed, plan.weather, lane, kind].join();
+          if (sailed.has(key)) continue;
+          sailed.add(key);
           const end = w.lanes[lane]!.length - PILOT;
-          for (let s = ENTRY_FIX * SHIP[kind].speed; s < end; s += 30) {
+          let worst = { out: -Infinity, s: 0 };
+          for (let s = ENTRY_FIX * SHIP[kind].speed; s < end; s += 10) {
             // Lost from here on, and never lit again.
             const ship = { ...makeShip(w, 1, kind, lane), s, fix: 0 };
             let out = 0;
@@ -136,42 +295,35 @@ describe('the coasts of a run', () => {
               sail(w, sea, ship, 0.1);
               out = Math.max(out, -ship.x, -ship.y, ship.x - 1600, ship.y - 1000);
             }
-            expect(out, `${c.chart.id}, ${plan.weather}, tide ${tide + turn * RUN.swing}, lane ${lane}, ${kind} lost at ${s}`).toBeLessThan(20);
+            if (out > worst.out) worst = { out, s };
           }
+          if (worst.out >= 20) gone.push(`${plan.weather} at ${plan.currentSpeed}, tide ${tide}, lane ${lane}, ${kind} lost at ${worst.s}: ${worst.out.toFixed()} off`);
         }
-      }
-    });
-  }, 60_000);
+      // A bearing or two is all it takes, so the whole swing is looked at.
+      }, Array.from({ length: 17 }, (_, k) => k / 8 - 1));
+      expect(sailed.size).toBeGreaterThan(0);
+      expect(gone).toEqual([]);
+    }, 180_000);
 
-  it('are met another way in another year: other lanes, and a tide that never sits still', () => {
-    const years = Array.from({ length: 60 }, (_, i) => drawRoute(rng(i)));
-    RUN_COASTS.forEach((c, i) => {
-      expect(new Set(years.map((y) => y[i]!.lanes.join())).size).toBe(c.ways.length);
-      for (const y of years) {
-        const dirs = y[i]!.nights.map((n) => n.currentDir);
-        for (let n = 1; n < dirs.length; n++) expect(Math.cos(dirs[n]! - dirs[n - 1]!)).toBeLessThan(0.9999);
-      }
-    });
-  });
-
-  it('have meadow by the harbour: a field costs 13 or 14, six times over', () => {
-    for (const m of charts) {
-      const s = newSession({ ...m, startOil: 999 });
+    it('has meadow by the harbour: a field costs 13 or 14, six times over', () => {
+      const s = newSession({ ...charts[COASTS.findIndex((x) => x.c === c)]!, startOil: 999 });
+      const paid: number[] = [];
       for (let i = 0; i < 6; i++) {
         const costs = [...s.world.meadowCells].map((k) => ({ cell: at(k % COLS, Math.floor(k / COLS)) }))
           .map((o) => ({ ...o, q: quote(s.world, s.buildings, 999, 'field', o.cell) })).filter((o) => !o.q.refusal);
         const best = costs.sort((a, b) => a.q.cost - b.q.cost)[0]!;
-        expect(best.q.cost).toBeLessThanOrEqual(14);
+        paid.push(best.q.cost);
         place(s, 'field', best.cell);
       }
-    }
+      expect(Math.max(...paid), paid.join()).toBeLessThanOrEqual(14);
+    });
   });
 });
 
 describe('fields on a run', () => {
   /** Every drop a keeper who saves nothing could spend, with this many fields planted on this day of this coast. */
-  const spendable = (coast: number, day: number, count: number): number => {
-    const run = quiet();
+  const spendable = (coast: number, day: number, count: number, side: number): number => {
+    const run = quiet(1, side);
     let sum = 0;
     for (;;) {
       const s = run.session;
@@ -182,13 +334,13 @@ describe('fields on a run', () => {
       }
       s.oil = 0;
       night(run);
-      if (!onward(run)) return sum;
+      if (!onward(run, side)) return sum;
     }
   };
-  const brings = (coast: number, day: number, count: number): number => spendable(coast, day, count) - spendable(coast, day, 0);
+  const brings = (coast: number, day: number, count: number, side = 0): number => spendable(coast, day, count, side) - spendable(coast, day, 0, side);
 
-  it('earn, over a cost of 14, exactly what was promised', () => {
-    const earns = [0, 1, 2, 3].map((coast) => [0, 1].map((day) => brings(coast, day, 1) - 14));
+  it.each([0, 1])('earn, over a cost of 14, exactly what was promised, whichever way is taken: %i', (side) => {
+    const earns = [0, 1, 2, 3].map((coast) => [0, 1].map((day) => brings(coast, day, 1, side) - 14));
     expect(earns).toEqual([[14, 10], [8, 4], [2, -2], [-6, -10]]);
   });
 
@@ -203,14 +355,16 @@ describe('fields on a run', () => {
     plant(run, 5);
     night(run);
     expect(run.session.reports[0]).toMatchObject({ harvest: 4 * 3 + 3 * 2, sent: 0 });
-    expect([0, 1, 3, 4, 5].map(sentBy)).toEqual([0, 2, 6, 7, 8]);
+    expect([0, 1, 3, 4, 5].map((n) => sentBy(n))).toEqual([0, 2, 6, 7, 8]);
+    expect([0, 1, 3, 4, 5].map((n) => sentBy(n, ['growers']))).toEqual([0, 3, 9, 10, 11]);
     for (let i = 0; i < 2; i++) { beginDay(run.session); night(run); }
-    leaveCoast(run);
-    nextCoast(run);
+    sailOn(run);
     const before = run.session.oil;
     night(run);
-    expect(run.session.reports[0]).toMatchObject({ harvest: 0, stipend: STIPEND, sent: 8 });
-    expect(run.session.oil).toBe(before + STIPEND + 8);
+    // Five fields have made growers of the crew.
+    expect(crewOf(run)).toEqual(['growers']);
+    expect(run.session.reports[0]).toMatchObject({ harvest: 0, stipend: STIPEND, sent: 11 });
+    expect(run.session.oil).toBe(before + STIPEND + 11);
   });
 });
 
@@ -233,7 +387,8 @@ describe('leaving a coast', () => {
     expect(a!.commission).toEqual({ kept: 35, clean: 13, lanterns: 20 });
     expect(a).toMatchObject({ home: 16, clean: 13, lanterns: 4, unspent: STIPEND + 8, carried: STIPEND + 8 });
     expect(a!.income.commission).toBe(68);
-    nextCoast(run);
+    chooseCoast(run, 0);
+    answerStop(run, 'pass');
     expect(run.session.oil).toBe(68 + STIPEND + 8);
     expect(run.session).toMatchObject({ lives: 5, buildings: [], phase: 'day', nightIndex: 0 });
   });
@@ -242,7 +397,8 @@ describe('leaving a coast', () => {
     const run = kept({ oil: 97 + STIPEND });
     leaveCoast(run);
     expect(run.accounts[0]).toMatchObject({ unspent: 97 + STIPEND, carried: STIPEND + RUN.carry });
-    nextCoast(run);
+    chooseCoast(run, 1);
+    answerStop(run, 'pass');
     expect(run.session.oil).toBe(STIPEND + RUN.carry + 35 + 25);
   });
 
@@ -256,16 +412,13 @@ describe('leaving a coast', () => {
 
   it('can only be done once the coast is kept, and only once', () => {
     const run = quiet();
-    expect([leaveCoast(run), nextCoast(run)]).toEqual([false, false]);
+    expect(leaveCoast(run)).toBe(false);
     night(run);
     expect(leaveCoast(run)).toBe(false);
     for (let i = 0; i < 2; i++) { beginDay(run.session); night(run); }
-    expect(nextCoast(run)).toBe(false);
     expect([leaveCoast(run), leaveCoast(run)]).toEqual([true, false]);
     stepRun(run, DT);
     expect([run.stage, run.accounts.length]).toEqual(['leaving', 1]);
-    expect([nextCoast(run), nextCoast(run)]).toEqual([true, false]);
-    expect([run.stage, run.leg]).toEqual(['coast', 1]);
   });
 });
 
@@ -295,20 +448,32 @@ function tend(s: Session): void {
   if (ship) hold(s, { x: ship.x, y: ship.y });
   else release(s);
 }
-/** More oil than any run brings, so that what is tested is the run and not its balance. */
+/** More oil and lanterns than any run brings, so that what is tested is the run and not its balance. */
 const PLENTY = 400;
-/** Plays to the end. `pause` may put the run down and take it up again, at every step and stage. */
-function play(run: Run, pause: (run: Run) => Run = (x) => x): { run: Run; stages: string[] } {
+const LANTERNS = 12;
+interface Keeping {
+  /** May put the run down and take it up again, at every step and stage. */
+  readonly pause?: (run: Run) => Run;
+  readonly side?: number;
+  /** What it would rather answer, best first. */
+  readonly likes?: readonly ChoiceId[];
+}
+/** Plays to the end. */
+function play(run: Run, { pause = (x) => x, side = 0, likes = ['pass', 'sleep'] }: Keeping = {}): { run: Run; stages: string[] } {
   const stages: string[] = [];
+  run = pause(run);
+  chooseCoast(run, side);
+  run = pause(run);
   for (;;) {
     stages.push(`${run.leg}.${run.session.nightIndex}`);
     decline(run.session);
     run.session.oil += PLENTY;
+    run.session.lives = LANTERNS;
     if (run.session.nightIndex === 0) plant(run, 1);
     run = pause(run);
     build(run.session);
     lightLamps(run.session);
-    while (run.session.phase === 'dusk' || run.session.phase === 'night') {
+    while (dark(run.session)) {
       tend(run.session);
       stepRun(run, DT);
       run = pause(run);
@@ -322,18 +487,23 @@ function play(run: Run, pause: (run: Run) => Run = (x) => x): { run: Run; stages
     run = pause(run);
     leaveCoast(run);
     run = pause(run);
-    if (!nextCoast(run)) return { run, stages };
+    if (run.stage === 'over') return { run, stages };
+    chooseCoast(run, Math.min(side, aheadOf(run).length - 1));
+    run = pause(run);
+    const open = choicesOf(run).filter((c) => c.refusal === null).map((c) => c.choice);
+    answerStop(run, likes.find((id) => open.includes(id)) ?? open.at(-1)!);
+    run = pause(run);
   }
 }
 
 describe('a whole run', () => {
-  it('goes four coasts and twelve nights to a win, its books in order', () => {
-    const { run, stages } = play(newRun(2));
+  it.each([0, 1])('goes four coasts and twelve nights to a win, its books in order, by the way on side %i', (side) => {
+    const { run, stages } = play(newRun(2), { side });
     expect(stages).toEqual([0, 1, 2, 3].flatMap((leg) => [0, 1, 2].map((n) => `${leg}.${n}`)));
     expect([run.stage, run.leg, run.accounts.length]).toEqual(['over', LAST, 4]);
     const sum = summaryOf(run);
     expect(sum).toMatchObject({ won: true, nights: 12 });
-    const sailed = run.route.flatMap((l) => l.nights.flatMap((n) => n.ships)).reduce((n, c) => n + c.count, 0);
+    const sailed = run.ways.map((_, leg) => legOf(run, leg)).flatMap((l) => l.nights.flatMap((n) => n.ships)).reduce((n, c) => n + c.count, 0);
     expect(sum.home + sum.lost).toBe(sailed);
     expect(sum.home).toBeGreaterThan(sailed * 0.8);
     // One field on each coast: 4 a dawn while there and 2 after, for the eleven dawns that count.
@@ -345,11 +515,12 @@ describe('a whole run', () => {
     // Nothing moves once it is over.
     const end = JSON.stringify(run.accounts);
     for (let i = 0; i < 100; i++) stepRun(run, DT);
-    expect([leaveCoast(run), nextCoast(run), JSON.stringify(run.accounts)]).toEqual([false, false, end]);
+    expect([leaveCoast(run), chooseCoast(run, 0), JSON.stringify(run.accounts)]).toEqual([false, false, end]);
   }, 60_000);
 
   it('ends on the spot when a coast loses its last lantern', () => {
     const run = newRun(2);
+    chooseCoast(run, 0);
     decline(run.session);
     let nights = 0;
     do { night(run); nights++; } while (onward(run));
@@ -361,19 +532,21 @@ describe('a whole run', () => {
   });
 
   it('is the same run however often it is put down, and can never be drawn afresh', () => {
-    const through = play(newRun(6)).run;
+    const likes = ['back', 'dress', 'row', 'sleep'] as const;
+    const through = play(newRun(6), { likes, side: 1 }).run;
+    expect(through.answers.map((a) => a.choice).filter((c) => c === 'pass' || c === 'watch')).toEqual([]);
     let calls = 0;
-    const broken = play(newRun(6), (run) => {
+    const broken = play(newRun(6), { likes, side: 1, pause: (run) => {
       const pausedAtRest = run.session.phase !== 'night' && run.session.phase !== 'dusk';
       return pausedAtRest || calls++ % 1511 === 0 ? resumeRun(json(saveRun(run))) : run;
-    }).run;
+    } }).run;
     expect(calls).toBeGreaterThan(1511 * 8);
     expect(JSON.stringify(saveRun(broken))).toBe(JSON.stringify(saveRun(through)));
   }, 120_000);
 
   it('refuses a damaged save rather than starting something else', () => {
     const good = saveRun(newRun(1));
-    for (const bad of [{}, { ...good, session: {} }, { ...good, route: [] }]) expect(() => resumeRun(bad as typeof good)).toThrow();
+    for (const bad of [{}, { ...good, session: {} }, { ...good, ways: [] }]) expect(() => resumeRun(bad as typeof good)).toThrow();
   });
 
   it('keeps running books on the coast in play, without counting a commission it has not been paid', () => {

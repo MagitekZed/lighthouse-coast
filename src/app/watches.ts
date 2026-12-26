@@ -12,8 +12,8 @@ export const WATCHES_KEPT = 3;
 export function watchOf(run: Run): Watch {
   const { home, lost } = summaryOf(run);
   const { phase } = run.session;
-  // A lost coast has its books closed as well; one kept to its last dawn may not have been left yet.
-  const coasts = run.accounts.length - (phase === 'lost' ? 1 : 0) + (run.stage === 'coast' && phase === 'won' ? 1 : 0);
+  // A coast lost for good has its books closed as well; one kept to its last dawn may not have been left yet.
+  const coasts = run.accounts.length - (run.stage === 'over' && phase === 'lost' ? 1 : 0) + (run.stage === 'coast' && phase === 'won' ? 1 : 0);
   return { coasts, home, lost };
 }
 

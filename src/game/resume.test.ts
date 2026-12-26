@@ -12,8 +12,9 @@ import {
 import { at, building, coast, decline, json, until } from './testkit';
 import { worksAt } from './world';
 
-const { route } = newRun(4);
-const legs = route.map((_, leg) => chartOf({ route, leg, accounts: [] }));
+const { ways } = newRun(4);
+/** Every coast a run might sail to, on both sides of each fork. */
+const legs = ways.flatMap((coasts, leg) => coasts.map((_, i) => chartOf({ ways, path: ways.map(() => i), leg, accounts: [], answers: [] })));
 /** One hard night on each chart, with every tool to hand. */
 const NIGHTS: [string, MapDef][] = [...CAMPAIGN, LONG_WATCH, ...legs].map((m) => [m.id, {
   ...m, startOil: 400, opensAtNight: false, preset: [], lives: 99, unlocks: ['lamp', 'twin', 'long', 'mirror', 'buoy', 'field'], nights: [m.nights.at(-1)!],
@@ -55,10 +56,13 @@ const trace = (s: Session): string => {
     ...n.ships.flatMap((x) => [x.id, x.state, x.x, x.y, x.fix, x.heading, x.groundT, x.refloatT])].join(' ');
 };
 
+const MUST_SEE = ['a lamp held', 'a lamp hurrying back', 'aground', 'in a beam'];
+
 describe('a night put down and taken up again', () => {
-  it.each(NIGHTS)('goes on step for step as it would have: %s', (_, map) => {
+  /** One night watched through, with the moments worth going back to. */
+  const watch = (map: MapDef, seed: number) => {
     const s = decline(newSession(map, 12));
-    furnish(s, 5);
+    furnish(s, seed);
     lightLamps(s);
     const moments = new Map<string, { step: number; saved: SavedSession }>();
     const keep = (why: string, i: number): void => { if (!moments.has(why)) moments.set(why, { step: i, saved: json(saveSession(s)) }); };
@@ -79,8 +83,17 @@ describe('a night put down and taken up again', () => {
       step(s, DT);
       steps.push(trace(s));
     }
+    return { s, steps, moments };
+  };
+
+  it.each(NIGHTS)('goes on step for step as it would have: %s', (_, map) => {
+    // Lamps are set down by chance, and now and then no ship meets one: then others are tried.
+    let seed = 5;
+    let night = watch(map, seed);
+    while (seed < 12 && !MUST_SEE.every((why) => night.moments.has(why))) night = watch(map, ++seed);
+    const { s, steps, moments } = night;
     const end = JSON.stringify(saveSession(s));
-    for (const why of ['a lamp held', 'a lamp hurrying back', 'aground', 'in a beam']) expect([...moments.keys()]).toContain(why);
+    for (const why of MUST_SEE) expect([...moments.keys()]).toContain(why);
     expect(moments.size).toBeGreaterThan(9);
 
     for (const [why, { step: from, saved }] of moments) {

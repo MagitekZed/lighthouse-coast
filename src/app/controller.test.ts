@@ -10,6 +10,8 @@ import { CAMPAIGN } from '../game/maps';
 import { Controller } from './controller';
 import type { Dresser } from './dresser';
 import { loadRun, openSlots } from './save';
+import { choicesOf, crewOf, legOf, newRun, saveRun } from '../game/run';
+import type { ChoiceId } from '../game/stops';
 import type { IAudio, IRenderer, IUi } from './view';
 
 const disk = new Map<string, string>();
@@ -77,7 +79,29 @@ const choose = (c: Controller): void => {
 const key = (k: string, more: object = {}): void => page.get('keydown')!({ key: k, code: k === ' ' ? 'Space' : k, preventDefault: () => {}, ...more });
 const mouse = (type: string, x: number, y: number, more: object = {}): void =>
   chart.get(type)!({ pointerId: 1, pointerType: 'mouse', button: 0, clientX: x, clientY: y, preventDefault: () => {}, ...more });
-const setOut = (c: Controller): void => { c.actions.playRun(); choose(c); };
+/** Take up the run, or begin one at this coast of its first two. */
+const begin = (c: Controller, i = 0): void => {
+  c.actions.playRun();
+  if (c.view.screen !== 'watch') return;
+  wait(c);
+  c.actions.chooseCoast(i);
+  c.actions.sailOn();
+  wait(c);
+};
+const setOut = (c: Controller, i = 0): void => { begin(c, i); choose(c); };
+/** From a coast that is left on to the next, by this road and with this answer on the way: unless told, one that changes little. */
+function onward(c: Controller, i = 0, answer: ChoiceId | null = null): void {
+  c.actions.skipCount();
+  wait(c);
+  c.actions.lookAhead();
+  c.actions.chooseCoast(i);
+  wait(c);
+  c.actions.sailOn();
+  if (run(c).stage !== 'stop') return;
+  wait(c);
+  c.actions.chooseAnswer(answer ?? choicesOf(run(c)).at(-1)!.choice);
+  c.actions.answer();
+}
 /** On to the last dawn of the coast in hand, whatever becomes of its ships. */
 function keepCoast(c: Controller): void {
   for (;;) {
@@ -100,15 +124,13 @@ describe('a run in the controller', () => {
     setOut(c);
     keepCoast(c);
     c.actions.leaveCoast();
-    c.actions.skipCount();
-    (c as unknown as { settled: number }).settled = 1;
-    c.actions.sailOn();
+    onward(c);
     wait(c);
     for (let k = 0; k < COLS * ROWS && c.current.buildings.length === 0; k++) place(c.current, 'lamp', { col: k % COLS, row: Math.floor(k / COLS) }, 1);
     c.actions.lightLamps();
     c.advance(20);
     page.get('pagehide')!({});
-    const slot = 'lighthouse-coast:4:run:2';
+    const slot = 'lighthouse-coast:4:run:3';
     const good = disk.get(slot)!;
     expect(kept()).not.toBeNull();
     const damage = (harm: (d: ReturnType<typeof JSON.parse>) => void): void => {
@@ -121,6 +143,27 @@ describe('a run in the controller', () => {
     damage((d) => { d.accounts[0] = null; });
     damage((d) => { delete d.accounts[0].income; });
     damage((d) => { d.accounts[0].home = null; });
+    // The way, and what was settled on it.
+    damage((d) => { d.path = [0]; });
+    damage((d) => { d.path[1] = 7; });
+    damage((d) => { d.answers = []; });
+    damage((d) => { d.answers[0].oil = null; });
+    damage((d) => { delete d.woken; });
+    damage((d) => { d.ways[2][1].stop = 'tavern'; });
+    damage((d) => { d.ways[3][0].coast = 'atlantis'; });
+    damage((d) => { delete d.ways[3][0].nights[2].ships[0].kind; });
+    damage((d) => { d.ways[3][0].nights[2].ships[0].count = null; });
+    // With a Dream in hand the morning has to be one that can be woken to.
+    const dreamt = JSON.parse(good);
+    Object.assign(dreamt.answers[0], { stop: 'slack', choice: 'sleep' });
+    disk.set(slot, JSON.stringify(dreamt));
+    expect(kept()).not.toBeNull();
+    damage((d) => { delete d.session.morning.buildings; });
+    for (const field of ['oil', 'lives', 'nightIndex']) damage((d) => { d.session.morning[field] = null; });
+    damage((d) => { d.answers = dreamt.answers; d.session.morning.reports = [null]; });
+    damage((d) => { d.answers = dreamt.answers; d.session.morning.reports = [{ night: 0, home: 1 }]; });
+    damage((d) => { d.accounts[0].crew = ['pirates']; });
+    damage((d) => { d.stage = 'stop'; });
     damage((d) => { d.session.night.ships[0] = null; });
     damage((d) => { delete d.session.night.ships[0].lane; });
     damage((d) => { delete d.session.night.ships[0].kind; });
@@ -201,10 +244,11 @@ describe('a run in the controller', () => {
     keepCoast(c);
     c.actions.leaveCoast();
     expect(c.view.count).toBe(0);
-    c.actions.sailOn();
+    c.actions.lookAhead();
     c.actions.skipCount();
-    c.actions.sailOn();
-    expect(run(c).leg).toBe(0);
+    c.actions.lookAhead();
+    expect(c.view.choosing).toBe(false);
+    expect(run(c)).toMatchObject({ leg: 0, stage: 'leaving' });
     // A visit later there is nothing left to skip.
     const again = visit();
     again.actions.resume();
@@ -218,10 +262,7 @@ describe('a run in the controller', () => {
     // A coast has to be kept, or there is nothing to remember.
     keepCoast(c);
     c.actions.leaveCoast();
-    c.actions.skipCount();
-    c.advance(1);
-    (c as unknown as { settled: number }).settled = 1;
-    c.actions.sailOn();
+    onward(c);
     expect(run(c).leg).toBe(1);
     // The button to sail on may lie where the lamps are lit.
     c.actions.lightLamps();
@@ -248,7 +289,7 @@ describe('a run in the controller', () => {
     const c = visit();
     setOut(c);
     const watch = run(c);
-    Object.assign(watch, { route: watch.route.slice(0, 1) });
+    Object.assign(watch, { ways: watch.ways.slice(0, 1) });
     keepCoast(c);
     expect([c.current.phase, watch.stage]).toEqual(['won', 'coast']);
     expect(progress().watches).toHaveLength(0);
@@ -273,11 +314,168 @@ describe('a run in the controller', () => {
     keepCoast(c);
     c.actions.leaveCoast();
     c.actions.giveUpRun();
-    expect(c.view).toMatchObject({ screen: 'watch', run: null });
+    // Another way is laid out at once, and is there again on the next visit.
+    expect(c.view.screen).toBe('watch');
+    expect(run(c)).toMatchObject({ leg: 0, stage: 'setting-out', path: [] });
     expect(progress().watches[0]).toMatchObject({ coasts: 1 });
-    expect(kept()).toBeNull();
-    c.actions.newRun();
-    expect(run(c)).toMatchObject({ leg: 0, stage: 'coast' });
+    const { ways } = kept()!;
+    const again = visit();
+    again.actions.openWatch();
+    expect(run(again).ways).toEqual(ways);
+    // It is nothing to continue, and counts for nothing if it is dropped.
+    again.actions.resume();
+    expect(again.view.screen).toBe('watch');
+    again.actions.newRun();
+    expect(progress().watches).toHaveLength(1);
+  });
+
+  describe('on the way', () => {
+    /** A coast kept and its books closed. */
+    const left = (): Controller => {
+      const c = visit();
+      setOut(c, 1);
+      keepCoast(c);
+      c.actions.leaveCoast();
+      return c;
+    };
+
+    it('begins at the coast that was marked, and at none before one is', () => {
+      const c = visit();
+      c.actions.openWatch();
+      wait(c);
+      c.actions.sailOn();
+      expect(run(c).stage).toBe('setting-out');
+      c.actions.chooseCoast(2);
+      expect(c.view.fork).toBeNull();
+      c.actions.chooseCoast(0);
+      c.actions.chooseCoast(1);
+      c.actions.sailOn();
+      expect(run(c)).toMatchObject({ stage: 'coast', path: [1] });
+      expect(c.current.map.run!.from).toBe(run(c).ways[0]![1]!.coast);
+      expect(c.view.screen).toBe('play');
+    });
+
+    it('asks for a road and then for an answer, by keyboard too, each confirmed by itself', () => {
+      const c = left();
+      key('Enter'); // skips the count
+      wait(c);
+      key('Enter');
+      expect(c.view.choosing).toBe(true);
+      wait(c);
+      key('Enter');
+      expect(run(c).stage).toBe('leaving');
+      key('2');
+      expect(c.view.fork).toBe(1);
+      key('1');
+      key('Enter');
+      expect(run(c)).toMatchObject({ stage: 'stop', path: [1, 0], leg: 0 });
+      expect(c.view).toMatchObject({ fork: null, answer: null, choosing: false });
+      // The other half of a double press gives no answer.
+      const choices = choicesOf(run(c));
+      const n = choices.findIndex((x) => x.refusal === null);
+      key(String(n + 1));
+      key('Enter');
+      expect(run(c).stage).toBe('stop');
+      wait(c);
+      key('Enter');
+      expect(run(c)).toMatchObject({ stage: 'coast', leg: 1, answers: [{ choice: choices[n]!.choice }] });
+      expect(c.current.map.run!.from).toBe(legOf(run(c), 1).coast);
+      c.actions.lightLamps();
+      expect(c.current.phase).toBe('day');
+    });
+
+    it('is taken up again wherever it was put down', () => {
+      const c = left();
+      c.actions.skipCount();
+      wait(c);
+      c.actions.lookAhead();
+      const again = visit();
+      again.actions.resume();
+      expect(run(again).stage).toBe('leaving');
+      wait(again);
+      again.actions.lookAhead();
+      again.actions.chooseCoast(1);
+      wait(again);
+      again.actions.sailOn();
+      const third = visit();
+      third.actions.resume();
+      expect(run(third)).toMatchObject({ stage: 'stop', path: [1, 1] });
+      expect(third.view.answer).toBeNull();
+      wait(third);
+      third.actions.chooseAnswer(choicesOf(run(third)).find((x) => x.refusal === null)!.choice);
+      third.actions.answer();
+      expect(run(third)).toMatchObject({ stage: 'coast', leg: 1 });
+      expect(kept()).toMatchObject({ stage: 'coast', leg: 1 });
+    });
+
+    it('goes straight on where there is one road', () => {
+      const c = left();
+      onward(c);
+      for (let k = 0; k < 2; k++) {
+        wait(c);
+        keepCoast(c);
+        c.actions.leaveCoast();
+        if (k === 0) onward(c);
+      }
+      c.actions.skipCount();
+      wait(c);
+      expect(c.view.fork).toBe(0);
+      c.actions.lookAhead();
+      expect(run(c)).toMatchObject({ stage: 'stop', leg: 2 });
+      expect(run(c).path).toHaveLength(4);
+    });
+
+    /** On the second coast with a Dream in hand, and one lantern. */
+    const asleep = (): Controller => {
+      for (let seed = 1; ; seed++) {
+        const r = newRun(seed);
+        const road = r.ways[1]!.findIndex((l) => l.stop === 'slack');
+        if (road < 0) continue;
+        disk.set('lighthouse-coast:4:run:3', JSON.stringify(saveRun(r)));
+        const c = visit();
+        setOut(c);
+        keepCoast(c);
+        c.actions.leaveCoast();
+        onward(c, road, 'sleep');
+        wait(c);
+        c.current.lives = 1;
+        return c;
+      }
+    };
+    const night = (c: Controller): void => { c.actions.lightLamps(); c.advance(300); };
+
+    it('lets the crew wake once from a coast that was lost, and not after that', () => {
+      const c = asleep();
+      const { oil } = c.current;
+      night(c);
+      expect([run(c).stage, c.current.phase]).toEqual(['coast', 'lost']);
+      expect(progress().watches).toHaveLength(0);
+      const again = visit();
+      again.actions.resume();
+      expect(again.current.phase).toBe('lost');
+      again.actions.wake();
+      expect(again.current).toMatchObject({ phase: 'day', nightIndex: 0, oil, reports: [] });
+      expect(kept()).toMatchObject({ woken: true });
+      wait(again);
+      again.current.lives = 1;
+      night(again);
+      expect(run(again).stage).toBe('over');
+      expect(progress().watches).toHaveLength(1);
+      again.actions.wake();
+      expect(run(again).stage).toBe('over');
+    });
+
+    it('ends the watch where a loss is let stand', () => {
+      const c = asleep();
+      night(c);
+      c.actions.giveIn();
+      expect(run(c).stage).toBe('over');
+      expect(progress().watches).toMatchObject([{ coasts: 1 }]);
+      expect(kept()!.stage).toBe('over');
+      c.actions.giveIn();
+      expect(progress().watches).toHaveLength(1);
+      expect(crewOf(run(c))).toEqual([]);
+    });
   });
 
   it('saves each thing built, and plays on when nothing can be saved', () => {
@@ -298,7 +496,7 @@ describe('a run in the controller', () => {
     /** On the first morning, with the coast's name said. */
     const morning = (): Controller => {
       const c = visit();
-      c.actions.playRun();
+      begin(c);
       c.advance(3.1);
       return c;
     };
@@ -324,7 +522,7 @@ describe('a run in the controller', () => {
 
     it('hears no key before the gifts are shown, and takes nothing that is not marked', () => {
       const c = visit();
-      c.actions.playRun();
+      begin(c);
       key('1');
       expect(c.view.choice).toBeFalsy();
       c.advance(3.1);
@@ -376,7 +574,7 @@ describe('a run in the controller', () => {
 
     it('does not light the lamps with the second half of a double press', () => {
       const c = visit();
-      c.actions.playRun();
+      begin(c);
       c.actions.choose(c.current.boons[0]!);
       c.actions.takeGift();
       c.actions.lightLamps();
@@ -404,7 +602,7 @@ describe('a run in the controller', () => {
     /** At night on a run, with these gifts, one lamp and a press on the water that has taken it in hand. */
     function night(...ids: GiftId[]): { c: Controller; tower: { x: number; y: number }; water: { x: number; y: number } } {
       const c = visit();
-      c.actions.playRun();
+      begin(c);
       const s = c.current;
       for (const id of ids) {
         s.boons = [id];
@@ -509,7 +707,7 @@ describe('a run in the controller', () => {
     const second = (...ids: GiftId[]): { c: Controller; s: Session; b: Building; match: number } => {
       disk.clear();
       const c = visit();
-      c.actions.playRun();
+      begin(c);
       const s = c.current;
       for (const id of ids) {
         s.boons = [id];
@@ -564,7 +762,7 @@ describe('a run in the controller', () => {
 
   it('says nothing has been settled when the chart is blind', () => {
     const c = visit();
-    c.actions.playRun();
+    begin(c);
     c.current.boons = ['blind'];
     choose(c);
     heard.length = 0;
@@ -581,8 +779,9 @@ describe('a run in the controller', () => {
     expect(heard).not.toContain('solved');
   });
 
-  it('clears away a run from before there were gifts', () => {
+  it('clears away a run from an earlier make of the game', () => {
     disk.set('lighthouse-coast:4:run', '{"seed":1}');
+    disk.set('lighthouse-coast:4:run:2', '{"seed":1}');
     expect(visit().view.run).toBeNull();
     expect([...disk.keys()]).toEqual([]);
   });
@@ -646,12 +845,12 @@ describe('a run in the controller', () => {
   it('starts clean from a damaged slot', () => {
     const c = visit();
     setOut(c);
-    const good = JSON.parse(disk.get('lighthouse-coast:4:run:2')!);
+    const good = JSON.parse(disk.get('lighthouse-coast:4:run:3')!);
     for (const bad of ['', '{', '5', '[]', '{}', 'null', JSON.stringify({ ...good, leg: 9 }), JSON.stringify({ ...good, accounts: 3 }),
       JSON.stringify({ ...good, session: { ...good.session, oil: null } }), JSON.stringify({ ...good, session: { ...good.session, phase: 'night', night: null } }),
-      JSON.stringify({ ...good, route: [] }), JSON.stringify({ ...good, session: null }),
-      JSON.stringify({ ...good, route: good.route.map((l: object, i: number) => (i === 2 ? { ...l, lanes: 'x' } : l)) })]) {
-      disk.set('lighthouse-coast:4:run:2', bad);
+      JSON.stringify({ ...good, ways: [] }), JSON.stringify({ ...good, session: null }),
+      JSON.stringify({ ...good, ways: good.ways.map((ls: object[], i: number) => (i === 2 ? ls.map((l) => ({ ...l, lanes: 'x' })) : ls)) })]) {
+      disk.set('lighthouse-coast:4:run:3', bad);
       const d = visit();
       expect(d.view.run).toBeNull();
       setOut(d);

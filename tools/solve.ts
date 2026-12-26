@@ -1,7 +1,9 @@
 // The shipping gate: bots play each coast start to finish through the real session.
 //   npx vite-node tools/solve.ts <mapId> [runs] [seedSet]
-//   npx vite-node tools/solve.ts run [runs] [seedSet] [keeper]   whole runs of The Long Watch, see runs.ts
+//   npx vite-node tools/solve.ts run [runs] [seedSet] [keeper] [road]   whole runs of The Long Watch, see runs.ts
 //   npx vite-node tools/solve.ts gifts [runs] [seedSet] [keeper] [gift]   what each gift of a run is worth
+//   npx vite-node tools/solve.ts stops [runs] [seedSet] [keeper] [answer]   what each answer at a stop is worth
+//   npx vite-node tools/solve.ts coast-of-run <mapId> [years] [seedSet]   one coast of a run by itself, see lab.ts
 // Seed sets are other years at sea: a number tuned on one set has to hold on the next.
 import type { Building, MapDef } from '../src/game/types';
 import { DT } from '../src/game/tuning';
@@ -10,7 +12,8 @@ import { CAMPAIGN, LONG_WATCH, mapById } from '../src/game/maps';
 import { beginDay, lightLamps, newSession, step, takeBoon } from '../src/game/session';
 import type { BoonId } from '../src/game/endless';
 import { Hand, plant, work, type Bot } from './bots';
-import { solveRuns, weighGifts } from './runs';
+import { tryCoast } from './lab';
+import { solveRuns, weighGifts, weighStops } from './runs';
 
 export interface Outcome {
   readonly won: boolean;
@@ -132,7 +135,9 @@ function main(): void {
     if (verdicts.some((v) => !v.pass)) process.exitCode = 1;
   };
   if (id === 'gifts') return weighGifts(Number(process.argv[3] ?? 12), seedSet, process.argv[5], process.argv[6]);
-  if (id === 'run') return show('The Long Watch', () => solveRuns(Number(process.argv[3] ?? 12), seedSet, process.argv[5]));
+  if (id === 'stops') return weighStops(Number(process.argv[3] ?? 12), seedSet, process.argv[5], process.argv[6]);
+  if (id === 'coast-of-run') return tryCoast(process.argv[3] ?? '', Number(process.argv[4] ?? 4), Number(process.argv[5] ?? 0));
+  if (id === 'run') return show('The Long Watch', () => solveRuns(Number(process.argv[3] ?? 12), seedSet, process.argv[5], process.argv[6]));
   for (const map of id ? [mapById(id)] : [...CAMPAIGN, LONG_WATCH]) {
     if (!map) throw new Error(`No coast called ${id}`);
     show(map.name, () => judge(map, Number(process.argv[3] ?? 6), console.log, seedSet));

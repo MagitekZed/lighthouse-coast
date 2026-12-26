@@ -49,10 +49,17 @@ describe('a sitting', () => {
   });
 
   it('takes in what fields elsewhere send, and on a run gives no marks', () => {
-    const s = newSession(coast({ nights: [calm()], sent: 5, run: { leg: 1, from: 'test', seed: 1, gifts: [] } }));
+    const s = newSession(coast({ nights: [calm()], sent: [5], run: { leg: 1, from: 'test', seed: 1, gifts: [], crew: [], pledge: null } }));
     sleep(s);
     expect(s.reports[0]).toMatchObject({ earned: 20, harvest: 0, stipend: 10, sent: 5 });
     expect([s.phase, s.oil, s.marks]).toEqual(['won', 235, null]);
+  });
+
+  it('takes in at each dawn what is sent for that one', () => {
+    const s = newSession(coast({ sent: [9, 0, 4] }));
+    for (let i = 0; i < 3; i++) { sleep(s); beginDay(s); }
+    expect(s.reports.map((r) => r.sent)).toEqual([9, 0, 4]);
+    expect(s.oil).toBe(200 + 3 * 30 + 13);
   });
 
   it('refuses day work at night', () => {

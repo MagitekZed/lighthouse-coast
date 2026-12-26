@@ -1,12 +1,14 @@
 // The bots' day and night: how each style of keeper builds, plants and holds a lamp.
 // solve.ts plays them on one coast, runs.ts up a whole run.
 import type { BuildKind, Cell, Ship, Vec2 } from '../src/game/types';
-import { COLS, FOUNDER, LENS, OMEGA, SHIP, TAU } from '../src/game/tuning';
+import { COLS, FOUNDER, LENS, OMEGA, SHIP, STOP, TAU } from '../src/game/tuning';
+import { basePrice } from '../src/game/build';
 import { pickLamp, turnLamp, type Night } from '../src/game/night';
 import type { Rules } from '../src/game/rules';
 import { sail } from '../src/game/ships';
 import { signalsNow, tell } from '../src/game/signals';
 import { canUse, hold, lash, loose, nightUpkeep, place, quoteAt, release, type Session } from '../src/game/session';
+import { forfeit } from '../src/game/stops';
 import type { World } from '../src/game/world';
 import { bestTie, build, outOfReach, sites, type Style, type Tie } from './planner';
 
@@ -45,7 +47,7 @@ export function plant(s: Session, count: number): void {
 function scatter(s: Session, r: () => number): void {
   const near = { lamp: sites(s, 'lamp', 320), mirror: sites(s, 'mirror', 320), buoy: sites(s, 'buoy', 160) };
   for (let n = 0; n < 12 && r() < 0.85; n++) {
-    const kinds = (['lamp', 'lamp', 'mirror', 'buoy', 'field'] as const).filter((k) => canUse(s, k) && s.oil >= s.rules.cost[k]);
+    const kinds = (['lamp', 'lamp', 'mirror', 'buoy', 'field'] as const).filter((k) => canUse(s, k) && s.oil >= basePrice(s.buildings, k, s.rules));
     if (kinds.length === 0) return;
     const kind = kinds[Math.floor(r() * kinds.length)]!;
     const pool = kind === 'field'
@@ -98,6 +100,14 @@ const KNOT = 0.4;
 const SPENT = 0.3;
 /** Oil and lanterns a keeper wants in hand before letting a ship strike for the pay. */
 const WAGER = { oil: 12, lanterns: 3 };
+
+/** Has the man on the quay still something to pay, or to take, for a ship that touches bottom tonight? */
+export function staked({ map, nightIndex, reports }: Session): boolean {
+  const pledge = map.run?.pledge;
+  if (!pledge || nightIndex >= STOP.nights) return false;
+  const { takes, most } = STOP.advance;
+  return pledge === 'back' ? !forfeit(reports) : reports.reduce((n, r) => n + r.scraped + r.lost, 0) * takes < most;
+}
 
 /** One pointer: sees trouble a few seconds out, reacts late, sometimes picks the wrong ship. */
 export class Hand {
@@ -199,7 +209,7 @@ export class Hand {
 
   /** Where a ship pulled off the rocks pays double: leave one to strike, if she is alone in it and a lamp can surely reach her. */
   private wagers(s: Session, n: Night, risks: readonly { at: Vec2 | null; wager: boolean }[]): boolean {
-    if (n.rules.scraped <= 1 || risks.length !== 1 || n.oil < WAGER.oil || s.lives < WAGER.lanterns) return false;
+    if (n.rules.scraped <= 1 || staked(s) || risks.length !== 1 || n.oil < WAGER.oil || s.lives < WAGER.lanterns) return false;
     const { at, wager } = risks[0]!;
     return wager && at !== null && pickLamp(s.world, n, at)?.clear === true;
   }

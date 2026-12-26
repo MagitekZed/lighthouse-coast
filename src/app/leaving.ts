@@ -15,8 +15,9 @@ export interface Beat {
 
 /** The oil this coast brought in while it was kept, by where it came from. Sources that gave nothing are left out. */
 export const incomeOf = ({ income }: Account): (readonly [string, number])[] => ([
-  ['Paid by ships', income.ships], ['Fields here', income.fields], ['Fields left behind', income.sent], ['Harbour stipend', income.stipend],
-] as const).filter(([, n]) => n > 0);
+  ['Paid by ships', income.ships], ['Fields here', income.fields], ['Fields elsewhere', income.sent], ['Harbour stipend', income.stipend],
+  ['The man on the quay', income.quay],
+] as const).filter(([k, n]) => (k === 'The man on the quay' ? n !== 0 : n > 0));
 
 /** However many ships came home, telling them takes no longer than this. */
 const SHIPS = 1.4;

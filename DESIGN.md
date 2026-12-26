@@ -94,12 +94,24 @@ ships keep their course a little less long each night, so every watch ends. Fift
 Every coast must pass the headless solver before it ships (`npm run solve`).
 
 ## The Long Watch: a run up four coasts
-Four coasts in a fixed order, three nights each: Two Clocks, Yellow Fields, The Blind Side, The
-Equinox. About 35 minutes. Every run is its own year: tides, traffic and arrivals are drawn from its
-seed before it sets out, so nothing can be drawn again.
+Four coasts, three nights each, by a way the keeper chooses. About 35 minutes. Every run is its own
+year: tides, traffic, arrivals and what lies on each road are drawn from its seed before it sets out,
+so nothing can be drawn again.
 
-- **The charts are the campaign's**, with every tool to hand from the first day, no notes and no lamp
-  standing. The first leg has one lane until its last night, when a single ship tries the other. On the
+- **The way forks.** All of it is in sight from the start: two coasts to choose from on each of the
+  first three legs, and one last coast. Either leads on to both of the next. Each shows its chart, its ships and
+  what they pay, the tide and weather of its three nights, and the stop on the road to it.
+
+  | Leg | One way | The other |
+  |---|---|---|
+  | 1 | Two Clocks | First Light |
+  | 2 | Yellow Fields | Watch Island |
+  | 3 | The Blind Side | Haar |
+  | 4 | The Equinox | |
+
+  The two at a fork ask for different building, but neither is the easy one or the rich one.
+- **The charts are the campaign's and Watch Island's**, with every tool to hand from the first day, no notes and no lamp
+  standing. The first leg is the quietest. On the
   second a new lane opens every night. Later legs have more ships, stronger water, gales and fog. A year
   also decides in what order a chart's lanes open. Each first night is the gentlest, and the last night of
   the run is the hardest of all.
@@ -120,13 +132,39 @@ seed before it sets out, so nothing can be drawn again.
   to the end of the run. From the fourth on a coast it is 3 and 1, and neighbours add nothing. With
   track a field costs 13 or 14, so planting pays up to the first day of the third coast. A field
   of an earlier day cannot be sold back. The run's own last dawn comes too late for anything it brings.
-- **No second tries.** A run is saved as it stands, in the middle of a night too, and goes on from
+- **No second tries**, but for one Dream (see Stops). A run is saved as it stands, in the middle of a night too, and goes on from
   that very moment, paused. Opened in two tabs, the one that moved last has the run.
 - **Leaving is a farewell.** The last dawn leads to a sheet that shows the coast by night with your own
   lamps still turning on it, then counts out what sails on, piece by piece, and what stays. It can be
-  skipped. The last night of all gets its dawn report like any other, and then the end: the last coast by
-  night, the run's ships and oil, and the four coasts side by side. A run has its own slot and earns
+  skipped. Then comes the choice of the way on. The last night of all gets its dawn report like any other, and then the end: the last coast by
+  night, the run's ships and oil, and the coasts it called at side by side. A run has its own slot and earns
   nothing in the campaign; the three best that kept a coast are remembered.
+
+### Stops
+One lies on every road between two coasts, three to a run, so choosing a coast also chooses a stop. Two roads
+that part never lead to the same one. Each asks a single question, whose best answer depends on the build and on
+what lies ahead. Prices and terms are always shown before anything is agreed (`STOP` in `tuning.ts`, words in `stops.ts`).
+
+| Stop | It offers |
+|---|---|
+| Slack Water | **Sleep**, and carry one Dream: once, after a night that went badly or that lost the coast, wake on its morning and keep it again. Never the last night of the run. Or **keep watch** for 12 oil. |
+| The Man on the Quay | **Back yourself**: 15 oil now, for 30 if no ship touches bottom on the next coast's first two nights. **Take his advance**: 10 now, and he takes 8 for each ship that does, up to 24. Or sign nothing. |
+| The Seed Ship | **Dress the fields** left behind, so that they send half as much again. Before the last coast instead **sell the harvest**: two thirds, now, of all they would still send. **Buy a planted row**: 15 now for 9 at each of the next two dawns. Or wave her on. |
+
+A harvest cannot be sold early: three fields on the first coast would buy a lighthouse on the second at once.
+
+### The crew
+**The crew learn from what still stands when a coast is left**, and it helps for the rest of the run. Nobody
+picks a trade from a list; it leans the next coast the way the last one was kept.
+
+| Left standing | Trade | What it brings |
+|---|---|---|
+| 3 lighthouses | Lampwrights | The first lens fitted on each coast is free |
+| 2 mirrors | Glaziers | Mirrors need no track |
+| 2 bell buoys | Bellfounders | The first bell buoy on each coast is free |
+| 3 fields | Growers | Each of the first three fields left on a coast sends 3 oil a dawn, not 2 |
+
+Bells are not made cheaper: at about 20 oil a row of them would answer every coast.
 
 ### Gifts
 One gift is taken before the first day and one more at the first dawn of each coast: five a run, out of

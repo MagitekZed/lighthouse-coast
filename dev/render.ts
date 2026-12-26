@@ -68,7 +68,7 @@ const put = (kind: BuildKind, col: number, row: number, facing = 0, lens: LensKi
 
 /** `gifts`: as on a later coast of a run, which arrives with them. */
 function fresh(built = true, weather = 0, map: MapDef = coast, gifts: readonly GiftId[] = []): void {
-  s = newSession({ ...map, nights: map.nights.slice(weather), ...(gifts.length > 0 && { run: { leg: 1, from: map.id, seed: 1, gifts } }) });
+  s = newSession({ ...map, nights: map.nights.slice(weather), ...(gifts.length > 0 && { run: { leg: 1, from: map.id, seed: 1, gifts, crew: [], pledge: null } }) });
   Object.assign(view, { tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null, reach: null, paused: false });
   if (!built) return;
   put('lamp', 8, 5, 1.2);

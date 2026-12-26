@@ -8,7 +8,7 @@ import { clockBearing, isFaint, isLive, makeEmitters, partnersOf, shineAmong, up
 import { holdLight, lashLight, looseLight, makeNight, pickLamp, releaseLight, type Night } from './night';
 import { rng } from './rng';
 import { RULES, type Rules } from './rules';
-import { accountOf, chartOf, giftsOf, leaveCoast, newRun, nextCoast, resumeRun, saveRun, stepRun } from './run';
+import { accountOf, answerStop, chartOf, chooseCoast, choicesOf, giftsOf, leaveCoast, newRun, resumeRun, saveRun, stepRun } from './run';
 import {
   beginDay, canFeed, canUse, handSeconds, hold, lash, lightLamps, newSession, place, quoteAt, reachedByLamp, rehearse, release, remove,
   resumeSession, saveSession, setCounter, setFacing, setLens, step, takeBoon, type Session,
@@ -24,7 +24,7 @@ const w = buildWorld(coast());
 const having = (...ids: GiftId[]): Rules => ids.reduce(withGift, RULES);
 /** A run's coast with these gifts aboard, on water where nothing else is going on. */
 const aboard = (ids: readonly GiftId[], over: Partial<MapDef> = {}): MapDef =>
-  coast({ run: { leg: 1, from: 'test', seed: 5, gifts: ids }, ...over });
+  coast({ run: { leg: 1, from: 'test', seed: 5, gifts: ids, crew: [], pledge: null }, ...over });
 const nightOf = (bs: ReturnType<typeof building>[], rules: Rules, oil = 100, def: NightDef = calm({ ships: [] })): Night =>
   ({ ...makeNight(bs, def, { seed: 1, oil, rules }), arrivals: [{ t: 9999, lane: 0, kind: 'sloop' }] });
 const turnTo = (e: Emitter, t: number): void => { e.bearing = clockBearing(0, t, e.spin); };
@@ -67,11 +67,12 @@ describe('gifts on offer', () => {
 
   it('come before the first day and at the first dawn of every coast: five in a run', () => {
     const run = newRun(3);
+    chooseCoast(run, 0);
     const when: string[] = [];
     const offer = (): void => {
       if (run.session.boons.length === 0) return;
       when.push(`${run.leg}.${run.session.nightIndex} ${run.session.phase}`);
-      expect(run.session.boons).toEqual(offersOf(run.route[0]!.seed, giftsOf(run)));
+      expect(run.session.boons).toEqual(offersOf(run.ways[0]![0]!.seed, giftsOf(run)));
       takeBoon(run.session, run.session.boons[0]!);
     };
     do {
@@ -84,7 +85,8 @@ describe('gifts on offer', () => {
         if (n < 2) beginDay(run.session);
       }
       leaveCoast(run);
-    } while (nextCoast(run));
+      chooseCoast(run, 0);
+    } while (answerStop(run, choicesOf(run).find((c) => c.refusal === null)?.choice ?? 'pass'));
     expect(when).toEqual(['0.0 day', '0.0 dawn', '1.0 dawn', '2.0 dawn', '3.0 dawn']);
     expect(run.accounts.map((a) => a.gifts.length)).toEqual([2, 1, 1, 1]);
     expect(giftsOf(run)).toHaveLength(5);
@@ -92,6 +94,7 @@ describe('gifts on offer', () => {
 
   it('hold up all work until one is taken, and cannot be drawn again by loading the run', () => {
     const run = newRun(8);
+    chooseCoast(run, 0);
     const s = run.session;
     const cell = (() => { for (let k = 0; k < 1000; k++) { const c = at(k % 40, Math.floor(k / 40)); if (!quoteAt(s, 'lamp', c).refusal) return c; } throw new Error('no ground'); })();
     expect(place(s, 'lamp', cell)).toBeNull();
@@ -113,11 +116,17 @@ describe('gifts on offer', () => {
     expect(json(saveRun(again))).toEqual(json(saveRun(run)));
   });
 
+  it('are the same whichever coast the run sets out for', () => {
+    const offers = [0, 1].map((side) => { const run = newRun(8); chooseCoast(run, side); return run.session.boons; });
+    expect(offers[0]).toHaveLength(3);
+    expect(offers[1]).toEqual(offers[0]);
+  });
+
   it('sail on with the crew, and are written in the books of the coast that gave them', () => {
     const run = newRun(5);
-    const { route } = run;
+    chooseCoast(run, 0);
     const books = { ...accountOf(run), gifts: ['hall', 'lash'] as const };
-    const next = chartOf({ route, leg: 1, accounts: [books] });
+    const next = chartOf({ ...run, leg: 1, accounts: [books] });
     expect(next.run!.gifts).toEqual(['hall', 'lash']);
     expect(newSession(next).rules).toMatchObject({ chain: true, lash: true, pay: RUN.pay });
     expect(newSession(next).boons).toEqual([]);
@@ -534,8 +543,8 @@ describe('every gift', () => {
     ['bearings', 'pair', 'counter', 'hall', 'afterglow', 'bells', 'glass', 'lash', 'free', 'blind', 'luck'],
     ['great', 'counter', 'hall', 'afterglow', 'bells', 'free', 'luck'],
   ];
-  const { route } = newRun(4);
-  const legs = route.map((_, leg) => chartOf({ route, leg, accounts: [] }));
+  const { ways } = newRun(4);
+  const legs = ways.flatMap((coasts, leg) => coasts.map((_, i) => chartOf({ ways, path: ways.map(() => i), leg, accounts: [], answers: [] })));
   const chart = (gifts: readonly GiftId[], leg: number): MapDef =>
     ({ ...legs[leg]!, startOil: 500, lives: 99, nights: [legs[leg]!.nights.at(-1)!], run: { ...legs[leg]!.run!, gifts, leg: 1 } });
 
@@ -562,7 +571,7 @@ describe('every gift', () => {
     let said = 0;
     let done = 0;
     let ships = 0;
-    for (let leg = 0; leg < 4; leg++) {
+    for (let leg = 0; leg < legs.length; leg++) {
       const map = chart(gifts, leg);
       const s = newSession(map, 3);
       furnish(s, 11 + leg);

@@ -8,7 +8,7 @@ import { cellAt, worksAt } from '../game/world';
 import { pickLamp } from '../game/night';
 import { CAMPAIGN, LONG_WATCH, mapById } from '../game/maps';
 import * as game from '../game/session';
-import { leaveCoast, newRun, nextCoast, saveRun, stepRun, type Run } from '../game/run';
+import { aheadOf, answerStop, chooseCoast, choicesOf, giveIn, leaveCoast, newRun, saveRun, stepRun, wake, type Run } from '../game/run';
 import { allowedPrint, FIRST_PRINT, type PrintId } from '../themes/prints';
 import { attractSession } from './attract';
 import type { Dresser } from './dresser';
@@ -90,14 +90,17 @@ export class Controller {
       screen: 'title', tool: null, ghost: null, selected: null, hover: null, aiming: false,
       pointer: null, reach: null, paused: false, speed: 1, settings: this.save.settings,
       print: allowedPrint(this.save.settings.print, this.save.progress),
-      run: loadRun(this.slots.run), count: Infinity, choice: null, aside: false, unsaved: false,
+      run: loadRun(this.slots.run), count: Infinity, choice: null, aside: false, fork: null, choosing: false, answer: null, unsaved: false,
     };
   }
 
   readonly actions: Actions = {
     openTitle: () => this.leave('title'),
     openCharts: () => this.leave('charts'),
-    openWatch: () => this.leave('watch'),
+    openWatch: () => {
+      this.leave('watch');
+      this.layOut();
+    },
     playMap: (map) => this.open(map),
     resume: () => {
       if (nextUp(this.save.progress, this.view.run) === 'run') return this.actions.playRun();
@@ -170,20 +173,18 @@ export class Controller {
     newRun: () => {
       this.meetRun();
       this.retire();
-      this.view.run = null;
-      this.takeUp();
-    },
-    giveUpRun: () => {
-      this.retire();
       this.leave('watch');
       this.dropRun();
+      this.layOut();
     },
+    giveUpRun: () => this.actions.newRun(),
     leaveCoast: () => {
       const { run } = this;
       if (!run || !leaveCoast(run)) return;
       // From the last coast there is nowhere to carry anything.
       if (run.stage === 'over') this.remember(run);
       else this.count(this.view.settings.reducedMotion ? Infinity : 0);
+      this.clearOffer();
       this.keep();
       this.audio.play('press');
     },
@@ -192,11 +193,54 @@ export class Controller {
       this.count(Infinity);
       this.audio.play('solved');
     },
-    sailOn: () => {
+    lookAhead: () => {
       const { run } = this;
-      if (!run || this.beats.length > 0 || this.settled < SETTLE || !nextCoast(run)) return;
-      this.begin(run.session);
+      if (run?.stage !== 'leaving' || this.beats.length > 0 || this.settled < SETTLE) return;
+      if (aheadOf(run).length === 1) return this.actions.sailOn();
+      this.view.choosing = true;
       this.settled = 0;
+      this.audio.play('press');
+    },
+    chooseCoast: (i) => {
+      const { run } = this.view;
+      if (!run || this.beats.length > 0 || !aheadOf(run)[i]) return;
+      this.view.fork = i;
+      this.audio.play('press');
+    },
+    sailOn: () => {
+      const { run, fork } = this.view;
+      if (!run || typeof fork !== 'number' || this.beats.length > 0 || this.settled < SETTLE || !chooseCoast(run, fork)) return;
+      this.settled = 0;
+      if (run.stage === 'coast') return this.takeUp();
+      this.clearOffer();
+      this.keep();
+      this.audio.play('press');
+    },
+    chooseAnswer: (id) => {
+      const { run } = this;
+      if (!run || !choicesOf(run).some((c) => c.choice === id && c.refusal === null)) return;
+      this.view.answer = id;
+      this.audio.play('press');
+    },
+    answer: () => {
+      const { run } = this;
+      const { answer } = this.view;
+      if (!run || !answer || this.settled < SETTLE || !answerStop(run, answer)) return;
+      this.settled = 0;
+      this.begin(run.session);
+    },
+    wake: () => {
+      const { run } = this;
+      if (!run || !wake(run)) return;
+      this.settled = 0;
+      this.begin(run.session);
+    },
+    giveIn: () => {
+      const { run } = this;
+      if (!run || !giveIn(run)) return;
+      this.remember(run);
+      this.saveRun();
+      this.audio.play('press');
     },
     tell: (note) => {
       if (this.save.progress.told.includes(note)) return;
@@ -394,6 +438,7 @@ export class Controller {
     if (!this.slots.run.changed) return false;
     const playing = this.run !== null;
     this.view.run = loadRun(this.slots.run);
+    this.clearOffer();
     if (playing) this.leave('title');
     return true;
   }
@@ -435,11 +480,20 @@ export class Controller {
     this.begin(session ?? game.newSession(map, this.seedFor(map)));
   }
 
-  /** The run in progress, at the very moment it was left, or a new one. */
+  /** See that there is a way to look at: the run in progress, or a new one that has not set out. It is saved at once, so it stays as it was drawn. */
+  private layOut(): void {
+    this.meetRun();
+    if (this.view.run) return;
+    this.view.run = newRun(Math.floor(Math.random() * 2 ** 31));
+    this.clearOffer();
+    this.saveRun();
+  }
+
+  /** The run in progress, at the very moment it was left. One that has not set out has a coast to choose first. */
   private takeUp(): void {
     const { view } = this;
     this.meetRun();
-    view.run ??= newRun(Math.floor(Math.random() * 2 ** 31));
+    if (!view.run || view.run.stage === 'setting-out') return this.actions.openWatch();
     this.record(({ progress }) => { progress.last = 'run'; });
     const { session } = view.run;
     // Whoever was holding a lamp when it was saved has let go since.
@@ -449,7 +503,7 @@ export class Controller {
     if (session.phase === 'dusk' || session.phase === 'night') view.paused = true;
   }
 
-  /** A run given up counts for the coasts it kept. One that ended is on record already. */
+  /** A run given up counts for the coasts it kept. One that ended is on record already, and is dropped on leaving it. */
   private retire(): void {
     const { run } = this.view;
     if (run && run.stage !== 'over') this.remember(run);
@@ -512,8 +566,10 @@ export class Controller {
     this.aimDirty = false;
   }
 
+  /** Nothing is marked, of gifts, coasts or answers; but where there is one coast to go to, it is the one. */
   private clearOffer(): void {
-    Object.assign(this.view, { choice: null, aside: false });
+    const { run } = this.view;
+    Object.assign(this.view, { choice: null, aside: false, answer: null, choosing: false, fork: run && aheadOf(run).length === 1 ? 0 : null });
   }
 
   /** Run a build command, with the right sound, and note when it settles the chart. */
@@ -888,6 +944,8 @@ export class Controller {
     if (e.key === 'p' || e.key === 'P') return actions.setPaused(true);
     if (s.boons.length > 0) {
       if (offering(s, view)) this.keyOffer(e, onButton);
+    } else if (this.run && (this.run.stage === 'leaving' || this.run.stage === 'stop')) {
+      this.keyWay(this.run, e, onButton);
     } else if (s.phase === 'day') {
       const kinds = (['lamp', 'mirror', 'buoy', 'field'] as const).filter((k) => game.canUse(s, k));
       const kind = kinds[Number(e.key) - 1];
@@ -917,6 +975,21 @@ export class Controller {
     if (e.key !== 'Enter' || e.repeat || onButton) return;
     if (this.view.aside) this.actions.setAside(false);
     else this.actions.takeGift();
+  }
+
+  /** The same for the way ahead, and for an answer on it. */
+  private keyWay(run: Run, e: KeyboardEvent, onButton: boolean): void {
+    const n = Number(e.key) - 1;
+    const enter = e.key === 'Enter' && !e.repeat && !onButton;
+    if (run.stage === 'leaving') {
+      if (!this.view.choosing) return enter ? this.actions.lookAhead() : undefined;
+      if (aheadOf(run)[n]) this.actions.chooseCoast(n);
+      else if (enter) this.actions.sailOn();
+      return;
+    }
+    const choice = choicesOf(run)[n];
+    if (choice) this.actions.chooseAnswer(choice.choice);
+    else if (enter) this.actions.answer();
   }
 }
 

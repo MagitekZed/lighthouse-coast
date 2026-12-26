@@ -110,11 +110,28 @@ export const RUN = {
   carry: 20,
   /** Paid on leaving: for keeping the coast at all, for each ship home without a scrape, for each lantern lit. */
   commission: { kept: 35, clean: 1, lantern: 5 },
-  /** Oil a dawn from the first `full` fields on a coast and from the rest: while there, and once left behind. */
-  field: { full: 3, here: { first: 4, rest: 3 }, left: { first: 2, rest: 1 } },
+  /** Oil a dawn from the first `full` fields on a coast and from the rest: while there, and once left behind. `growers` is for the first of those left behind, once the crew know how. */
+  field: { full: 3, here: { first: 4, rest: 3 }, left: { first: 2, rest: 1 }, growers: 3 },
   /** How far each night's tide may swing either side of what the coast asks for, degrees. */
   swing: 12,
 } as const;
+
+/** What the stops between the coasts of a run deal in: oil, unless it says otherwise. Their words are in stops.ts. */
+export const STOP = {
+  /** Slack Water: for keeping watch instead of sleeping. */
+  watch: 12,
+  /** The Man on the Quay: how many nights of the next coast he watches, a bet on them, and his money in advance. */
+  nights: 2,
+  back: { stake: 15, wins: 30 },
+  advance: { pays: 10, takes: 8, most: 24 },
+  /** The Seed Ship: shares of what the fields left behind will still send, and a row of hers that sends for two dawns. */
+  sell: 2 / 3,
+  dress: { costs: 1 / 3, adds: 1 / 2 },
+  row: { costs: 15, sends: 9, dawns: 2 },
+} as const;
+
+/** What a crew learns its trades from: how many must stand when a coast is left. */
+export const CREW = { lamp: 3, mirror: 2, buoy: 2, field: 3 } as const;
 
 /** What the gifts of The Long Watch do. Their words are in gifts.ts. */
 export const GIFT = {

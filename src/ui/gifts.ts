@@ -1,13 +1,14 @@
 // The gifts of a run in the interface: the ones held out, the shelf of those taken, and plain lists of them.
-import type { Actions, View } from '../app/view';
+import { runInPlay, type Actions, type View } from '../app/view';
 import type { BoonId } from '../game/endless';
 import { giftOf, GIFTS, type GiftId } from '../game/gifts';
-import { RUN_COASTS } from '../game/maps/run';
-import { giftsOf } from '../game/run';
+import { RUN_LEGS } from '../game/maps/run';
+import { dreaming, giftsOf } from '../game/run';
+import { STOPS } from '../game/stops';
 import type { Session } from '../game/session';
 import { attr, button, differ, h, show, type Part } from './dom';
-import { icon } from './dress';
-import { tomorrowText } from './words';
+import { icon, type IconName } from './dress';
+import { crewText, oathText, tomorrowText } from './words';
 
 type AnyGift = BoonId | GiftId;
 /** Watch Island's gifts have no pictures. */
@@ -26,8 +27,8 @@ export interface Offer {
   update(choice: AnyGift | null): void;
 }
 
-/** The gifts on offer, and the button that takes the one marked. */
-export function offerSheet(s: Readonly<Session>, actions: Actions): Offer {
+/** The gifts on offer, and the button that takes the one marked, with whatever else may be done instead. */
+export function offerSheet(s: Readonly<Session>, actions: Actions, ...instead: HTMLElement[]): Offer {
   const onRun = s.map.run !== undefined;
   const cards = s.boons.map((id, i) => {
     const { name, text } = giftOf(id);
@@ -54,7 +55,7 @@ export function offerSheet(s: Readonly<Session>, actions: Actions): Offer {
         // On a run's first morning the sheet's own heading says it.
         ...(s.phase === 'dawn' ? [h('h3', {}, 'Choose one gift')] : []), ...cards.map((c) => c.el)),
       ...(held.length > 0 ? [giftList(held, 'You hold')] : []),
-      onRun ? h('div', { class: 'decide' }, button('plain', () => actions.setAside(true), 'Look at the chart'), go) : go,
+      onRun ? h('div', { class: 'decide' }, button('plain', () => actions.setAside(true), 'Look at the chart'), ...instead, go) : go,
     ],
     update: mark,
   };
@@ -84,45 +85,65 @@ export function createWaiting(actions: Actions): Part {
 }
 export const waiting = (s: Readonly<Session>, view: Readonly<View>): boolean => s.boons.length > 0 && Boolean(view.aside);
 
-/** One before setting out, and one on every coast. */
-const PEGS = RUN_COASTS.length + 1;
+/** Something that goes with a run: a gift, what the crew brings, or what was agreed on the quay. */
+interface Peg { readonly id: string; readonly icon: IconName; readonly name: string; readonly text: string }
+
+function pegsOf(s: Readonly<Session>, view: Readonly<View>): Peg[] {
+  if (!s.map.run) return [];
+  const { crew } = s.map.run;
+  const run = runInPlay(s, view);
+  const dream = run !== null && dreaming(run);
+  const trades = crewText(crew, heldOn(s));
+  const oath = oathText(s);
+  return [
+    ...heldOn(s).map((id) => ({ id, icon: id, name: GIFTS[id].name, text: GIFTS[id].text })),
+    ...(trades || dream ? [{
+      id: `crew ${trades} ${dream}`, icon: 'crew' as const, name: 'Your crew',
+      text: [trades, dream ? 'They slept at Slack Water: once, after a bad night, you may wake and keep it again.' : ''].filter(Boolean).join(' '),
+    }] : []),
+    ...(oath ? [{ id: `quay ${oath}`, icon: 'quay' as const, name: STOPS.quay.name, text: oath }] : []),
+  ];
+}
+/** A gift before setting out and one on every coast, the crew, and the man on the quay. */
+const PEGS = RUN_LEGS.length + 1 + 2;
 
 export interface Shelf extends Part {
   /** Take the room that every gift of a run would need, or only what those held do. False where there is never any. */
   stretch(full: boolean): boolean;
 }
 
-/** Gifts held, as small pictures. Pointing at one, or pressing it, says what it does. */
+/** What goes with a run, as small pictures. Pointing at one, or pressing it, says what it does. */
 export function createShelf(): Shelf {
   const pegs = h('div', { class: 'pegs' });
   const name = h('strong');
   const does = h('span');
   // The buttons say the same to those who cannot see it.
   const says = h('div', { class: 'paper says', 'aria-hidden': 'true' }, name, does);
-  const el = h('div', { class: 'paper shelf', role: 'group', 'aria-label': 'Gifts you hold' }, pegs, says);
+  const el = h('div', { class: 'paper shelf', role: 'group', 'aria-label': 'What you carry' }, pegs, says);
   const showSays = show(says);
   /** Pressed, so it stays until something else is. */
-  let pinned: GiftId | null = null;
-  const say = (id: GiftId | null): void => {
-    showSays(id !== null);
-    if (!id) return;
-    name.textContent = GIFTS[id].name;
-    does.textContent = GIFTS[id].text;
+  let pinned: Peg | null = null;
+  const say = (p: Peg | null): void => {
+    showSays(p !== null);
+    if (!p) return;
+    name.textContent = p.name;
+    does.textContent = p.text;
   };
-  const pin = (id: GiftId | null): void => say((pinned = id));
-  const peg = (id: GiftId): HTMLElement => {
-    const b = button('tool', () => pin(pinned === id ? null : id), icon(id));
-    b.setAttribute('aria-label', `${GIFTS[id].name}. ${GIFTS[id].text}`);
-    b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') say(id); });
+  const pin = (p: Peg | null): void => say((pinned = p));
+  const peg = (p: Peg): HTMLElement => {
+    const b = button('tool', () => pin(pinned === p ? null : p), icon(p.icon));
+    b.setAttribute('aria-label', `${p.name}. ${p.text}`);
+    b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') say(p); });
     b.addEventListener('pointerleave', () => say(pinned));
-    b.addEventListener('focus', () => { if (b.matches(':focus-visible')) say(id); });
+    b.addEventListener('focus', () => { if (b.matches(':focus-visible')) say(p); });
     b.addEventListener('blur', () => say(pinned));
     return b;
   };
   window.addEventListener('pointerdown', (e) => { if (pinned && !(e.target instanceof Node && pegs.contains(e.target))) pin(null); }, { capture: true });
-  const hang = differ<string>((v) => {
+  let held: readonly Peg[] = [];
+  const hang = differ<string>(() => {
     pin(null);
-    pegs.replaceChildren(...v.split(' ').filter(Boolean).map((id) => peg(id as GiftId)));
+    pegs.replaceChildren(...held.map(peg));
   });
   const visible = show(el);
   let onRun = false;
@@ -136,10 +157,10 @@ export function createShelf(): Shelf {
       el.hidden = pegs.children.length === 0;
       return true;
     },
-    update(s) {
+    update(s, view) {
       onRun = s.map.run !== undefined;
-      const held = heldOn(s);
-      hang(held.join(' '));
+      held = pegsOf(s, view);
+      hang(held.map((p) => p.id).join('|'));
       visible(held.length > 0);
     },
   };

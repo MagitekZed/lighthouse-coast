@@ -8,7 +8,7 @@ import type { SimEvent } from '../game/types';
 import { bearingsFrom, courseLine, Effects, handPose } from './sailing';
 
 const night = (gifts: readonly GiftId[], ...lamps: [col: number, facing: number][]): Session => {
-  const s = newSession(coast({ run: { leg: 1, from: 'test', seed: 5, gifts } }));
+  const s = newSession(coast({ run: { leg: 1, from: 'test', seed: 5, gifts, crew: [], pledge: null } }));
   for (const [col, facing] of lamps) place(s, 'lamp', at(col, 5), facing);
   lightLamps(s);
   until(s, 'night');

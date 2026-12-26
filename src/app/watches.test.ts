@@ -1,4 +1,4 @@
-import { leaveCoast, newRun, nextCoast, stepRun } from '../game/run';
+import { answerStop, chooseCoast, choicesOf, leaveCoast, newRun, stepRun } from '../game/run';
 import { isBest, watchOf, WATCHES_KEPT, withWatch, type Watch } from './watches';
 
 const w = (coasts: number, home: number, lost = 0): Watch => ({ coasts, home, lost });
@@ -19,12 +19,15 @@ describe('the record of watches', () => {
   });
   it('counts a coast from its last dawn on, whether or not it has been left', () => {
     const run = newRun(1);
+    chooseCoast(run, 0);
     expect(watchOf(run)).toEqual(w(0, 0));
     run.session.phase = 'won';
     expect(watchOf(run)).toEqual(w(1, 0));
     leaveCoast(run);
     expect(watchOf(run)).toEqual(w(1, 0));
-    nextCoast(run);
+    chooseCoast(run, 0);
+    expect(watchOf(run)).toEqual(w(1, 0));
+    answerStop(run, choicesOf(run).at(-1)!.choice);
     expect(watchOf(run)).toEqual(w(1, 0));
     run.session.lives = 0;
     run.session.phase = 'lost';

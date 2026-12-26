@@ -3,8 +3,8 @@
 import { LANDFALL, type Progress, type View } from '../app/view';
 import type { Session } from '../game/session';
 import type { Building, HintDef } from '../game/types';
-import { RUN_COASTS } from '../game/maps/run';
-import { RUN } from '../game/tuning';
+import { RUN_LEGS } from '../game/maps/run';
+import { CREW, RUN } from '../game/tuning';
 import { inWords, UNSAVED } from './words';
 
 export interface RunNote extends HintDef {
@@ -21,7 +21,7 @@ export const landing = (s: Readonly<Session>, view: Readonly<View>, until = LAND
 
 const last = (s: Readonly<Session>): boolean => s.nightIndex === s.map.nights.length - 1;
 /** There is nowhere to sail to from the last coast. */
-const moving = (s: Readonly<Session>, view: Readonly<View>): boolean => s.map.run!.leg < (view.run?.route.length ?? 0) - 1;
+const moving = (s: Readonly<Session>): boolean => s.map.run!.leg < RUN_LEGS.length - 1;
 const { here, left } = RUN.field;
 const kept = (progress: Readonly<Progress>, ...coasts: string[]): boolean => coasts.some((id) => progress.marks[id]?.kept);
 
@@ -60,11 +60,12 @@ export const RUN_NOTES: readonly RunNote[] = [
   {
     id: 'fields', night: 0, when: 'day',
     text: `A field gives ${here.first} oil every dawn while you are here, and ${left.first} after you sail on, until the watch ends. The sooner it is planted, the more it brings.`,
-    due: (s, view) => view.tool === 'field' && moving(s, view) && s.buildings.filter((b) => b.kind === 'field').length < RUN.field.full,
+    // Whoever has growers has left three already.
+    due: (s, view) => view.tool === 'field' && moving(s) && !s.map.run!.crew.includes('growers') && s.buildings.filter((b) => b.kind === 'field').length < RUN.field.full,
   },
   {
     id: 'late', night: 0, when: 'day', text: 'The watch ends on this coast. A field planted here will not earn back its price.',
-    due: (s, view) => view.tool === 'field' && !moving(s, view),
+    due: (s, view) => view.tool === 'field' && !moving(s),
   },
   {
     id: 'great', night: 0, when: 'day',
@@ -74,16 +75,22 @@ export const RUN_NOTES: readonly RunNote[] = [
   {
     id: 'carry', night: 0, when: 'day',
     text: `Tonight is the last night here. All that the dawn brings sails on with you, but only ${RUN.carry} of the oil you keep back.`,
-    due: (s, view) => last(s) && moving(s, view) && s.oil > RUN.carry,
+    due: (s) => last(s) && moving(s) && s.oil > RUN.carry,
   },
   {
     id: 'end', night: 0, when: 'day', text: 'Tonight ends the watch. Oil left over is worth nothing after it.',
-    due: (s, view) => last(s) && !moving(s, view),
+    due: (s) => last(s) && !moving(s),
   },
   {
     id: 'behind', night: 0, when: 'day',
-    text: `You keep this coast for ${inWords(RUN_COASTS[0]!.nights.length).toLowerCase()} nights. Whatever you build stays here when you sail on.`,
+    text: `You keep this coast for ${inWords(RUN_LEGS[0]![0]!.nights.length).toLowerCase()} nights. Whatever you build stays here when you sail on.`,
     due: (s) => s.nightIndex === 0 && (s.buildings.length === 0 || s.rules.greatLight),
+  },
+  {
+    id: 'crew', night: 0, when: 'day',
+    text: `The crew learn from what stands when you leave: ${CREW.lamp} lighthouses, ${CREW.mirror} mirrors, ${CREW.buoy} bell buoys or ${CREW.field} fields each teach them a trade for the rest of the watch.`,
+    // With the great light there will never be three lighthouses.
+    due: (s) => s.nightIndex === 1 && moving(s) && s.map.run!.crew.length === 0 && !s.rules.greatLight,
   },
   {
     id: 'blind', night: 0, when: 'day',

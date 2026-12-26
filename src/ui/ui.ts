@@ -82,10 +82,10 @@ export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2
         landfall.update(session, view, progress);
       }
       measure(view.screen !== 'play' ? '' : `${session.map.id} ${root.dataset['theme']} ${window.innerWidth} ${window.innerHeight}`);
-      for (const part of [report, title, charts, watch]) part.update(session, view, progress);
-      // A closing dialog hands focus back, so the page must stop being inert first.
+      // A sheet that opens takes focus, and a closing dialog hands it back, so the page must stop being inert first.
       const modal = covered() || paused;
       if (!modal) block(false);
+      for (const part of [report, title, charts, watch]) part.update(session, view, progress);
       if (!printsOpen) blockSettings(false);
       pause.update(session, view, progress);
       settings.update(session, view, progress);

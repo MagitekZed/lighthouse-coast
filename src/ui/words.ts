@@ -5,19 +5,23 @@ import type { Quote } from '../game/build';
 import { RULES, type Rules } from '../game/rules';
 import { handSeconds, type NightReport, type Session } from '../game/session';
 import { partnersOf } from '../game/light';
-import { sentBy, summaryOf, type Account, type Run } from '../game/run';
+import { sentBy, summaryOf, tradeOf, type Account, type Run } from '../game/run';
+import { TRADES, type TradeId } from '../game/crew';
+import type { GiftId } from '../game/gifts';
+import { askable, forfeit } from '../game/stops';
 import type { Watch } from '../app/watches';
-import { REFUSAL_TEXT } from '../game/build';
+import { basePrice, needsTrack, REFUSAL_TEXT } from '../game/build';
 import { seaOf } from '../game/night';
-import { RUN, TAU } from '../game/tuning';
-import { RUN_COASTS } from '../game/maps/run';
+import { RUN, STOP, TAU } from '../game/tuning';
+import { RUN_LEGS, type Leg } from '../game/maps/run';
 
 export const BUILD_ORDER: readonly BuildKind[] = ['lamp', 'mirror', 'buoy', 'field'];
 export const BUILD_NAME: Readonly<Record<BuildKind, string>> = {
   lamp: 'Lighthouse', mirror: 'Mirror', buoy: 'Bell buoy', field: 'Colza field',
 };
 /** As the build tray says it. */
-export const priceText = (kind: BuildKind, { cost }: Rules): string => `${cost[kind]}${kind === 'buoy' ? '' : ' + track'}`;
+export const priceText = (kind: BuildKind, rules: Rules, built: readonly Building[] = []): string =>
+  `${basePrice(built, kind, rules) || 'free'}${needsTrack(kind, rules) ? ' + track' : ''}`;
 export const LENS_NAME: Readonly<Record<LensKind, string>> = { standard: 'Plain lens', twin: 'Twin lens', long: 'Long lens' };
 export const LENS_TEXT: Readonly<Record<LensKind, string>> = {
   standard: 'One beam',
@@ -125,10 +129,11 @@ export function burnText(need: number, oil: number, lamps: number): string {
 export function quoteText(q: Quote): string {
   if (q.refusal === 'oil') return `${REFUSAL_TEXT.oil}, this costs ${q.cost}`;
   if (q.refusal) return REFUSAL_TEXT[q.refusal];
+  if (q.cost === 0) return 'Free';
   return `${q.cost} oil${q.jetty ? ' with a jetty' : q.newTrack > 0 ? ' with track' : ''}`;
 }
 
-export const coastText = (leg: number): string => `Coast ${leg + 1} of ${RUN_COASTS.length}`;
+export const coastText = (leg: number): string => `Coast ${leg + 1} of ${RUN_LEGS.length}`;
 export function nightText({ map, nightIndex }: Pick<Session, 'map' | 'nightIndex'>): string {
   const night = `ight ${nightIndex + 1}${map.endless ? '' : ` of ${map.nights.length}`}`;
   return map.run ? `${coastText(map.run.leg)}, n${night}` : `N${night}`;
@@ -152,8 +157,8 @@ export function dawnText(r: NightReport, relit: boolean, lives: number, share = 
 /** What a dawn brings in, in the order it is counted. */
 export function takingsOf(s: Pick<Session, 'map'>, r: NightReport): (readonly [string, number])[] {
   if (!s.map.run) return [['Paid by ships', r.earned], ['From the fields', r.harvest], ['Harbour stipend', r.stipend]];
-  return ([['Paid by ships', r.earned], ['Fields here', r.harvest], ['Fields left behind', r.sent], ['Harbour stipend', r.stipend]] as const)
-    .filter(([k, n]) => n > 0 || !k.startsWith('Fields'));
+  return ([['Paid by ships', r.earned], ['Fields here', r.harvest], ['Fields elsewhere', r.sent], ['Harbour stipend', r.stipend], ['The man on the quay', r.quay]] as const)
+    .filter(([k, n]) => n !== 0 || !/^(Fields|The man)/.test(k));
 }
 
 export const SHIP_ORDER: readonly ShipKind[] = ['sloop', 'packet', 'freighter'];
@@ -171,11 +176,10 @@ const list = (parts: readonly string[]): string =>
 
 /** What a run is, before the first one. */
 export const RUN_TERMS: readonly string[] = [
-  `${inWords(RUN_COASTS.length)} coasts, one after another, ${inWords(RUN_COASTS[0]!.nights.length).toLowerCase()} nights on each. About 35 minutes.`,
-  `What you build stays behind. The last dawn's oil sails on with you, and up to ${RUN.carry} that you kept back. The harbour pays you for the coast.`,
-  'You choose a gift before the first day, and one more after the first night on each coast.',
-  `Every coast gives you ${inWords(RUN.lanterns).toLowerCase()} fresh lanterns. Lose them all and the watch is over.`,
-  'No night can be played again, but you can stop at any moment and carry on later.',
+  `${inWords(RUN_LEGS.length)} coasts, ${inWords(RUN_LEGS[0]![0]!.nights.length).toLowerCase()} nights on each, by a way you choose. About 35 minutes. You can stop at any moment and carry on later.`,
+  `What you build stays behind, but the crew learn from it. The last dawn's oil sails on with you, up to ${RUN.carry} that you kept back, and what the harbour pays you.`,
+  'You take a gift before the first day, and one more after the first night on each coast.',
+  `Every coast gives you ${inWords(RUN.lanterns).toLowerCase()} fresh lanterns. Lose them all and the watch is over: a night can be kept again only if the crew has slept at Slack Water.`,
 ];
 
 export const UNSAVED = 'This browser is not saving. Closing the page ends the watch.';
@@ -183,11 +187,12 @@ export const UNSAVED = 'This browser is not saving. Closing the page ends the wa
 /** Where a run stands, in a few words. */
 export function standing({ stage, leg, session }: Readonly<Run>): string {
   if (stage === 'over') return 'The Long Watch has ended';
-  return `The Long Watch, coast ${leg + 1}${stage === 'leaving' ? ' is kept' : `, night ${session.nightIndex + 1}`}`;
+  if (stage === 'setting-out') return 'The Long Watch, not yet begun';
+  return `The Long Watch, coast ${leg + 1}${stage === 'coast' ? `, night ${session.nightIndex + 1}` : ' is kept'}`;
 }
 
 export const watchText = (w: Watch): string =>
-  `${w.coasts === RUN_COASTS.length ? `all ${w.coasts} coasts` : plural(w.coasts, 'coast')} kept, ${plural(w.home, 'ship')} home`;
+  `${w.coasts === RUN_LEGS.length ? `all ${w.coasts} coasts` : plural(w.coasts, 'coast')} kept, ${plural(w.home, 'ship')} home`;
 
 /** Said on leaving a coast. */
 export function farewellText(a: Account): string {
@@ -200,22 +205,57 @@ const PLURAL: Readonly<Record<BuildKind, readonly [string, string]>> = {
   lamp: ['lighthouse', 'lighthouses'], mirror: ['mirror', 'mirrors'], buoy: ['bell buoy', 'bell buoys'], field: ['field', 'fields'],
 };
 /** What is left on a coast, and what becomes of it. */
-export function behindText(a: Account, built: readonly { readonly kind: BuildKind }[]): string[] {
+export function behindText(a: Account, built: readonly { readonly kind: BuildKind }[], crew: readonly TradeId[] = a.crew): string[] {
   const count = (k: BuildKind): number => built.filter((b) => b.kind === k).length;
   const kinds = BUILD_ORDER.filter((k) => k !== 'field' && count(k) > 0).map((k) => plural(count(k), ...PLURAL[k]));
   const only = built.filter((b) => b.kind !== 'field').length === 1;
   return [
     ...(kinds.length > 0 ? [`Your ${list(kinds).replace(/^1 /, '')} ${only ? 'stays' : 'stay'} to keep this coast.`] : []),
-    ...(a.fields > 0 ? [`${a.fields === 1 ? 'The field goes' : `The ${a.fields} fields go`} on sending you ${sentBy(a.fields)} oil every dawn.`] : []),
+    ...(a.fields > 0 ? [`${a.fields === 1 ? 'The field goes' : `The ${a.fields} fields go`} on sending you ${sentBy(a.fields, crew)} oil every dawn.`] : []),
     ...(a.unspent > a.carried ? [`${a.unspent - a.carried} oil stays on the quay. Only ${RUN.carry} of what you kept back can sail.`] : []),
   ];
+}
+
+/** Trades the crew has learnt, and what each is good for. */
+export const crewText = (crew: readonly TradeId[], gifts: readonly GiftId[]): string => crew
+  // The great light takes no other lens.
+  .filter((id) => id !== 'lampwrights' || !gifts.includes('great')).map((id) => `${TRADES[id].name}: ${TRADES[id].text.charAt(0).toLowerCase()}${TRADES[id].text.slice(1)}`).join(' ');
+
+/** What a leg's ships would bring. */
+export function tradeText(leg: Leg): string {
+  const { ships, oil } = tradeOf(leg);
+  return `${plural(ships, 'ship')}, up to ${oil} oil`;
+}
+/** Tide and weather of a coast's nights. */
+export const nightsText = (nights: readonly NightDef[]): string => nights.map((n, i) =>
+  `Night ${i + 1}: ${plural(n.ships.reduce((a, c) => a + c.count, 0), 'ship')}, ${tideText(n).toLowerCase()}, ${n.weather === 'clear' ? 'clear air' : n.weather}.`).join(' ');
+
+type Watched = Pick<Session, 'map' | 'reports' | 'nightIndex'>;
+/** What stands between the keeper and the man on the quay, as long as it does. */
+export function oathText({ map, reports }: Watched): string | null {
+  const { back, advance, nights } = STOP;
+  if (reports.length >= nights) return null;
+  if (map.run?.pledge === 'back') {
+    return forfeit(reports) ? null : `He pays you ${back.wins} oil if no ship touches bottom on this coast's first ${inWords(nights).toLowerCase()} nights.`;
+  }
+  if (map.run?.pledge !== 'advance') return null;
+  const left = askable(reports);
+  return left <= 0 ? null : `At this coast's first ${inWords(nights).toLowerCase()} dawns he takes ${advance.takes} oil for each ship that touched bottom, ${left < advance.most ? `and ${left} more` : left} at most.`;
+}
+/** What a dawn has settled with him, or left open. */
+export function pledgeText(s: Watched): string | null {
+  if (s.map.run?.pledge !== 'back' || s.nightIndex >= STOP.nights) return null;
+  const { back, nights } = STOP;
+  const before = s.reports.slice(0, -1);
+  if (forfeit(s.reports)) return forfeit(before) ? null : `A ship touched bottom, so the man on the quay keeps your ${back.stake} oil.`;
+  return s.nightIndex === nights - 1 ? `The man on the quay pays you ${back.wins} oil.` : `One more night without a scrape, and the man on the quay pays you ${back.wins} oil.`;
 }
 
 /** The end of a run, in a sentence or two. */
 export function endText(run: Readonly<Run>): string {
   const { won, home, nights, lost } = summaryOf(run);
   const { session: s, leg } = run;
-  if (won) return `${inWords(run.route.length)} coasts, ${nights} nights, and ${plural(home, 'ship')} home by your light${lost === 0 ? '. Not one was lost.' : '.'}`;
+  if (won) return `${inWords(run.ways.length)} coasts, ${nights} nights, and ${plural(home, 'ship')} home by your light${lost === 0 ? '. Not one was lost.' : '.'}`;
   const kept = leg === 0 ? '' : `You kept ${plural(leg, 'coast')} before it. `;
   const toll = plural(s.reports.at(-1)?.lost ?? 0, 'ship');
   return `The last lantern went out at ${s.map.name} on night ${s.nightIndex + 1}, which took ${toll}. ${kept}The next watch will have other tides.`;

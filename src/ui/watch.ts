@@ -1,20 +1,20 @@
 // The Long Watch before it sails, or while it waits: what it is, the coasts ahead and the best so far.
 import type { Actions } from '../app/view';
-import { giftsOf, type Run } from '../game/run';
+import { giftsOf, purseOf, type Run } from '../game/run';
 import type { GiftId } from '../game/gifts';
 import { CAMPAIGN } from '../game/maps';
 import { attr, button, differ, h, show, sureButton, text, type Part } from './dom';
 import { giftList } from './gifts';
 import { landing } from './notes';
-import { route } from './route';
-import { coastText, plural, RUN_TERMS, watchText } from './words';
+import { marked, way, type Way } from './route';
+import { coastText, crewText, plural, RUN_TERMS, watchText } from './words';
 
 export function createWatch(actions: Actions): Part {
   const terms = h('ul', { class: 'terms' }, ...RUN_TERMS.map((t) => h('li', {}, t)));
   const where = h('p', { class: 'sentence' });
   const gifts = h('div');
   const coasts = h('div', { class: 'coasts' });
-  const go = button('primary', () => actions.playRun());
+  const go = button('primary', () => { if (waiting?.stage === 'setting-out') actions.sailOn(); else actions.playRun(); });
   const over = sureButton('Start over', 'Press again to end this watch and begin another', () => actions.newRun());
   const best = h('ol', { class: 'watches' });
   const record = h('section', { class: 'record', 'aria-label': 'Best watches' }, h('h2', {}, 'Best watches'), best);
@@ -30,36 +30,53 @@ export function createWatch(actions: Actions): Part {
   const [showTerms, showWhere, showOver, showRecord, showLesson] = parts as [typeof visible, typeof visible, typeof visible, typeof visible, typeof visible];
   const setBest = differ<string>((v) => { best.replaceChildren(...v.split('|').map((w) => h('li', {}, w.charAt(0).toUpperCase() + w.slice(1)))); });
   const setGifts = differ<string>((v) => gifts.replaceChildren(...(v ? [giftList(v.split(' ') as GiftId[], 'Gifts aboard')] : [])));
-  let open = false;
+  /** The run on show while this is open. */
+  let shown: number | null | undefined;
   let waiting: Readonly<Run> | null = null;
-  const draw = differ<string | null>(() => coasts.replaceChildren(route(waiting)));
+  let map: Way | null = null;
+  const draw = differ<string | null>(() => {
+    // Between two coasts the way on is chosen on the sheet that asks for it, not here.
+    map = waiting && way(waiting, waiting.stage === 'setting-out' ? (i) => actions.chooseCoast(i) : null);
+    coasts.replaceChildren(...(map ? [map.el] : []));
+  });
+  const crew = h('p', { class: 'crew' });
+  const setCrew = text(crew);
+  gifts.after(crew);
   return {
     el,
     update(_s, view, progress) {
       const now = view.screen === 'watch';
       visible(now);
       if (!now) over.reset();
-      const opening = now && !open;
-      open = now;
-      if (!now) return;
       const { run } = view;
+      // A new run in place of the old takes away the button that asked for it.
+      const seed = now ? run?.seed ?? null : undefined;
+      const opening = now && seed !== shown;
+      shown = seed;
+      if (!now) return;
       waiting = run;
+      const fresh = !run || run.stage === 'setting-out';
+      const first = run && marked(run, view.fork);
       draw(run && `${run.seed} ${run.stage} ${run.leg} ${run.session.nightIndex}`);
-      showTerms(run === null);
-      showWhere(run !== null);
-      showOver(run !== null && run.stage !== 'over');
-      setGifts(run ? giftsOf(run).join(' ') : '');
-      setGo(!run ? 'Begin the watch' : run.stage === 'over' ? 'See how it ended' : 'Carry on the watch');
-      if (run) {
+      map?.mark(view.fork ?? null);
+      showTerms(fresh);
+      showWhere(!fresh);
+      showOver(!fresh && run.stage !== 'over');
+      setGifts(fresh ? '' : giftsOf(run).join(' '));
+      setCrew(fresh || run.accounts.length === 0 ? '' : crewText(run.accounts.flatMap((a) => a.crew), giftsOf(run)));
+      crew.hidden = crew.textContent === '';
+      setGo(fresh ? (first ? `Begin at ${first}` : 'Choose your first coast') : run.stage === 'over' ? 'See how it ended' : 'Carry on the watch');
+      go.disabled = fresh && !first;
+      if (!fresh) {
         const { session: s } = run;
-        setWhere(run.stage === 'leaving' ? `${s.map.name} is kept. The boat is loaded and ready to sail on.`
+        setWhere(run.stage === 'leaving' || run.stage === 'stop' ? `${s.map.name} is kept. The boat is loaded with ${purseOf(run)} oil and ready to sail on.`
           : run.stage === 'over' ? 'This watch has ended.'
           : `Your watch waits at ${s.map.name}, night ${s.nightIndex + 1} of ${s.map.nights.length}, with ${Math.floor(s.oil)} oil and ${plural(s.lives, 'lantern')}.`);
       }
       showRecord(progress.watches.length > 0);
       setBest(progress.watches.map(watchText).join('|'));
-      showLesson(run === null && progress.watches.length === 0 && !progress.marks[CAMPAIGN[0]!.id]?.kept);
-      if (opening) go.focus();
+      showLesson(fresh && progress.watches.length === 0 && !progress.marks[CAMPAIGN[0]!.id]?.kept);
+      if (opening) (go.disabled ? coasts.querySelector<HTMLElement>('button') : go)?.focus();
     },
   };
 }

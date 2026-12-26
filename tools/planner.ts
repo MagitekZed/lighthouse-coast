@@ -13,7 +13,7 @@ import { makeShip, nextFix, takeBearings } from '../src/game/ships';
 import { earshotOf } from '../src/game/signals';
 import { makeNight, nightOver, seaOf, stepNight } from '../src/game/night';
 import { forecastNight, type Forecast } from '../src/game/forecast';
-import { quote, siteRefusal, trackCells, trackPrice } from '../src/game/build';
+import { basePrice, needsTrack, quote, siteRefusal, trackCells, trackPrice } from '../src/game/build';
 import { canUse, place, reachedByLamp, setCounter, setFacing, setLens, type Session } from '../src/game/session';
 import { cellCentre, cellIndex, cellsOf, hazardDistance, laneAt, worksAt, type World } from '../src/game/world';
 
@@ -443,6 +443,9 @@ function tricksOf({ pairReach, counterTurn, crossFix, chain, wakes, lash }: Rule
 /** How often the search tries one of those. */
 const TRICK = 0.15;
 
+/** Enough of a building to ask the game about. */
+const asBuilt = (b: Item): Building => ({ ...b, id: 0, x: 0, y: 0, path: [], jetty: false, paid: 0, builtOn: 0, fuelled: true });
+
 /** Anneal, build the best plan found, and return the trouble it expects. */
 function search(s: Session, style: Style, r: () => number, berth: number, forget: number): number {
   const w = s.world;
@@ -459,13 +462,23 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
   const track = trackDistance(w, s.buildings);
   const old = new Map(s.buildings.map((b) => [b.id, b]));
 
-  const cost = (items: readonly Item[]): number => items.reduce((sum, b) => {
-    const was = b.id === null ? undefined : old.get(b.id);
-    if (was) return sum + Math.max(0, LENS[b.lens].cost - LENS[was.lens].cost);
-    const squares = track.get(cellIndex(b.cell));
-    const lay = b.kind === 'buoy' ? 0 : squares === undefined ? JETTY_COST : trackPrice(squares);
-    return sum + s.rules.cost[b.kind] + lay + LENS[b.lens].cost;
-  }, 0);
+  const gratis = s.rules.firstLens && !s.buildings.some((b) => b.freeLens);
+  const cost = (items: readonly Item[]): number => {
+    // The crew's free lens and bell go to the first that asks for one, and so in the order things are built below.
+    let lens = gratis;
+    let bells = s.buildings;
+    return items.reduce((sum, b) => {
+      const was = b.id === null ? undefined : old.get(b.id);
+      const fitted = lens && b.lens !== 'standard' && (was?.lens ?? 'standard') === 'standard' ? 0 : LENS[b.lens].cost;
+      if (fitted < LENS[b.lens].cost) lens = false;
+      if (was) return sum + Math.max(0, fitted - LENS[was.lens].cost);
+      const squares = track.get(cellIndex(b.cell));
+      const lay = !needsTrack(b.kind, s.rules) ? 0 : squares === undefined ? JETTY_COST : trackPrice(squares);
+      const base = basePrice(bells, b.kind, s.rules);
+      if (b.kind === 'buoy' && base === 0) bells = [...bells, asBuilt(b)];
+      return sum + base + lay + fitted;
+    }, 0);
+  };
   const burn = (items: readonly Item[]): number =>
     Math.max(0, items.reduce((n, b) => n + (b.kind === 'lamp' ? LENS[b.lens].upkeep : 0), 0) - s.rules.upkeepOff);
   const legal = (items: readonly Item[], b: Item): boolean => items.every((o) => o === b
@@ -534,7 +547,7 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
     if (lampCount > mostLamps && lampCount > now.filter((b) => b.kind === 'lamp').length) continue;
     if (!next.every((b) => b.id !== null || legal(next, b))) continue;
     // Whatever else the game says about buoys (it costs nothing to ask).
-    const bells = next.filter((b) => b.kind === 'buoy').map((b) => ({ ...b, id: 0, x: 0, y: 0, path: [], jetty: false, paid: 0, builtOn: 0, fuelled: true }));
+    const bells = next.filter((b) => b.kind === 'buoy').map(asBuilt);
     if (bells.some((b, i) => next.length > now.length && quote(w, bells.slice(0, i), Infinity, 'buoy', b.cell).refusal)) continue;
     const spend = cost(next);
     if (spend > 0 && spend + burn(next) + style.reserve > s.oil) continue;

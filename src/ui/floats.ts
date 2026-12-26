@@ -2,7 +2,7 @@
 // and the margin hints. All of them stay between the top and bottom furniture.
 import type { Actions, Box, Ghost, ScreenPoint, View } from '../app/view';
 import { handleReach, runInPlay } from '../app/view';
-import { sentBy } from '../game/run';
+import { lastLeg, sentBy } from '../game/run';
 import type { Building, Cell, HintDef, HintWhen, LensKind, Vec2 } from '../game/types';
 import type { Mark } from '../game/forecast';
 import type { Night } from '../game/night';
@@ -118,9 +118,10 @@ function matches(s: Readonly<Session>, g: Ghost): boolean {
 
 function leftBy(s: Readonly<Session>, view: Readonly<View>, b: Building): number {
   const run = runInPlay(s, view);
-  if (b.kind !== 'field' || !run || run.leg === run.route.length - 1) return 0;
+  if (b.kind !== 'field' || !run || lastLeg(run)) return 0;
   const nth = s.buildings.filter((x) => x.kind === 'field').indexOf(b);
-  return sentBy(nth + 1) - sentBy(nth);
+  const { crew } = s.map.run!;
+  return sentBy(nth + 1, crew) - sentBy(nth, crew);
 }
 
 function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout): Boxed {

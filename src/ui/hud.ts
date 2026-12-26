@@ -2,6 +2,7 @@
 import { runInPlay, type Actions, type Panel, type View } from '../app/view';
 import type { Session } from '../game/session';
 import type { Weather } from '../game/types';
+import { basePrice } from '../game/build';
 import { canUse, DAWN_READY, handSeconds, nightUpkeep } from '../game/session';
 import { createShelf, createWaiting, waiting } from './gifts';
 import { FIX_TIME } from '../game/tuning';
@@ -104,8 +105,8 @@ function tray(actions: Actions): Part {
           i.shortcut(String(n));
         }
         i.pressed(String(view.tool === i.kind));
-        i.cost(priceText(i.kind, s.rules));
-        i.poor(String(s.oil < s.rules.cost[i.kind]));
+        i.cost(priceText(i.kind, s.rules, s.buildings));
+        i.poor(String(s.oil < basePrice(s.buildings, i.kind, s.rules)));
       }
     },
   };

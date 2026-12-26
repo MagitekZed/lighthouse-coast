@@ -2,22 +2,25 @@
 // told one piece at a time. What is told when is decided in src/app/leaving.ts.
 import type { Actions } from '../app/view';
 import { incomeOf, toldBy, type Part } from '../app/leaving';
-import { giftsOf, type Account, type Run } from '../game/run';
-import { RUN_COASTS } from '../game/maps/run';
+import { aheadOf, crewOf, giftsOf, type Account, type Run } from '../game/run';
+import { planOf } from '../game/maps/run';
+import { STOPS } from '../game/stops';
+import { TRADES } from '../game/crew';
 import { button, differ, h, text } from './dom';
 import { icon, lantern } from './dress';
 import { giftList } from './gifts';
-import { stopSketch } from './route';
+import { legSketch } from './route';
 import { keepsake } from './sketch';
-import { behindText, coastText, farewellText, plural } from './words';
+import { behindText, crewText, farewellText, plural } from './words';
 
 export interface LeavingSheet { readonly parts: HTMLElement[]; update(count: number): void }
 
-const gain = (n: number): string => `+${n}`;
+const gain = (n: number): string => (n < 0 ? `−${-n}` : `+${n}`);
 
 export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): LeavingSheet {
   const { session: s } = run;
-  const next = RUN_COASTS[run.leg + 1]!.chart;
+  const legs = aheadOf(run);
+  const only = legs.length === 1 ? planOf(legs[0]!.coast).chart : null;
   const steps: ((told: Readonly<Record<Part, number>>) => void)[] = [];
   /** A line that waits, faint, until its part has been told so many times. */
   const line = <T extends HTMLElement>(el: T, part: Part, nth = 1): T => {
@@ -39,9 +42,10 @@ export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): 
   const income = h('dl', { class: 'takings' }, ...incomeOf(a).map(([label, n], i) => line(h('div', {}, h('dt', {}, label), h('dd', {}, gain(n))), 'income', i + 1)));
 
   const gifts = giftsOf(run);
+  const crew = crewOf(run);
   const aboard = h('strong');
   const sayAboard = text(aboard);
-  const total = h('p', { class: 'aboard' }, icon('oil'), aboard, h('span', {}, `oil to begin ${next.name}`));
+  const total = h('p', { class: 'aboard' }, icon('oil'), aboard, h('span', {}, only ? `oil to begin ${only.name}` : 'oil to begin the next coast'));
   const books = h('div', { class: 'books' },
     h('h3', {}, `Earned in ${plural(a.nights, 'night')}`), income,
     h('h3', {}, 'Sailing on with you'),
@@ -51,21 +55,25 @@ export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): 
       row('ship', icon('sloop'), `${a.clean === 0 ? 'No ship' : plural(a.clean, 'ship')} home without a scrape`, (n) => share(c.clean, n, a.clean), Math.min(1, a.clean)),
       row('lantern', lamps, `${plural(a.lanterns, 'lantern')} still lit`, (n) => share(c.lanterns, n, a.lanterns))),
     total, ...(gifts.length > 0 ? [giftList(gifts, 'And your gifts')] : []));
-  const behind = behindText(a, s.buildings);
+  const known = crewText(crew.filter((id) => !a.crew.includes(id)), gifts);
+  const behind = behindText(a, s.buildings, crew);
   const farewell = h('div', { class: 'farewell' }, h('div', { class: 'frame' }, keepsake(s)),
     h('p', { class: 'sentence' }, farewellText(a)),
-    ...(behind.length > 0 ? [line(h('ul', { class: 'behind' }, ...behind.map((t) => h('li', {}, t))), 'behind')] : []));
-  const go = button('primary', () => { if (done) actions.sailOn(); else actions.skipCount(); });
+    ...(behind.length > 0 ? [line(h('ul', { class: 'behind' }, ...behind.map((t) => h('li', {}, t))), 'behind')] : []),
+    ...(a.crew.length > 0 ? [line(h('ul', { class: 'learnt' }, ...a.crew.map((id) =>
+      h('li', {}, icon(id), h('span', {}, h('strong', {}, `Your crew are ${TRADES[id].name.toLowerCase()} now`), h('span', {}, TRADES[id].text))))), 'behind')] : []),
+    ...(known ? [h('p', { class: 'crew' }, known)] : []));
+  const go = button('primary', () => { if (done) actions.lookAhead(); else actions.skipCount(); });
   let done = false;
   const setDone = differ<boolean>((v) => {
     done = v;
     // The count is worth watching: skipping it is there to be found, not pressed.
     go.className = v ? 'primary' : 'plain';
-    go.textContent = v ? `Sail to ${next.name}` : 'Skip the count';
+    go.textContent = v ? (only ? `Sail for ${only.name}` : 'Choose the way on') : 'Skip the count';
     if (v) go.focus();
   });
-  const ahead = line(h('div', { class: 'ahead' }, stopSketch(run.leg + 1, run),
-    h('span', { class: 'words' }, h('span', {}, coastText(run.leg + 1)), h('strong', {}, next.name), h('span', {}, next.blurb))), 'ahead');
+  const ahead = line(h('div', { class: 'ahead' }, ...legs.map((leg) => h('div', {}, legSketch(leg), h('span', { class: 'words' },
+    h('strong', {}, planOf(leg.coast).chart.name), ...(only ? [h('span', {}, `By way of ${STOPS[leg.stop!].name}`)] : []))))), 'ahead');
   return {
     parts: [
       h('h2', { tabindex: '-1' }, `Farewell to ${s.map.name}`), farewell, books,

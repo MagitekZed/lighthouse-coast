@@ -5,6 +5,8 @@
 
 import type { Rules } from './rules';
 import type { GiftId } from './gifts';
+import type { TradeId } from './crew';
+import type { Pledge } from './stops';
 
 export interface Vec2 {
   readonly x: number;
@@ -90,6 +92,8 @@ export interface Building {
   lens: LensKind;
   /** Lamps only: turns against the clock. */
   counter?: boolean;
+  /** Lamps only: its lens is the one the crew fits for nothing. */
+  freeLens?: boolean;
   /** Track cells from the harbour, inclusive. Empty for buoys and islets. */
   readonly path: readonly Cell[];
   /** Reached by jetty rather than track. */
@@ -162,6 +166,21 @@ export interface PresetBuilding {
   readonly facing?: number;
   readonly lens?: LensKind;
 }
+/** What a run brings to a coast. */
+export interface RunTerms {
+  /** Which leg of the run it is, from 0. */
+  readonly leg: number;
+  /** The campaign coast it was made from. */
+  readonly from: string;
+  /** Draws the run's gifts. */
+  readonly seed: number;
+  /** Gifts it arrives with. */
+  readonly gifts: readonly GiftId[];
+  /** Trades the crew has learnt. */
+  readonly crew: readonly TradeId[];
+  /** What was agreed on the quay about the ships that touch bottom on its first nights. */
+  readonly pledge: Pledge | null;
+}
 export interface MapDef {
   readonly id: string;
   readonly name: string;
@@ -193,13 +212,10 @@ export interface MapDef {
   readonly rules?: Partial<Omit<Rules, 'stipend'>>;
   /** Endless coast: nights beyond the list are generated. */
   readonly endless?: boolean;
-  /**
-   * Set on a coast of a run: which leg it is, from 0, the campaign coast it was made from, what draws
-   * the run's gifts, and the gifts it arrives with.
-   */
-  readonly run?: { readonly leg: number; readonly from: string; readonly seed: number; readonly gifts: readonly GiftId[] };
-  /** Oil that fields on coasts already left send each dawn (default 0). */
-  readonly sent?: number;
+  /** Set on a coast of a run. */
+  readonly run?: RunTerms;
+  /** Oil that fields on coasts already left send, dawn by dawn (default none). */
+  readonly sent?: readonly number[];
 }
 
 // ── Light ────────────────────────────────────────────────────────────────────

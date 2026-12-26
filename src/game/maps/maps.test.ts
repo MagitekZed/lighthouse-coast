@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { NightDef } from '../types';
 import { CAMPAIGN, LONG_WATCH, mapById } from './index';
-import { chartOf, newRun } from '../run';
+import { night, sail } from './draw';
+import { RUN_LEGS, runCoast } from './run';
 import { inAny, inPolygon, signedDistance } from '../geometry';
 import { quote, siteRefusal } from '../build';
 import { endlessNight } from '../endless';
@@ -12,11 +14,19 @@ import { JETTY_COST, PILOT, TAU, WORLD_H, WORLD_W } from '../tuning';
 import { buildWorld, cellAt, cellCentre, cellIndex, hazardDistance, inBounds, LANE_STEP, worksAt } from '../world';
 
 const ALL = [...CAMPAIGN, LONG_WATCH];
-/** The coasts of a run as different years draw them. */
-const RUNS = [3, 11].flatMap((seed) => {
-  const { route } = newRun(seed);
-  return route.map((_, leg) => ({ name: `Run ${seed}, leg ${leg + 1}`, map: chartOf({ route, leg, accounts: [] }) }));
-});
+/** Every coast of a run, on both sides of each fork, in every way it may be drawn: on the first night's tides here, and on all of them below. */
+const RUNS = RUN_LEGS.flatMap((coasts, leg) => coasts.flatMap((c) => c.ways.map((way) => {
+  const sea = (tide: number, i: number): NightDef => {
+    const { ships, currentSpeed, weather } = c.nights[i]!;
+    return night(tide, currentSpeed, weather, ...ships.flatMap((count, lane) => (count > 0 ? [sail(lane, 'sloop', count)] : [])));
+  };
+  const drawn = { coast: c.chart.id, stop: null, seed: 1, lanes: way.lanes, nights: c.nights.map((_, i) => sea(way.tides[i % way.tides.length]!, i)) };
+  return {
+    name: `Run, leg ${leg + 1}: ${c.chart.name} by lanes ${way.lanes.join(', ')}`,
+    map: runCoast(drawn, leg, 0, [], { seed: 1, gifts: [], crew: [], pledge: null }),
+    seas: way.tides.flatMap((tide) => c.nights.map((_, i) => sea(tide, i))),
+  };
+})));
 /** Rough width of a letter against its size, enough to keep a label on its own ground. */
 const LETTER = 0.42;
 /** What the interface covers by day in a 1440 x 900 window: left, top, right, bottom. */
@@ -40,7 +50,7 @@ describe('the set', () => {
   });
 });
 
-describe.each([...ALL.map((map) => ({ name: map.name, map })), ...RUNS])('$name', ({ map }) => {
+describe.each([...ALL.map((map) => ({ name: map.name, map, seas: map.nights })), ...RUNS])('$name', ({ map, seas }) => {
   const w = buildWorld(map);
   const land = w.ground.flatMap((g, k) => (g === 'land' ? [{ col: k % 40, row: Math.floor(k / 40) }] : []));
 
@@ -172,7 +182,7 @@ describe.each([...ALL.map((map) => ({ name: map.name, map })), ...RUNS])('$name'
   });
 
   it('grounds ships only where they can be seen, however little is built', () => {
-    const nights = map.endless ? Array.from({ length: 16 }, (_, i) => map.nights[i] ?? endlessNight(map, 7, i)) : map.nights;
+    const nights = map.endless ? Array.from({ length: 16 }, (_, i) => map.nights[i] ?? endlessNight(map, 7, i)) : seas;
     const r = rng(11);
     const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
     const feet = land.filter((c) => !siteRefusal(w, [], 'lamp', c));

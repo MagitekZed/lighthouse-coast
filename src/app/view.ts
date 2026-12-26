@@ -10,6 +10,7 @@ import { DAWN_READY, type Marks, type Session } from '../game/session';
 import type { Run } from '../game/run';
 import type { BoonId } from '../game/endless';
 import type { GiftId } from '../game/gifts';
+import type { ChoiceId } from '../game/stops';
 import type { LensKind } from '../game/types';
 import type { PrintId } from '../themes/prints';
 import type { Theme } from '../themes/theme';
@@ -68,6 +69,12 @@ export interface View {
   choice?: BoonId | GiftId | null;
   /** The gifts on offer have been put aside to look at the chart. */
   aside?: boolean;
+  /** The coast marked, of those that may come next: which of `aheadOf(run)`. Where there is only one it always is. */
+  fork?: number | null;
+  /** A coast is left and counted, and the way on from it is being looked at. */
+  choosing?: boolean;
+  /** The answer marked at a stop. */
+  answer?: ChoiceId | null;
   /** The browser refused the last save, so a run lasts only as long as the page is open. */
   unsaved: boolean;
 }
@@ -87,7 +94,7 @@ export const offering = (s: Readonly<Session>, view: Readonly<View>): boolean =>
 
 /** What Continue goes back to: whatever was played last, or failing that whatever there is. */
 export function nextUp(progress: Readonly<Progress>, run: Readonly<Run> | null): 'run' | 'coast' | null {
-  if (run && (progress.last === 'run' || !progress.resume)) return 'run';
+  if (run && run.stage !== 'setting-out' && (progress.last === 'run' || !progress.resume)) return 'run';
   return progress.resume ? 'coast' : null;
 }
 
@@ -139,17 +146,29 @@ export interface Actions {
   setAside(aside: boolean): void;
   retryNight(): void;
   restartCoast(): void;
-  /** Take up the run in progress, or set out on a first one. */
+  /** Take up the run in progress, or see the way ahead of one that has not set out. */
   playRun(): void;
-  /** Set out afresh. Any run in progress is lost. */
+  /** Lay out another way. Any run in progress is lost. */
   newRun(): void;
   giveUpRun(): void;
   /** After a coast's last dawn: close its books and count them out. */
   leaveCoast(): void;
   /** Show the whole count at once. */
   skipCount(): void;
-  /** Once it is all counted: on to the next coast. */
+  /** Once a coast is counted: see the way on, or take it where there is only one. */
+  lookAhead(): void;
+  /** Mark one of the coasts that may come next. */
+  chooseCoast(i: number): void;
+  /** Set out for the one marked: from a coast that is left, only once it is all counted. */
   sailOn(): void;
+  /** Mark an answer where the run is calling. */
+  chooseAnswer(id: ChoiceId): void;
+  /** Give it, and go on to the coast. */
+  answer(): void;
+  /** Take the night just gone for a dream, and wake on the morning before it. */
+  wake(): void;
+  /** Let a lost coast be lost instead. */
+  giveIn(): void;
   /** A note about the run has been read. */
   tell(note: string): void;
   setPaused(paused: boolean): void;

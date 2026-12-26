@@ -55,7 +55,7 @@ export function createTitle(actions: Actions, openPrints: () => void, openSettin
       hasNews(waitingPrints(progress).length > 0);
       if (next === 'run') setResume(standing(run!));
       else if (r) setResume(`${r.name}, night ${r.night}`);
-      setUnderway(run && next !== 'run' ? `Coast ${run.leg + 1}` : '');
+      setUnderway(run && run.stage !== 'setting-out' && next !== 'run' ? `Coast ${run.leg + 1}` : '');
       // Everything the game teaches, it teaches on the first coast.
       setCampaign(next === null && !progress.marks[CAMPAIGN[0]!.id]?.kept ? 'primary' : 'plain');
     },

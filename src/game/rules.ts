@@ -36,6 +36,14 @@ export interface Rules {
   /** Share of its pay that a ship pulled off the rocks still brings. */
   readonly scraped: number;
 
+  // What the crew of a run has learnt: see crew.ts.
+  /** The first lens fitted on a coast is free. */
+  readonly firstLens: boolean;
+  /** The first bell buoy laid on a coast is free. */
+  readonly firstBuoy: boolean;
+  /** Mirrors must be reached by track. */
+  readonly mirrorTrack: boolean;
+
   // What the gifts of The Long Watch change: see gifts.ts. Times are in seconds, and nothing is none.
   /** How much longer a ship keeps its course once two lamps have lit it together. */
   readonly crossFix: number;
@@ -69,7 +77,7 @@ export interface Rules {
 export const RULES: Rules = {
   fixTime: FIX_TIME, handOil: HAND_OIL, pay: 1, bonus: 0, stipend: 0, upkeepOff: 0, cost: COST,
   field: { yields: FIELD_YIELD, neighbour: FIELD_NEIGHBOUR, full: Infinity, beyond: 0, sells: true },
-  scraped: 0.5, crossFix: 1, pairReach: 1, counterTurn: false, heldReach: 1, lash: false, freeHold: 0,
+  scraped: 0.5, firstLens: false, firstBuoy: false, mirrorTrack: true, crossFix: 1, pairReach: 1, counterTurn: false, heldReach: 1, lash: false, freeHold: 0,
   mirrorReach: 1, chain: false, afterglow: 0, wakes: 0, lampReach: 1, blind: false, greatLight: false,
 };
 

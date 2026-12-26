@@ -41,8 +41,12 @@ export function button(cls: string, press: () => void, ...children: (Node | stri
 export function sureButton(label: string, asks: string, press: () => void): { el: HTMLButtonElement; reset: () => void } {
   const el = h('button', { type: 'button', class: 'plain' });
   let sure = false;
+  const elsewhere = (e: PointerEvent): void => { if (!(e.target instanceof Node && el.contains(e.target))) ask(false); };
   const ask = differ<boolean>((v) => {
     sure = v;
+    // Neither leaving nor losing focus can be counted on where there is only a finger.
+    if (v) window.addEventListener('pointerdown', elsewhere, true);
+    else window.removeEventListener('pointerdown', elsewhere, true);
     el.textContent = v ? asks : label;
     el.classList.toggle('warn', v);
   });
@@ -53,8 +57,11 @@ export function sureButton(label: string, asks: string, press: () => void): { el
     if (sure) press();
     else ask(true);
   });
+  // A key held down would ask and answer in one.
+  el.addEventListener('keydown', (e) => { if (e.repeat) e.preventDefault(); });
   el.addEventListener('blur', () => { if (!el.matches(':hover')) reset(); });
-  el.addEventListener('pointerleave', reset);
+  // A finger leaves whenever it lifts, which is before its press has counted.
+  el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') reset(); });
   return { el, reset };
 }
 

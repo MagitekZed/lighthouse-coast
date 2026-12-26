@@ -225,7 +225,12 @@
 .lc-ui .aboard .icon { width: 40px; height: 40px; }
 .lc-ui .ahead .sketch { border: 4px solid var(--ink); }
 .lc-ui .ahead strong { font: 400 24px/1.1 Gouge, sans-serif; }
-.lc-ui .route [data-state='lost'] .sketch { filter: brightness(0.35); }
+/* On the map of the way only what can be chosen stands off the paper. */
+.lc-ui .seaway .sheet:not([data-state='open']) { box-shadow: none; }
+.lc-ui .seaway .sheet .words strong { font-size: 19px; }
+.lc-ui .seaway .sheet .no { min-width: 38px; font-size: 21px; padding: 6px 0; }
+.lc-ui .seaway button.sheet[aria-pressed='true'] { --paper: #15130f; background: #15130f; color: #f4e9cf; border-color: var(--flame); }
+.lc-ui :is(.route, .seaway) [data-state='lost'] .sketch { filter: brightness(0.35); }
 .lc-ui .report .sheet .words strong { font-size: 18px; }
 /* Tighter furniture for small windows */
 @media (max-width: 1400px), (max-height: 760px) {
@@ -318,6 +323,10 @@
   .lc-ui .takings > div { gap: 8px; align-items: center; }
   .lc-ui .books .takings { display: block; }
   .lc-ui .takings dd { font-size: 17px; }
+  .lc-ui .seaway .sheet { border-width: 3px; }
+  .lc-ui .seaway .sketch { border-bottom-width: 3px; }
+  .lc-ui .seaway .sheet .no { min-width: 26px; font-size: 16px; padding: 3px 0; border-width: 0 3px 3px 0; }
+  .lc-ui .seaway .sheet .words strong { font-size: 15px; }
   .lc-ui .gifts { gap: 5px 10px; }
   .lc-ui .gift { padding: 4px 10px; }
   .lc-ui .marks-won { grid-template-columns: repeat(3, 1fr); }

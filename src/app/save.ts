@@ -1,15 +1,17 @@
-import { newSession, resumeToday, type SavedSession, type Session, type Snapshot, type Today } from '../game/session';
+import { newSession, resumeToday, retryNight, type SavedSession, type Session, type Snapshot, type Today } from '../game/session';
 import { GIFTS } from '../game/gifts';
+import { TRADES } from '../game/crew';
+import { STOPS } from '../game/stops';
 import type { MapDef, Vec2 } from '../game/types';
-import { chartOf, nextCoast, resumeRun, stepRun, summaryOf, type Run, type SavedRun } from '../game/run';
+import { answerStop, chartOf, chooseCoast, choicesOf, dreaming, resumeRun, stepRun, summaryOf, type Run, type RunStage, type SavedRun } from '../game/run';
 import { DT, SHIP } from '../game/tuning';
 import { allowedPrint } from '../themes/prints';
 import type { Progress, Settings } from './view';
 
 const KEY = 'lighthouse-coast:4';
-const RUN_KEY = `${KEY}:run:2`;
-/** Where runs were kept before they had gifts. They cannot be played on. */
-const OLD_RUN_KEY = `${KEY}:run`;
+const RUN_KEY = `${KEY}:run:3`;
+/** Where runs were kept before they had gifts, and before the way forked. They cannot be played on. */
+const OLD_RUN_KEYS = [`${KEY}:run`, `${KEY}:run:2`];
 
 /** One key of the browser's storage as this tab knows it. The game may be open in another tab, writing there too. */
 class Slot {
@@ -87,10 +89,10 @@ export function load(slot: Slot): SaveFile {
   }
 }
 
-/** Clear away a run from before there were gifts. */
+/** Clear away a run from an earlier make of the game. */
 export function dropOldRun(): void {
   try {
-    localStorage.removeItem(OLD_RUN_KEY);
+    for (const key of OLD_RUN_KEYS) localStorage.removeItem(key);
   } catch { /* Then there is nothing to be cleared. */ }
 }
 
@@ -127,28 +129,59 @@ function soundNight({ night: n, buildings }: SavedSession): boolean {
     && n.ships.every((v) => v.kind in SHIP && numbers(v, 's', 'x', 'y') && [v.lamps, v.since].every((p) => p.length === 2 && p.every(Number.isFinite)));
 }
 
+/** At each stage of a run: how many books are closed, and coasts chosen, beyond the legs already sailed. */
+const STAGES: Readonly<Record<RunStage, readonly [closed: number, chosen: number]>> = {
+  'setting-out': [0, 0], coast: [0, 1], leaving: [1, 1], stop: [1, 2], over: [1, 1],
+};
+
+/** Every coast the run may still call at, each a chart that can be sailed. */
+function soundWays({ ways }: SavedRun): boolean {
+  if (!ways.every((coasts, leg) => coasts.length > 0 && coasts.every((l) => (leg === 0 ? l.stop === null : Object.hasOwn(STOPS, l.stop!))))) return false;
+  return ways.every((coasts, leg) => coasts.every((_, i) => {
+    const m = chartOf({ ways, path: ways.map((_l, k) => (k === leg ? i : 0)), leg, accounts: [], answers: [] });
+    return m.lanes.every((l) => l.points) && m.nights.every((n) => n.ships.length > 0 && n.ships.every((c) => m.lanes[c.lane] && Object.hasOwn(SHIP, c.kind) && Number.isFinite(c.count)));
+  }));
+}
+
+/** From a run that is between coasts, sail on by the first way there is, so that the coast it leads to is tried as well. */
+function sailOn(trial: Run): void {
+  chooseCoast(trial, 0);
+  const answer = choicesOf(trial).find((c) => c.refusal === null);
+  if (answer) answerStop(trial, answer.choice);
+}
+
+/** The morning a day is begun again from, or a Dream woken to. */
+const soundMorning = ({ morning: m }: SavedSession): boolean =>
+  numbers(m, 'seed', 'nightIndex', 'oil', 'lives', 'nextId') && Array.isArray(m.buildings) && Array.isArray(m.reports);
+
+/** Do the books of a run add up to numbers? */
+function sums(run: Run): boolean {
+  const { income, ...books } = summaryOf(run);
+  return [...Object.values(income), ...Object.values(books)].every((x) => typeof x === 'boolean' || Number.isFinite(x));
+}
+
 export function readRun(saved: SavedRun | null): Run | null {
   if (!saved) return null;
   try {
-    const { leg, stage, accounts, route, session: s } = saved;
-    const closed = stage === 'coast' ? leg : leg + 1;
-    const sound = ['coast', 'leaving', 'over'].includes(stage) && route[leg] !== undefined && accounts.length === closed
+    const { leg, stage, accounts, ways, path, answers, woken, session: s } = saved;
+    const [closed, chosen] = STAGES[stage].map((n) => leg + n) as [number, number];
+    const here = ways[leg]?.[path[leg] ?? 0];
+    const sound = here !== undefined && accounts.length === closed && path.length === chosen && answers.length === leg
+      && path.every((i, k) => ways[k]?.[i] !== undefined) && typeof woken === 'boolean'
       && [s.seed, s.oil, s.lives, s.phaseT, s.clock, s.nextId].every(Number.isFinite)
-      && route[leg].nights[s.nightIndex] !== undefined
+      && here.nights[s.nightIndex] !== undefined
       && ['day', 'dusk', 'night', 'dawn', 'won', 'lost'].includes(s.phase)
       && (s.night !== null || (s.phase !== 'dusk' && s.phase !== 'night'));
-    // There is no such thing as nothing in the books or on the route: JSON writes a lost number so.
-    if (!sound || JSON.stringify([accounts, route]).includes('null')) return null;
-    if (!accounts.every((a) => a.gifts.every(known)) || !soundGifts(s) || !soundNight(s)) return null;
+    // There is no such thing as nothing in the books or on the way, but that no stop lies before the first coast: JSON writes a lost number so.
+    if (!sound || JSON.stringify([accounts, answers, ways.map((l) => l.map((x) => ({ ...x, stop: 0 })))]).includes('null')) return null;
+    if (!accounts.every((a) => a.gifts.every(known) && a.crew.every((id) => Object.hasOwn(TRADES, id)))) return null;
+    if (!soundWays(saved) || !soundMorning(s) || !soundGifts(s) || !soundNight(s)) return null;
     // Damage can lie deeper than that. Better found on a copy, now, than in the middle of a night.
     const trial = resumeRun(saved);
-    const { income, ...books } = summaryOf(trial);
-    if (![...Object.values(income), ...Object.values(books)].every((x) => typeof x === 'boolean' || Number.isFinite(x))) return null;
-    const charts = route.map((_, i) => chartOf({ route, leg: i, accounts: [] }));
-    if (!charts.every((m) => m.lanes.every((l) => l.points) && m.nights.every((n) => n.ships.every((c) => m.lanes[c.lane])))) return null;
-    const { lanes } = charts[leg]!;
-    if (s.night && !s.night.ships.every((v) => lanes[v.lane])) return null;
-    nextCoast(trial);
+    if (!sums(trial)) return null;
+    if (s.night && !s.night.ships.every((v) => trial.session.map.lanes[v.lane])) return null;
+    if (dreaming(trial) && !sums({ ...trial, session: retryNight(trial.session) })) return null;
+    sailOn(trial);
     for (let i = 0; i < TRIAL; i++) stepRun(trial, DT);
     return Number.isFinite(trial.session.oil) ? resumeRun(saved) : null;
   } catch {

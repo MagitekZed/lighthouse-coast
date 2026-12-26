@@ -4,6 +4,7 @@ import type { BuildKind, MapDef } from './types';
 import { GIFT } from './tuning';
 import { rng } from './rng';
 import { rulesOf, type Rules } from './rules';
+import { withTrade } from './crew';
 import { boonRules, BOONS, type BoonId } from './endless';
 
 export type GiftId = 'bearings' | 'pair' | 'counter' | 'glass' | 'lash' | 'free' | 'hall' | 'afterglow' | 'bells' | 'blind' | 'luck' | 'great';
@@ -86,11 +87,11 @@ const clash = (a: GiftId, b: GiftId): boolean => (a === 'great' && SPOILED.inclu
 
 export const withGift = (r: Rules, id: GiftId): Rules => ({ ...r, ...GIFTS[id].rules, cost: { ...r.cost, ...GIFTS[id].cost } });
 
-/** The rules on this night: the coast's own, then whatever each gift has changed. */
+/** The rules on this night: the coast's own, then what the crew has learnt, then whatever each gift has changed. */
 export function rulesFor(map: MapDef, taken: readonly Taken[], night: number): Rules {
   if (map.endless) return boonRules(map, taken, night);
   if (!map.run) return rulesOf(map);
-  return [...map.run.gifts, ...taken.map((t) => t.id as GiftId)].reduce(withGift, rulesOf(map));
+  return [...map.run.gifts, ...taken.map((t) => t.id as GiftId)].reduce(withGift, map.run.crew.reduce(withTrade, rulesOf(map)));
 }
 
 const CHOICES = 3;

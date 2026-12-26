@@ -1,15 +1,15 @@
 // Draw a chart as a PNG, and print how close danger lies down-current of each lane.
 //   npx vite-node tools/preview.ts <outDir> [mapId ...]
-// The coasts of a run are drawn as one year finds them, under ids such as run-equinox.
+// Every coast a run may call at is drawn, on both sides of each fork, as one year finds it, under ids such as run-equinox.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import type { Polygon, Vec2 } from '../src/game/types';
 import { CAMPAIGN, LONG_WATCH } from '../src/game/maps';
-import { chartOf, newRun } from '../src/game/run';
 import { inAny } from '../src/game/geometry';
 import { CELL, HULL, PILOT, WORLD_H, WORLD_W } from '../src/game/tuning';
 import { buildWorld, cellCentre, hazardDistance, laneAt, LANE_STEP, worksAt, type World } from '../src/game/world';
+import { everyChart } from './runs';
 
 type Rgb = readonly [number, number, number];
 
@@ -118,9 +118,7 @@ function draw(w: World): Canvas {
 }
 
 function main(outDir: string, ids: readonly string[]): void {
-  const { route } = newRun(1);
-  const legs = route.map((_, leg) => chartOf({ route, leg, accounts: [] }));
-  for (const map of [...CAMPAIGN, LONG_WATCH, ...legs]) {
+  for (const map of [...CAMPAIGN, LONG_WATCH, ...everyChart(1).flat()]) {
     if (ids.length > 0 && !ids.includes(map.id)) continue;
     const w = buildWorld(map);
     writeFileSync(join(outDir, `${map.id}.png`), draw(w).png());

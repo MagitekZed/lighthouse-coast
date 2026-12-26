@@ -14,6 +14,7 @@ import { hash } from './rng';
 import type { Rules } from './rules';
 import { BOONS, boonsFor, endlessNight, risingShoals, type BoonId } from './endless';
 import { offersOf, rulesFor, type GiftId, type Taken } from './gifts';
+import { settle } from './stops';
 
 export type Phase = 'day' | 'dusk' | 'night' | 'dawn' | 'won' | 'lost';
 
@@ -27,6 +28,8 @@ export interface NightReport {
   readonly stipend: number;
   /** From fields on coasts already left. */
   readonly sent: number;
+  /** Paid by the man on the quay; less than nothing where he collects. */
+  readonly quay: number;
   /** Seconds spent holding a lamp. */
   readonly held: number;
   readonly wrecks: readonly Vec2[];
@@ -271,7 +274,7 @@ function salvage(s: Session, b: Building): { refund: number; debts: Map<Building
   const users = (k: number): Building[] => s.buildings.filter((x) => x.path.some((c) => cellIndex(c) === k));
   const own = b.path.map(cellIndex).filter((k) => k !== harbour).map(users).filter((u) => u[0] === b);
   const heirs = own.flatMap((u) => u.slice(1, 2));
-  const track = b.paid - s.rules.cost[b.kind] - LENS[b.lens].cost;
+  const track = b.paid - s.rules.cost[b.kind] - lensPaid(b);
   const freed = trackPrice(own.length - heirs.length);
   const tied = heirs.length > 0 ? Math.max(0, track - freed) : 0;
   const owed = !sells ? Math.min(worth, tied) : old > 0 ? Math.floor(tied / 2) : tied;
@@ -313,10 +316,11 @@ export function setCounter(s: Session, id: number, counter: boolean): boolean {
   return true;
 }
 
-/** List price of the change. */
-export function lensCost(b: Building, lens: LensKind): number {
-  return Math.max(0, LENS[lens].cost - LENS[b.lens].cost);
-}
+/** What the lens on this lamp cost. */
+const lensPaid = (b: Pick<Building, 'lens' | 'freeLens'>): number => (b.freeLens ? 0 : LENS[b.lens].cost);
+/** Would this lens be the one the crew fits for nothing? It goes to the first plain lamp that asks for one. */
+const crewFits = (s: Session, b: Building, lens: LensKind): boolean => lens !== 'standard'
+  && (b.freeLens ?? (s.rules.firstLens && b.lens === 'standard' && !s.buildings.some((x) => x.freeLens)));
 
 /**
  * What the change costs today; negative gives oil back. Worked out from this morning's lens,
@@ -324,11 +328,11 @@ export function lensCost(b: Building, lens: LensKind): number {
  */
 export function lensPrice(s: Session, b: Building, lens: LensKind): number {
   const old = thisMorning(s, b);
-  const spent = (l: LensKind): number => {
-    const d = LENS[l].cost - (old ? LENS[old.lens].cost : 0);
+  const spent = (cost: number): number => {
+    const d = cost - (old ? lensPaid(old) : 0);
     return d >= 0 ? d : -Math.floor(Math.min(-d, old?.paid ?? 0) / 2);
   };
-  return spent(lens) - spent(b.lens);
+  return spent(lensPaid({ lens, freeLens: crewFits(s, b, lens) })) - spent(lensPaid(b));
 }
 
 export function setLens(s: Session, id: number, lens: LensKind): boolean {
@@ -339,9 +343,12 @@ export function setLens(s: Session, id: number, lens: LensKind): boolean {
   if (price > s.oil) return false;
   s.oil -= price;
   const old = thisMorning(s, b);
-  const inPaid = (l: LensKind): number => Math.max(-(old?.paid ?? 0), LENS[l].cost - (old ? LENS[old.lens].cost : 0));
-  b.paid += inPaid(lens) - inPaid(b.lens);
+  const inPaid = (cost: number): number => Math.max(-(old?.paid ?? 0), cost - (old ? lensPaid(old) : 0));
+  const freeLens = crewFits(s, b, lens);
+  b.paid += inPaid(lensPaid({ lens, freeLens })) - inPaid(lensPaid(b));
   b.lens = lens;
+  if (freeLens) b.freeLens = true;
+  else delete b.freeLens;
   refresh(s);
   return true;
 }
@@ -437,9 +444,15 @@ export function step(s: Session, dt: number): void {
 function closeNight(s: Session, dawn: boolean): NightReport {
   const n = s.night!;
   releaseLight(n);
+  const came = {
+    earned: n.earned, harvest: dawn ? harvest(s.buildings, s.rules) : 0,
+    stipend: dawn ? s.rules.stipend : 0, sent: dawn ? s.map.sent?.[s.nightIndex] ?? 0 : 0,
+  };
+  const inStore = Math.round(s.oil) + came.earned + came.harvest + came.stipend + came.sent;
   const report: NightReport = {
-    night: s.nightIndex, home: n.home, scraped: n.scraped, lost: n.lost, earned: n.earned,
-    harvest: dawn ? harvest(s.buildings, s.rules) : 0, stipend: dawn ? s.rules.stipend : 0, sent: dawn ? s.map.sent ?? 0 : 0,
+    night: s.nightIndex, home: n.home, scraped: n.scraped, lost: n.lost, ...came,
+    // He cannot take what is not there, and does not come back for it.
+    quay: dawn && s.map.run?.pledge ? Math.max(-inStore, settle(s.map.run.pledge, s.reports, n)) || 0 : 0,
     held: n.held, wrecks: n.wrecks,
   };
   s.reports.push(report);
@@ -451,7 +464,7 @@ function closeNight(s: Session, dawn: boolean): NightReport {
 function dawn(s: Session): void {
   const r = closeNight(s, true);
   // The hand burns fractions; the harbour counts whole casks.
-  s.oil = Math.round(s.oil) + r.earned + r.harvest + r.stipend + r.sent;
+  s.oil = Math.round(s.oil) + r.earned + r.harvest + r.stipend + r.sent + r.quay;
   if (!s.map.endless && s.nightIndex >= s.map.nights.length - 1) {
     const lamps = s.buildings.filter((b) => b.kind === 'lamp').length;
     // A coast on a run is only a leg of it: the campaign's marks are won in the campaign.

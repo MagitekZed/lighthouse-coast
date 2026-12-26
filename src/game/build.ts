@@ -125,12 +125,20 @@ export function siteRefusal(w: World, buildings: readonly Building[], kind: Buil
 /** Oil for this many new squares of track. */
 export const trackPrice = (squares: number): number => Math.round(squares * TRACK_COST);
 
+/** What one of these costs before its track. The crew may lay the first bell for nothing. */
+export const basePrice = (buildings: readonly Building[], kind: BuildKind, rules: Rules = RULES): number =>
+  (kind === 'buoy' && rules.firstBuoy && !buildings.some((b) => b.kind === 'buoy') ? 0 : rules.cost[kind]);
+
+/** Does this need a way over land to it? */
+export const needsTrack = (kind: BuildKind, { mirrorTrack }: Pick<Rules, 'mirrorTrack'> = RULES): boolean =>
+  kind !== 'buoy' && (kind !== 'mirror' || mirrorTrack);
+
 export function quote(
   w: World, buildings: readonly Building[], oil: number, kind: BuildKind, cell: Cell, rules: Rules = RULES,
 ): Quote {
   const refusal = siteRefusal(w, buildings, kind, cell, rules);
-  const base = rules.cost[kind];
-  if (refusal || kind === 'buoy') {
+  const base = basePrice(buildings, kind, rules);
+  if (refusal || !needsTrack(kind, rules)) {
     return { cost: base, path: [], jetty: false, newTrack: 0, refusal: refusal ?? (oil < base ? 'oil' : null) };
   }
   const r = route(w, buildings, cell);

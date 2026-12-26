@@ -89,7 +89,7 @@ describe('CoastAudio with a counted context', () => {
     expect(fake.connected()).toBe(sea);
   });
 
-  const aboard = (...gifts: GiftId[]): Session => newSession(coast({ run: { leg: 1, from: 'test', seed: 5, gifts } }));
+  const aboard = (...gifts: GiftId[]): Session => newSession(coast({ run: { leg: 1, from: 'test', seed: 5, gifts, crew: [], pledge: null } }));
   /** How many sources one event starts. */
   const startedBy = (fake: ReturnType<typeof fakeContext>, audio: CoastAudio, s: Session, e: SimEvent): number => {
     const before = fake.started();
