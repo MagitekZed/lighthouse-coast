@@ -113,7 +113,8 @@ describe('a night put down and taken up again', () => {
     // The nights above are drawn by chance; this one is made so that both must happen.
     const map = coast({ startOil: 400, nights: [{ ships: [{ lane: 0, kind: 'sloop', count: 5 }], currentDir: Math.PI / 2, currentSpeed: 12, weather: 'clear' }], reefs: [{ x: 500, y: 585, r: 40 }] });
     const s = newSession(map, 3);
-    s.buildings.push(building('lamp', at(12, 7)), building('mirror', at(14, 6), 1.8));
+    // The mirror faces inland, or it would keep every ship off the rock.
+    s.buildings.push(building('lamp', at(12, 7)), building('mirror', at(14, 6), -1.8));
     lightLamps(s);
     const saved: SavedSession[] = [];
     const seen = { glowing: false, afloat: false };

@@ -185,11 +185,11 @@ describe('refunds', () => {
   it('never let track outlive the building that paid for it', () => {
     const s = fresh();
     const far = place(s, 'lamp', at(29, 5))!; // 20 + 8 for ten squares of track
-    const near = place(s, 'mirror', at(30, 5))!; // 12, on the lamp's track
-    expect(s.oil).toBe(200 - 28 - 12);
+    const near = place(s, 'mirror', at(30, 5))!; // on the lamp's track
+    expect(s.oil).toBe(200 - 28 - COST.mirror);
     remove(s, far.id);
-    expect(s.oil).toBe(200 - 12 - 7); // nine of the ten squares still carry the mirror
-    expect(near.paid).toBe(19);
+    expect(s.oil).toBe(200 - COST.mirror - 7); // nine of the ten squares still carry the mirror
+    expect(near.paid).toBe(COST.mirror + 7);
     remove(s, near.id);
     expect(s.oil).toBe(200);
   });

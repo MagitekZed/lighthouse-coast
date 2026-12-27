@@ -7,14 +7,14 @@ import { holdLight, makeNight, releaseLight, type Arrival } from '../src/game/ni
 import { rng } from '../src/game/rng';
 import { chartOf, newRun } from '../src/game/run';
 import { RULES } from '../src/game/rules';
-import { lightLamps, newSession, place, step, type Session } from '../src/game/session';
+import { beginDay, lightLamps, newSession, place, step, type Session } from '../src/game/session';
 import { makeShip } from '../src/game/ships';
 import { at, building, calm, coast, reefAt, run, until } from '../src/game/testkit';
 import { COLS, DT, GIFT, ROWS, TAU } from '../src/game/tuning';
 import type { MapDef, ShipKind } from '../src/game/types';
 import { buildWorld } from '../src/game/world';
 import { Hand, strike } from './bots';
-import { Chart, standingNow } from './planner';
+import { Chart, expected, outlook, standingNow } from './planner';
 
 const { ways } = newRun(4);
 const legs = ways.flatMap((coasts, leg) => coasts.map((_, i) => chartOf({ ways, path: ways.map(() => i), leg, accounts: [], answers: [] })));
@@ -56,6 +56,18 @@ describe('the bots\' table of a night', () => {
     expect(bias).toBeLessThan(0.05);
     expect(each).toBeLessThan(0.1);
   }, 60_000);
+
+  it('is all a keeper has to go by on uncharted water, whatever the books know', () => {
+    const map = coast({ reefs: [{ x: 500, y: 585, r: 40 }], nights: [calm({ ships: [] }), calm()], rules: { uncharted: 'new' } });
+    const s = newSession(map);
+    lightLamps(s);
+    until(s, 'dawn');
+    beginDay(s);
+    expect(s.forecast).toMatchObject({ trouble: 0, uncharted: [0] });
+    expect(expected(s)).toBeCloseTo(new Chart(s.world, s.def, s.rules, 8).judge([]).trouble);
+    expect(expected(s)).toBeGreaterThan(3);
+    expect(outlook(s)).toEqual(forecastNight(s.world, [], s.def, s.rules));
+  });
 
   it('agrees with it on a night with a derelict, with and without gifts that tell on her', () => {
     for (const gifts of [[], ['horn', 'siren', 'bearings', 'fields', 'two']] as GiftId[][]) {

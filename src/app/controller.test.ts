@@ -1,4 +1,4 @@
-// The Long Watch as the controller keeps it: its own slot, no second tries, nothing earned that
+// The Long Watch and the challenges as the controller keeps them: slots of their own, and nothing earned that
 // belongs to the campaign. No browser: the page is a handful of stubs.
 import { vi } from 'vitest';
 import { json } from '../game/testkit';
@@ -9,6 +9,8 @@ import type { Building, Emitter } from '../game/types';
 import { lineOfSight } from '../game/geometry';
 import { makeShip } from '../game/ships';
 import { CAMPAIGN } from '../game/maps';
+import { DEALS } from '../game/maps/deals';
+import { challengeId } from '../game/deal';
 import { Controller } from './controller';
 import type { Dresser } from './dresser';
 import { loadRun, openSlots } from './save';
@@ -1020,6 +1022,262 @@ describe('a run in the controller', () => {
       key('Escape');
       expect([c.view.reading, c.view.paused]).toEqual([null, false]);
     });
+  });
+
+  describe('a challenge', () => {
+    const [first, second] = CAMPAIGN as unknown as [typeof CAMPAIGN[number], typeof CAMPAIGN[number]];
+    const FILE = 'lighthouse-coast:4';
+    const slot = `${FILE}:challenge:${second.id}`;
+    const id = challengeId(second.id);
+    const marks = { kept: true, allHome: false, clockwork: false, steadyHand: false };
+    /** A visit by somebody who has kept these coasts. */
+    const veteran = (...coasts: string[]): Controller => {
+      disk.set(FILE, JSON.stringify({ progress: { marks: Object.fromEntries(coasts.map((x) => [x, marks])), unlocked: coasts.length } }));
+      return visit();
+    };
+    const take = (): Controller => { const c = veteran(first.id, second.id); c.actions.playChallenge(second); return c; };
+    const dealt = (c: Controller): number => c.current.map.dealt!.seed;
+    /** Through a night, whatever becomes of its ships. */
+    const night = (c: Controller, lives = 50): void => {
+      c.current.lives = lives;
+      wait(c);
+      c.actions.lightLamps();
+      c.advance(400);
+    };
+    const win = (c: Controller): void => {
+      while (c.current.phase !== 'won') {
+        night(c);
+        if (c.current.phase === 'dawn') c.actions.beginDay();
+        c.advance(0.02);
+      }
+    };
+
+    it('opens once its coast is kept, dealt from the list, with no letter', () => {
+      const c = veteran(first.id);
+      c.actions.playChallenge(second);
+      expect(c.view.screen).toBe('title');
+      c.actions.playChallenge(first);
+      expect(c.view.screen).toBe('play');
+      expect(c.current.map).toMatchObject({ id: challengeId(first.id), dealt: { from: first.id } });
+      expect(DEALS[first.id]).toContain(dealt(c));
+      expect(c.current.seed).toBe(dealt(c));
+      expect([c.view.reading, c.current.phase, c.current.rules.uncharted, c.current.forecast.lanes]).toEqual([null, 'day', 'all', []]);
+    });
+
+    it('stands beside the coast itself, each where it was left', () => {
+      const c = take();
+      c.actions.playMap(second);
+      night(c);
+      c.actions.beginDay();
+      c.advance(0.02);
+      c.actions.playChallenge(second);
+      expect(c.current.nightIndex).toBe(0);
+      expect(progress()).toMatchObject({ underway: { [second.id]: 2, [id]: 1 }, resume: { mapId: id, name: second.name, night: 1, challenge: true }, last: 'coast' });
+      expect(Object.keys(JSON.parse(disk.get(FILE)!).coasts)).toEqual([second.id]);
+      const seed = dealt(c);
+      c.actions.playMap(second);
+      expect([c.current.map.id, c.current.nightIndex]).toEqual([second.id, 1]);
+      expect(progress().resume.challenge).toBeUndefined();
+      c.actions.playChallenge(second);
+      expect(dealt(c)).toBe(seed);
+    });
+
+    it('comes back to the very moment of the night it was closed on, paused, by Continue and from the index', () => {
+      const c = take();
+      wait(c);
+      c.actions.lightLamps();
+      c.advance(17.3);
+      page.get('pagehide')!({});
+      const was = json(saveSession(c.current));
+      expect(was.phase).toBe('night');
+      for (const back of [(d: Controller) => d.actions.resume(), (d: Controller) => d.actions.playChallenge(second)]) {
+        const again = visit();
+        back(again);
+        expect(again.view.paused).toBe(true);
+        expect(json(saveSession(again.current))).toEqual(was);
+      }
+      const d = visit();
+      d.actions.resume();
+      d.actions.setPaused(false);
+      for (const x of [d, c]) x.advance(5);
+      expect(json(saveSession(d.current))).toEqual(json(saveSession(c.current)));
+    });
+
+    it('is saved as the night goes on, for a page that never says it is closing', () => {
+      const c = take();
+      wait(c);
+      c.actions.lightLamps();
+      const at = (): { phase: string; phaseT: number } => JSON.parse(disk.get(slot)!);
+      expect(at().phase).toBe('dusk');
+      c.advance(5);
+      const { phaseT } = at();
+      const frame = (dt: number): void => (c as unknown as { frame(dt: number): void }).frame(dt);
+      for (let i = 0; i < 30; i++) frame(0.2);
+      expect(at().phase).toBe('night');
+      expect(at().phaseT).toBeGreaterThan(phaseT + 3);
+    });
+
+    it('remembers a night begun twice, but not a day begun twice', () => {
+      const c = take();
+      c.actions.retryNight();
+      expect(c.current.twice).toBe(false);
+      wait(c);
+      c.actions.lightLamps();
+      c.advance(1);
+      c.actions.retryNight();
+      expect([c.current.phase, c.current.twice]).toEqual(['day', true]);
+      const again = visit();
+      again.actions.resume();
+      expect(again.current.twice).toBe(true);
+      win(again);
+      expect(progress().challenges).toEqual({ [second.id]: { kept: true, clean: false } });
+    });
+
+    it('waits on a coast that was lost, and trying the night again counts', () => {
+      const c = take();
+      night(c, 1);
+      expect(c.current.phase).toBe('lost');
+      const again = visit();
+      again.actions.resume();
+      expect([again.current.phase, again.view.paused]).toEqual(['lost', false]);
+      again.actions.retryNight();
+      expect([again.current.phase, again.current.twice]).toEqual(['day', true]);
+    });
+
+    it('is dealt afresh when it is begun again, and whenever the last one is over', () => {
+      const c = take();
+      const seen = [dealt(c)];
+      const next = (): void => {
+        expect(dealt(c)).not.toBe(seen.at(-1));
+        expect([c.current.nightIndex, c.current.phase, c.current.twice]).toEqual([0, 'day', false]);
+        seen.push(dealt(c));
+      };
+      c.actions.lightLamps();
+      c.actions.restartCoast();
+      next();
+      win(c);
+      c.actions.restartCoast();
+      next();
+      win(c);
+      const later = visit();
+      later.actions.playChallenge(second);
+      expect(dealt(later)).not.toBe(seen.at(-1));
+    });
+
+    it('earns its badges for good, and touches nothing of the campaign', () => {
+      const c = take();
+      const { marks: had, unlocked } = progress();
+      win(c);
+      expect(c.current.marks).toBeNull();
+      const clean = c.current.reports.every((r) => r.lost === 0);
+      expect(progress()).toMatchObject({ marks: had, unlocked, told: [], resume: null, underway: {}, challenges: { [second.id]: { kept: true, clean } } });
+      expect(disk.has(slot)).toBe(false);
+      // Nor does a page of the log lie at the end of it.
+      c.actions.openCharts();
+      expect([c.view.reading, c.view.screen]).toEqual([null, 'charts']);
+      expect(disk.has(slot)).toBe(false);
+      disk.set(FILE, JSON.stringify({ progress: { ...progress(), challenges: { [second.id]: { kept: true, clean: true } } } }));
+      const again = visit();
+      again.actions.playChallenge(second);
+      again.actions.lightLamps();
+      again.actions.retryNight();
+      win(again);
+      expect(progress().challenges).toEqual({ [second.id]: { kept: true, clean: true } });
+    });
+
+    it('gives Continue back to whatever was played before it, and the other way round', () => {
+      const c = veteran(first.id, second.id);
+      const third = CAMPAIGN[2]!;
+      c.actions.playMap(first);
+      c.actions.playMap(third);
+      night(c);
+      c.actions.beginDay();
+      c.advance(0.02);
+      c.actions.playChallenge(second);
+      win(c);
+      expect(progress()).toMatchObject({ resume: { mapId: third.id, name: third.name, night: 2 }, underway: { [first.id]: 1, [third.id]: 2 } });
+      const again = visit();
+      again.actions.resume();
+      expect([again.current.map.id, again.current.nightIndex]).toEqual([third.id, 1]);
+      again.actions.playChallenge(second);
+      again.actions.playMap(third);
+      win(again);
+      expect(progress().resume).toEqual({ mapId: id, name: second.name, night: 1, challenge: true });
+      again.actions.openCharts();
+      again.actions.resume();
+      expect(again.current.map.id).toBe(id);
+    });
+
+    it('is over once it is won, whatever is asked from the pause menu', () => {
+      const c = take();
+      win(c);
+      c.actions.setPaused(true);
+      c.actions.retryNight();
+      expect([c.current.phase, disk.has(slot), progress().underway]).toEqual(['won', false, {}]);
+    });
+
+    it('leaves a run as it was, and is left so by one', () => {
+      const c = take();
+      const seed = dealt(c);
+      const before = disk.get(slot);
+      setOut(c);
+      expect(progress().last).toBe('run');
+      expect(disk.get(slot)).toBe(before);
+      const sailing = disk.get('lighthouse-coast:4:run:4');
+      c.actions.playChallenge(second);
+      expect(dealt(c)).toBe(seed);
+      win(c);
+      expect(disk.get('lighthouse-coast:4:run:4')).toBe(sailing);
+      expect(c.view.run!.stage).toBe('coast');
+    });
+
+    it('gives a tab left behind no second try', () => {
+      const a = take();
+      const hear = new Map(page);
+      const b = visit();
+      b.actions.resume();
+      night(b);
+      expect(b.current.phase).toBe('dawn');
+      const now = disk.get(slot);
+      hear.get('pagehide')!({});
+      expect(a.view.screen).toBe('title');
+      expect(disk.get(slot)).toBe(now);
+      a.actions.resume();
+      expect(a.current.phase).toBe('dawn');
+    });
+
+    it('drops a damaged save and deals again', () => {
+      const c = take();
+      for (let k = 0; k < COLS * ROWS && c.current.buildings.length === 0; k++) place(c.current, 'lamp', { col: k % COLS, row: Math.floor(k / COLS) }, 1);
+      wait(c);
+      c.actions.lightLamps();
+      c.advance(20);
+      page.get('pagehide')!({});
+      const [good, file] = [disk.get(slot)!, disk.get(FILE)!];
+      expect(JSON.parse(good).night.ships.length).toBeGreaterThan(0);
+      const opened = (text: string): Controller => {
+        disk.set(slot, text);
+        disk.set(FILE, file);
+        const d = visit();
+        d.actions.resume();
+        return d;
+      };
+      expect(opened(good).current.phase).toBe('night');
+      const harms: ((d: ReturnType<typeof JSON.parse>) => void)[] = [
+        ...['seed', 'oil', 'lives', 'nightIndex', 'phase', 'phaseT', 'night', 'morning', 'buildings', 'reports', 'twice', 'mapId'].map((k) => (d: Record<string, unknown>) => { d[k] = null; }),
+        ...['seed', 'oil', 'buildings', 'reports', 'twice', 'mapId'].map((k) => (d: Record<string, Record<string, unknown>>) => { delete d['morning']![k]; }),
+        (d) => { d.seed = d.morning.seed = 1.5; }, (d) => { d.nightIndex = 9; }, (d) => { d.phase = 'won'; }, (d) => { d.reports = [{ night: 0 }]; },
+        (d) => { d.night.ships[0].lane = 7; }, (d) => { d.night.ships[0].kind = 'raft'; }, (d) => { d.night.emitters = []; }, (d) => { d.boons = ['lash']; },
+        (d) => { d.buildings = [null]; }, (d) => { d.morning.buildings = [null]; }, (d) => { delete d.night; },
+        (d) => { d.night.arrivals.at(-1).lane = 7; }, (d) => { d.night.arrivals.at(-1).kind = 'raft'; },
+        (d) => { delete d.buildings[0].path; }, (d) => { d.buildings[0].path = [null]; }, (d) => { d.buildings[0].lens = 'cracked'; }, (d) => { d.buildings[0].paid = null; },
+        (d) => { d.morning.buildings = [{ ...d.buildings[0], kind: 'raft' }]; }, (d) => { d.morning.buildings = [{ ...d.buildings[0], cell: { col: 1 } }]; },
+      ];
+      for (const text of ['', '{', '5', '[]', '{}', 'null', ...harms.map((harm) => { const d = JSON.parse(good); harm(d); return JSON.stringify(d); })]) {
+        const d = opened(text);
+        expect([d.current.phase, d.current.nightIndex, d.current.twice, d.current.map.id], text.slice(0, 200)).toEqual(['day', 0, false, id]);
+      }
+    }, 60_000);
   });
 
   it('starts clean from a damaged slot', () => {

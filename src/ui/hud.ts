@@ -10,8 +10,8 @@ import { attr, button, differ, h, show, text, type Part } from './dom';
 import { createDial } from './dial';
 import { icon, lantern } from './dress';
 import {
-  BUILD_NAME, BUILD_ORDER, burnText, convoy, fedLamps, forecastText, handText, inTrouble, nightText, plural, priceText, takingsOf, tideText,
-  tomorrowText, weatherText,
+  BUILD_NAME, BUILD_ORDER, burnText, convoy, fedLamps, handText, isWarning, nightText, plural, priceText, takingsOf, tideText,
+  tomorrowText, verdictText, weatherText,
 } from './words';
 
 /** Css pixels between a panel and the nearest thing printed beside it. */
@@ -142,7 +142,7 @@ function tonight(actions: Actions): Part {
   const setTomorrow = text(tomorrow);
   const setCrews = differ<string>((t) => { crews.replaceChildren(icon('sloop'), t); });
   const setForecast = text(forecast);
-  const setSafe = attr(forecast, 'data-safe');
+  const setWarning = attr(forecast, 'data-warning');
   const setBurn = text(burn);
   const setShort = attr(burn, 'data-short');
   return {
@@ -159,8 +159,8 @@ function tonight(actions: Actions): Part {
       const next = tomorrowText(s);
       showTomorrow(next !== null);
       setTomorrow(next ?? '');
-      setForecast(forecastText(s.forecast));
-      setSafe(String(inTrouble(s.forecast) === 0));
+      setForecast(verdictText(s));
+      setWarning(String(isWarning(s.forecast)));
       const need = nightUpkeep(s);
       setBurn(burnText(need, Math.floor(s.oil), s.buildings.filter((b) => b.kind === 'lamp').length, fedLamps(s.buildings, s.rules).length));
       setShort(String(need > s.oil));

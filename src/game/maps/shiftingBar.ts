@@ -49,7 +49,7 @@ export const shiftingBar: MapDef = {
   hints: [
     { night: 0, when: 'day', text: 'The sands move here. Each morning from tomorrow, new shoals lie beside the channels.', at: { x: 650, y: 465 } },
     { night: 0, when: 'placed', text: 'Light the channel, not just the rock. A clear stretch today may have a shoal tomorrow.', at: { x: 650, y: 465 } },
-    { night: 1, when: 'placed', text: 'Eller Gat opens tomorrow, east of the harbour.', at: { x: 1165, y: 480 } },
+    { night: 1, when: 'day', text: 'Eller Gat opens tomorrow, east of the harbour.', at: { x: 1165, y: 480 } },
     { night: 2, when: 'placed', text: 'A channel lit from end to end needs less mending when the sands move.', at: { x: 650, y: 465 } },
     { night: 3, when: 'day', text: 'The Swin opens tomorrow, between Long Dun and Hob Sand, and fog comes with it.', at: { x: 720, y: 760 } },
     { night: 4, when: 'day', text: 'The Swin opens tonight, and fog has come with it. Long beams will fall short.', at: { x: 720, y: 760 } },

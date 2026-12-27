@@ -102,7 +102,7 @@ const HAAR: Ground = {
     // Rock north of West Sound too, or that lane would be safe whenever the other two were not.
     reefs: [...haar.reefs, { x: 344, y: 574, r: 16 }, { x: 318, y: 566, r: 10 }, { x: 610, y: 592, r: 16 }],
   },
-  meadows: [pts(850, 415, 890, 402, 1000, 352, 1050, 362, 1062, 395, 1030, 425, 960, 432, 880, 445)],
+  meadows: [],
 };
 /**
  * More rock for a later leg: some of it along the lanes, and some near the edges of the chart, where

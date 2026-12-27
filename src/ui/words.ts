@@ -3,13 +3,14 @@ import type { BuildKind, Building, LensKind, NightDef, ShipKind, Weather } from 
 import type { Forecast } from '../game/forecast';
 import type { Quote } from '../game/build';
 import { RULES, type Rules } from '../game/rules';
-import { handSeconds, type NightReport, type Session } from '../game/session';
+import { handSeconds, isClean, type Badges, type NightReport, type Session } from '../game/session';
 import { partnersOf } from '../game/light';
 import { sentBy, summaryOf, tradeOf, type Account, type Run } from '../game/run';
 import { TRADES, type TradeId } from '../game/crew';
 import type { GiftId } from '../game/gifts';
 import { askable, forfeit } from '../game/stops';
 import type { Watch } from '../app/watches';
+import type { Progress } from '../app/view';
 import { basePrice, burnOf, feeders, needsTrack, REFUSAL_TEXT } from '../game/build';
 import { seaOf } from '../game/night';
 import { RUN, STOP, TAU } from '../game/tuning';
@@ -48,11 +49,11 @@ export const hasDerelict = (def: NightDef): boolean => def.ships.some((c) => c.k
 const shipsText = (def: NightDef): string =>
   `${plural(def.ships.reduce((n, c) => n + c.count, 0), 'ship')}${hasDerelict(def) ? ', one of them a derelict' : ''}`;
 
-/** On a run, what the next night here brings: the water moves every night, and lanes open. Null on the last. */
+/** On a run or in a challenge, what the next night here brings: the water moves every night, and lanes open. Null on the last. */
 export function tomorrowText({ map, nightIndex }: Pick<Session, 'map' | 'nightIndex'>): string | null {
   const next = nightIndex + 1;
   const def = map.nights[next];
-  if (!map.run || !def) return null;
+  if (!(map.run || map.dealt) || !def) return null;
   const weather = def.weather === 'clear' ? '' : `, ${def.weather}`;
   const opening = map.lanes.filter((l, i) => l.opens === next && def.ships.some((c) => c.lane === i)).map((l) => `${l.name} opens.`);
   return [`Tomorrow: ${shipsText(def)}, tide ${compass(def.currentDir)}${weather}.`, ...opening].join(' ');
@@ -69,23 +70,38 @@ export const weatherText = (weather: Weather, { greatLight }: Pick<Rules, 'great
 /** Ships in trouble as a whole number: a faint risk still counts as one ship. */
 export const inTrouble = (f: Forecast): number => (f.trouble < 0.02 ? 0 : Math.max(1, Math.round(f.trouble)));
 
+/** Nothing is safe while the chart cannot answer for all of it. */
+export const isSafe = (f: Forecast): boolean => inTrouble(f) === 0 && f.uncharted.length === 0;
+
+/** Does the forecast name any trouble? Uncharted water is not trouble yet. */
+export const isWarning = (f: Forecast): boolean => inTrouble(f) > 0;
+
 const FAINT = 'One ship may need your hand';
 export function forecastText(f: Forecast): string {
-  if (f.blind) return 'The chart says nothing of tonight';
+  if (f.ships === 0 && f.unknown > 0) return 'The chart says nothing of tonight';
+  if (isSafe(f)) return 'The coast can hold tonight';
   const n = inTrouble(f);
-  if (n === 0) return 'The coast can hold tonight';
-  if (f.trouble < 0.5) return FAINT;
-  return `${n} of ${plural(f.ships, 'ship')} in trouble without you`;
+  const charted = n === 0 ? 'No trouble on charted water' : f.trouble < 0.5 ? FAINT : `${n} of ${plural(f.ships, 'ship')} in trouble without you`;
+  return f.unknown === 0 ? charted : `${charted}. ${f.unknown} more ${f.unknown === 1 ? 'sails' : 'sail'} uncharted water.`;
+}
+
+/** The panel's word on tonight. In a challenge, where no marks can show it, that is how many ships take each channel. */
+export function verdictText({ map, def, forecast }: Pick<Session, 'map' | 'def' | 'forecast'>): string {
+  const sailing = (lane: number): number => def.ships.reduce((n, c) => n + (c.lane === lane ? c.count : 0), 0);
+  const busy = map.dealt ? map.lanes.map(({ name }, i) => ({ name: name.replace(/^The /, 'the '), ships: sailing(i) })).filter((l) => l.ships > 0) : [];
+  if (busy.length < 2) return forecastText(forecast);
+  return `All uncharted: ${list(busy.map(({ name, ships }, i) => `${i === 0 ? plural(ships, 'ship') : ships} in ${name}`))}.`;
 }
 
 /** What building the ghost would do to tonight. */
 export function rehearsalText(after: Forecast, before: Forecast): string {
-  if (after.blind) return '';
+  if (after.ships === 0 && after.unknown > 0) return '';
   const n = inTrouble(after);
   const was = inTrouble(before);
-  if (n === 0) return 'Leaves no ship in trouble';
-  if (after.trouble < 0.5) return FAINT;
-  return n > was ? `Puts ${n} in trouble, up from ${was}` : `Leaves ${n} in trouble`;
+  const here = after.unknown > 0 ? ' on charted water' : '';
+  if (n === 0) return `Leaves no ship in trouble${here}`;
+  if (after.trouble < 0.5) return FAINT + here;
+  return n > was ? `Puts ${n} in trouble${here}, up from ${was}` : `Leaves ${n} in trouble${here}`;
 }
 
 /** Share of a lane's ships, in the same steps as the chart prints it. */
@@ -169,7 +185,7 @@ export function quoteText(q: Quote): string {
 export const coastText = (leg: number): string => `Coast ${leg + 1} of ${RUN_LEGS.length}`;
 export function nightText({ map, nightIndex }: Pick<Session, 'map' | 'nightIndex'>): string {
   const night = `ight ${nightIndex + 1}${map.endless ? '' : ` of ${map.nights.length}`}`;
-  return map.run ? `${coastText(map.run.leg)}, n${night}` : `N${night}`;
+  return map.run ? `${coastText(map.run.leg)}, n${night}` : map.dealt ? `Challenge, n${night}` : `N${night}`;
 }
 
 /** What stays with whoever let the Rich Ship go. */
@@ -212,6 +228,52 @@ export function convoy(def: NightDef): readonly { kind: ShipKind; count: number 
   return SHIP_ORDER
     .map((kind) => ({ kind, count: def.ships.reduce((n, c) => n + (c.kind === kind ? c.count : 0), 0) }))
     .filter((c) => c.count > 0);
+}
+
+// ── Challenges ──────────────────────────────────────────────────────────────
+export const BADGES = [
+  { id: 'kept', icon: 'byEye', name: 'By Eye', means: 'Kept as a challenge, with no danger marked on the chart' },
+  { id: 'clean', icon: 'trueEye', name: 'True Eye', means: 'The same, with no ship lost and no night played twice' },
+] as const satisfies readonly { id: keyof Badges; icon: string; name: string; means: string }[];
+
+/** What a challenge is, before the first one. */
+export const CHALLENGE_TERMS: readonly string[] = [
+  'All the water is uncharted, on every night: the chart will not show where ships strike. A ship that loses the light drifts with the tide, so look for the rocks that lie that way.',
+  'You see tonight\'s ships, tide and weather as always, and tomorrow\'s too. Where ships take more than one channel, you see how many take each.',
+  'Every attempt is a new deal. The land and the rocks stay as you know them, but the tide and the weather change. Where there is more than one channel, they open in another order, and some are busier than others. On most coasts the tide runs harder too.',
+];
+export const UNSAVED_CHALLENGE = 'This browser is not saving. Closing the page ends the challenge.';
+
+type Dared = Pick<Session, 'map' | 'phase' | 'night' | 'nightIndex' | 'reports' | 'twice'>;
+export const hadBadges = ({ map }: Pick<Session, 'map'>, { challenges }: Pick<Progress, 'challenges'>): Badges | undefined => challenges[map.dealt?.from ?? ''];
+/** Whether this deal can still earn the better badge, to someone who has not got it yet. */
+export const cleanAtStake = (s: Dared, progress: Pick<Progress, 'challenges'>): boolean =>
+  Boolean(s.map.dealt) && isClean(s) && !hadBadges(s, progress)?.clean;
+
+/** Why the better badge is out of reach. */
+function spoiltText({ reports, twice }: Dared): string {
+  const lost = reports.reduce((n, r) => n + r.lost, 0);
+  const ships = lost === 1 ? 'One ship was lost' : `${lost} ships were lost`;
+  return !twice ? ships : lost === 0 ? 'A night was played twice' : `${ships}, and a night was played twice`;
+}
+const GONE = 'True Eye is out of reach now. Only a new deal can earn it.';
+/** Said on the button that begins a day again once nothing is at stake any more: of a ship lost tonight no dawn may ever tell. */
+export const goneText = (s: Dared, progress: Pick<Progress, 'challenges'>): string =>
+  (s.map.dealt && !isClean(s) && !hadBadges(s, progress)?.clean ? GONE : '');
+/** What a dawn has cost, the first time it does. */
+export const spoiledText = (s: Dared, progress: Pick<Progress, 'challenges'>): string | null =>
+  (s.phase === 'dawn' && !isClean(s) && cleanAtStake({ ...s, night: null, reports: s.reports.slice(0, -1) }, progress)
+    ? GONE : null);
+
+/** How the badges stand once a challenge is kept or lost. */
+export function badgeLines(s: Dared, had: Badges | undefined): { icon: 'byEye' | 'trueEye'; name: string; owned: boolean; means: string; so: string }[] {
+  const won = s.phase === 'won';
+  return BADGES.map(({ id, icon, name, means }) => {
+    const now = won && (id === 'kept' || isClean(s));
+    const before = Boolean(had?.[id]);
+    const why = id === 'clean' ? `${spoiltText(s)}.${won || before ? '' : ' Only a new deal can earn it.'}` : 'You can still keep the coast from here.';
+    return { icon, name, owned: now || before, means: now ? means : why, so: now ? 'Earned' : before ? 'Earned before' : won || id === 'clean' ? 'Not this time' : 'Not yet' };
+  });
 }
 
 // ── The Long Watch ───────────────────────────────────────────────────────────

@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { NightDef } from '../types';
 import { CAMPAIGN, LONG_WATCH, mapById } from './index';
+import { challengeOf } from '../deal';
 import { night, sail } from './draw';
 import { drawLeg, RUN_LEGS, runCoast, type RunCoast } from './run';
 import { inAny, inPolygon, signedDistance } from '../geometry';
 import { quote, siteRefusal } from '../build';
 import { endlessNight } from '../endless';
-import { forecastNight } from '../forecast';
+import { forecastNight, unchartedLanes } from '../forecast';
 import { rng } from '../rng';
-import { newSession, reachedByLamp } from '../session';
+import { rulesFor } from '../gifts';
+import { newSession, place, reachedByLamp, refundFor } from '../session';
 import { building } from '../testkit';
-import { JETTY_COST, PILOT, TAU, WORLD_H, WORLD_W } from '../tuning';
+import { COLS, JETTY_COST, PILOT, TAU, WORLD_H, WORLD_W } from '../tuning';
 import { buildWorld, cellAt, cellCentre, cellIndex, hazardDistance, inBounds, LANE_STEP, worksAt } from '../world';
 
 const ALL = [...CAMPAIGN, LONG_WATCH];
@@ -116,6 +118,13 @@ describe.each([...ALL.map((map) => ({ name: map.name, map, seas: map.nights })),
     if (map.unlocks.includes('field')) expect(w.meadowCells.size).toBeGreaterThanOrEqual(8);
   });
 
+  it('has meadow near enough to plant in the first two days', () => {
+    if (map.endless || !map.unlocks.includes('field')) return;
+    const costs = [...w.meadowCells].map((k) => quote(w, [], Infinity, 'field', { col: k % COLS, row: Math.floor(k / COLS) }))
+      .filter((q) => !q.refusal).map((q) => q.cost);
+    expect(Math.min(...costs)).toBeLessThanOrEqual(11);
+  });
+
   it('keeps reefs off the land', () => {
     for (const r of map.reefs) expect(inAny(r.x, r.y, w.land)).toBe(false);
   });
@@ -206,6 +215,55 @@ describe.each([...ALL.map((map) => ({ name: map.name, map, seas: map.nights })),
           for (const m of lane.marks) expect(Math.min(m.x, m.y, WORLD_W - m.x, WORLD_H - m.y)).toBeGreaterThan(20);
         }
       }
+    }
+  });
+});
+
+describe('a field of the campaign', () => {
+  it.each(CAMPAIGN.filter((m) => m.unlocks.includes('field')).flatMap((m) => [m, challengeOf(m, 1)]))('$id: can be taken back the same day, and brings nothing the next', (map) => {
+    const s = newSession(map);
+    s.oil = 500;
+    const at = [...s.world.meadowCells].map((k) => ({ col: k % COLS, row: Math.floor(k / COLS) }));
+    expect(at.some((cell) => place(s, 'field', cell))).toBe(true);
+    const field = s.buildings.find((b) => b.kind === 'field')!;
+    expect(refundFor(s, field)).toBe(field.paid);
+    const next = newSession(map, s.seed, { ...s.dayStart, nightIndex: 1, buildings: s.buildings });
+    expect(refundFor(next, next.buildings.find((b) => b.kind === 'field')!)).toBe(0);
+  });
+
+  it('is sold on Watch Island as it always was', () => {
+    expect(rulesFor(LONG_WATCH, [], 0).field.sells).toBe(true);
+  });
+});
+
+describe('uncharted water', () => {
+  it('is each channel of the campaign on the first night that ships sail it, but for a coast\'s first night', () => {
+    const nights = CAMPAIGN.map((map) => [map.id, map.nights.flatMap((def, i) => {
+      const lanes = unchartedLanes(map, i, def, rulesFor(map, [], i));
+      return lanes.length > 0 ? [`${i + 1}: ${lanes.map((l) => map.lanes[l]!.name).join()}`] : [];
+    })]);
+    expect(Object.fromEntries(nights)).toEqual({
+      'first-light': [], 'two-clocks': ['3: Orrin Sound'], 'blind-side': [],
+      'yellow-fields': ['3: Herring Road', '5: Sleeper Road'], 'stepping-stones': ['3: Back Sound', '5: The Stride'],
+      haar: ['3: The Haaf', '5: Selkie Gut'], 'old-station': ['5: The Old Deep'],
+      'shifting-bar': ['3: Eller Gat', '5: The Swin'], equinox: ['2: South About'],
+    });
+  });
+
+  it('is announced the morning before, in the first thing the coast says', () => {
+    for (const map of CAMPAIGN) map.nights.forEach((def, i) => {
+      for (const lane of unchartedLanes(map, i, def, rulesFor(map, [], i))) {
+        expect(map.hints.find((h) => h.night === i - 1 && h.when === 'day')!.text).toContain(`${map.lanes[lane]!.name} opens tomorrow`);
+      }
+    });
+  });
+
+  it('is nowhere on Watch Island, nor on a run that did not ask for it', () => {
+    for (const map of [LONG_WATCH, ...RUNS.map((r) => r.map)]) for (let i = 0; i < 12; i++) {
+      const def = map.nights[i] ?? (map.endless ? endlessNight(map, 7, i) : null);
+      const rules = rulesFor(map, [], i);
+      expect(rules.uncharted).toBe('none');
+      if (def) expect(unchartedLanes(map, i, def, rules)).toEqual([]);
     }
   });
 });

@@ -4,6 +4,8 @@
 //   npx vite-node tools/solve.ts gifts [runs] [seedSet] [keeper] [gift]   what each gift of a run is worth
 //   npx vite-node tools/solve.ts stops [runs] [seedSet] [keeper] [answer]   what each answer at a stop is worth
 //   npx vite-node tools/solve.ts coast-of-run <mapId> <leg> [years] [seedSet] [flip]   one coast of a run by itself, see lab.ts
+//   npx vite-node tools/solve.ts deals <mapId> [from] [count] [seedSet]   which deals of a challenge are fair, see deals.ts
+//   npx vite-node tools/solve.ts alike <mapId> [deals] [seedSet]   how often what kept one deal clean would keep another, see deals.ts
 // Seed sets are other years at sea: a number tuned on one set has to hold on the next.
 import type { Building, MapDef } from '../src/game/types';
 import { DT } from '../src/game/tuning';
@@ -12,7 +14,9 @@ import { CAMPAIGN, LONG_WATCH, mapById } from '../src/game/maps';
 import { beginDay, lightLamps, newSession, step, takeBoon } from '../src/game/session';
 import type { BoonId } from '../src/game/endless';
 import { Hand, plant, work, type Bot } from './bots';
+import { compareDeals, tryDeals } from './deals';
 import { tryCoast } from './lab';
+import { expected, outlook } from './planner';
 import { solveRuns, weighGifts, weighStops } from './runs';
 
 export interface Outcome {
@@ -20,7 +24,8 @@ export interface Outcome {
   readonly nights: number;
   readonly lives: number;
   readonly lost: number;
-  readonly days: readonly { readonly oil: number; readonly dusk: number; readonly woke: number; readonly trouble: number; readonly ships: number; readonly lost: number; readonly held: number }[];
+  /** `woke` and `trouble` are the truth on every lane; `unknown` is how many ships sail where the bot could not see it. */
+  readonly days: readonly { readonly oil: number; readonly dusk: number; readonly woke: number; readonly trouble: number; readonly ships: number; readonly unknown: number; readonly lost: number; readonly held: number; readonly stood: readonly Building[] }[];
   readonly built: string;
 }
 
@@ -29,21 +34,27 @@ const GIFTS: readonly BoonId[] = ['patron', 'crews', 'wicks', 'casks', 'lantern'
 /** Long enough to tell a watch that ends from one that never does. */
 const NIGHTS = 30;
 
-export function play(map: MapDef, bot: Bot, seed: number, opts: { thrift?: number; fields?: number } = {}): Outcome {
+interface Ways { readonly thrift?: number; readonly fields?: number; readonly luck?: number }
+/** How builders differ from one try to the next. */
+export const vary = ({ unlocks }: MapDef, i: number): Ways => ({ thrift: [0.006, 0.003, 0.012][i % 3]!, fields: unlocks.includes('field') ? [0, 2, 4][i % 3]! : 0 });
+
+/** `luck` is what the keeper's own choices are drawn from, where that is not the year at sea. */
+export function play(map: MapDef, bot: Bot, seed: number, opts: Ways = {}): Outcome {
   const s = newSession(map, seed);
-  const r = rng(seed ^ hash(bot));
+  const r = rng((opts.luck ?? seed) ^ hash(bot));
   const days: Outcome['days'][number][] = [];
   const handy = bot === 'hands' || bot === 'both';
   for (let n = 0; n < NIGHTS; n++) {
     const oil = s.oil;
     // What yesterday's coast would do tonight, before a finger is lifted.
-    const woke = s.forecast.trouble;
+    const woke = outlook(s).trouble;
     if (s.phase === 'day') {
       work(s, bot, r, opts.thrift ?? 0.006);
-      if (bot !== 'careless' && bot !== 'nobody' && s.forecast.trouble < 1) plant(s, opts.fields ?? 0);
+      if (bot !== 'careless' && bot !== 'nobody' && expected(s) < 1) plant(s, opts.fields ?? 0);
       lightLamps(s);
     }
-    const day = { oil, dusk: s.oil, woke, trouble: s.forecast.trouble, ships: s.forecast.ships };
+    const { trouble, ships } = outlook(s);
+    const day = { oil, dusk: s.oil, woke, trouble, ships, unknown: s.forecast.unknown, stood: structuredClone(s.buildings) };
     const hand = handy ? new Hand(r) : null;
     while (s.phase === 'dusk' || s.phase === 'night') {
       hand?.act(s);
@@ -71,23 +82,20 @@ export interface Verdict { readonly gate: string; readonly pass: boolean; readon
 
 export function judge(map: MapDef, runs: number, log: (line: string) => void = () => {}, seedSet = 0): Verdict[] {
   const seeds = Array.from({ length: runs }, (_, i) => (hash(map.id) + (seedSet * 1000 + i) * 101) >>> 0);
-  const first = newSession({ ...map, opensAtNight: false }).forecast;
-  const fields = map.unlocks.includes('field');
+  const first = outlook(newSession({ ...map, opensAtNight: false }));
   const show = (bot: Bot, o: Outcome): void => log(
     `  ${bot.padEnd(8)} ${o.won ? 'kept' : 'LOST'} n${o.nights} lives ${o.lives}  `
-    + o.days.map((d) => `[${d.oil.toFixed(0)}>${d.dusk.toFixed(0)} t${d.woke.toFixed(1)}:${d.trouble.toFixed(1)}/${d.ships} -${d.lost}${d.held > 0 ? ` h${d.held.toFixed(0)}` : ''}]`).join(' ')
+    + o.days.map((d) => `[${d.oil.toFixed(0)}>${d.dusk.toFixed(0)} t${d.woke.toFixed(1)}:${d.trouble.toFixed(1)}/${d.ships}${d.unknown > 0 ? ` ?${d.unknown}` : ''} -${d.lost}${d.held > 0 ? ` h${d.held.toFixed(0)}` : ''}]`).join(' ')
     + `  ${o.built}`);
-  const run = (bot: Bot, n: number, vary: (i: number) => Parameters<typeof play>[3] = () => ({})): Outcome[] =>
+  const run = (bot: Bot, n: number, ways: (i: number) => Ways = () => ({})): Outcome[] =>
     seeds.slice(0, n).map((seed, i) => {
-      const o = play(map, bot, seed, vary(i));
+      const o = play(map, bot, seed, ways(i));
       show(bot, o);
       return o;
     });
-  const thrifts = [0.006, 0.003, 0.012];
-  const vary = (i: number): NonNullable<Parameters<typeof play>[3]> => ({ thrift: thrifts[i % 3]!, fields: fields ? [0, 2, 4][i % 3]! : 0 });
-  const builder = run('builder', runs, vary);
+  const builder = run('builder', runs, (i) => vary(map, i));
   const hands = run('hands', runs, () => ({ thrift: 0.01 }));
-  const both = run('both', Math.ceil(runs / 2), vary);
+  const both = run('both', Math.ceil(runs / 2), (i) => vary(map, i));
   const careless = run('careless', runs);
   const nobody = run('nobody', Math.ceil(runs / 2));
 
@@ -103,6 +111,13 @@ export function judge(map: MapDef, runs: number, log: (line: string) => void = (
       { gate: 'care beats chance', pass: median(careless.map((o) => o.nights)) < Math.min(median(builder.map((o) => o.nights)), median(hands.map((o) => o.nights))), detail: `careless ${nights(careless)}, nobody ${nights(nobody)}` },
     ];
   }
+  // The first night that ships sail a lane, when nothing says how they will fare on it.
+  const opening = (os: readonly Outcome[]): string => {
+    const nights = os.flatMap((o) => o.days.filter((d) => d.unknown > 0));
+    return `${nights.reduce((n, d) => n + d.lost, 0)} of ${nights.reduce((n, d) => n + d.ships, 0)}`;
+  };
+  if ([...builder, ...hands].some((o) => o.days.some((d) => d.unknown > 0))) log(`  lost on nights with uncharted water: builder ${opening(builder)}, hands ${opening(hands)}`);
+  log('  trouble is the truth on every lane, charted or not');
   const index = CAMPAIGN.indexOf(map);
   const pct = (x: number): string => `${Math.round(x * 100)}%`;
   const perfect = builder.filter((o) => o.days.every((d) => d.trouble < 0.05)).length / builder.length;
@@ -117,7 +132,7 @@ export function judge(map: MapDef, runs: number, log: (line: string) => void = (
     { gate: 'careless usually fails from coast 3', pass: index < 2 || wins(careless) < 0.5, detail: `finishes ${pct(wins(careless))}` },
     { gate: 'nobody fails', pass: index === 0 || wins(nobody) === 0, detail: `finishes ${pct(wins(nobody))}` },
     { gate: 'night one is not free', pass: index === 0 || first.trouble >= 1, detail: `trouble ${first.trouble.toFixed(1)} of ${first.ships}` },
-    { gate: 'a perfect chart every night is out of reach', pass: index === 0 || perfect <= 0.34, detail: `${pct(perfect)} of builders had one` },
+    { gate: 'no trouble on any lane, every night, is out of reach', pass: index === 0 || perfect <= 0.34, detail: `${pct(perfect)} of builders managed it, uncharted water counted` },
     { gate: 'the last night asks something new', pass: last >= 1, detail: `median builder wakes to ${last.toFixed(1)} in trouble` },
     { gate: 'always something to buy', pass: poor >= 20, detail: `poorest morning ${poor.toFixed(0)} oil` },
   ];
@@ -137,6 +152,8 @@ function main(): void {
   if (id === 'gifts') return weighGifts(Number(process.argv[3] ?? 12), seedSet, process.argv[5], process.argv[6]);
   if (id === 'stops') return weighStops(Number(process.argv[3] ?? 12), seedSet, process.argv[5], process.argv[6]);
   if (id === 'coast-of-run') return tryCoast(process.argv[3] ?? '', Number(process.argv[4]) - 1, Number(process.argv[5] ?? 4), Number(process.argv[6] ?? 0), process.argv[7]);
+  if (id === 'deals') return tryDeals(process.argv[3] ?? '', process.argv[4] ?? '1', Number(process.argv[5] ?? 6), Number(process.argv[6] ?? 0));
+  if (id === 'alike') return compareDeals(process.argv[3] ?? '', Number(process.argv[4] ?? 12), Number(process.argv[5] ?? 0));
   if (id === 'run') return show('The Long Watch', () => solveRuns(Number(process.argv[3] ?? 12), seedSet, process.argv[5], process.argv[6]));
   for (const map of id ? [mapById(id)] : [...CAMPAIGN, LONG_WATCH]) {
     if (!map) throw new Error(`No coast called ${id}`);

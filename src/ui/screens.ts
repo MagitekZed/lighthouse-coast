@@ -2,15 +2,17 @@
 import type { Actions, Settings } from '../app/view';
 import type { MapDef } from '../game/types';
 import type { Marks } from '../game/session';
+import { challengeId } from '../game/deal';
 import { CAMPAIGN, LONG_WATCH } from '../game/maps';
 import { PRINTS } from '../themes/prints';
 import { isOpen, nextUp, runInPlay } from '../app/view';
 import { attr, button, differ, h, show, showDialog, sureButton, svg, text, type Part } from './dom';
-import { icon, onDress } from './dress';
+import { icon, onDress, type IconName } from './dress';
 import { waitingPrints } from './prints';
 import { sketch } from './sketch';
 import { papersRead } from '../app/story';
-import { KEEPER_NIGHTS, plural, standing, UNSAVED } from './words';
+import { badges, BRIEFED, tokens } from './challenge';
+import { BADGES, cleanAtStake, goneText, KEEPER_NIGHTS, plural, standing, UNSAVED, UNSAVED_CHALLENGE } from './words';
 
 export const MARKS = [
   { id: 'allHome', name: 'All Home', means: 'Not one ship was lost' },
@@ -55,7 +57,7 @@ export function createTitle(actions: Actions, openPrints: () => void, openSettin
       canResume(next !== null);
       hasNews(waitingPrints(progress).length > 0);
       if (next === 'run') setResume(standing(run!));
-      else if (r) setResume(`${r.name}, night ${r.night}`);
+      else if (r) setResume(`${r.name}${r.challenge ? ' challenge' : ''}, night ${r.night}`);
       setUnderway(run && run.stage !== 'setting-out' && next !== 'run' ? `Coast ${run.leg + 1}` : '');
       // Everything the game teaches, it teaches on the first coast.
       setCampaign(next === null && !progress.marks[CAMPAIGN[0]!.id]?.kept ? 'primary' : 'plain');
@@ -63,40 +65,47 @@ export function createTitle(actions: Actions, openPrints: () => void, openSettin
   };
 }
 
-function sheet(map: MapDef, i: number, actions: Actions): { el: HTMLElement; set: (key: string) => void } {
+/** A coast, and once it has been kept its challenge beneath it. */
+function sheet(map: MapDef, i: number, actions: Actions, dare: (map: MapDef) => void): { el: HTMLElement; set: (key: string) => void } {
   const no = String(i + 1);
   const el = h('li');
   const set = differ<string>((key) => {
-    const [state, night, ...earned] = key.split(' ');
+    const [state, night, dared, ...earned] = key.split(' ');
     if (state === 'locked') {
       el.replaceChildren(h('div', { class: 'sheet locked' }, h('span', { class: 'no' }, no), h('div', { class: 'legend-block' },
         h('span', { class: 'words' }, h('strong', {}, map.name), h('span', {}, `Finish ${CAMPAIGN[i - 1]!.name} to open this chart`)))));
       return;
     }
-    const got = MARKS.filter((m) => earned.includes(m.id));
+    const reached = (n: string): string => `In progress: night ${n} of ${map.nights.length}`;
+    const below = (night: string): HTMLElement => {
+      const strip = button('dare', () => dare(map), h('span', { class: 'words' }, h('strong', {}, h('span', { class: 'sr' }, `${map.name}, `), 'Challenge'),
+        ...(night === '0' ? [] : [h('span', {}, reached(night))])), badges(earned));
+      strip.dataset['plate'] = 'night';
+      return strip;
+    };
     el.replaceChildren(button('sheet', () => actions.playMap(map), sketch(map), h('span', { class: 'no' }, no), h('span', { class: 'legend-block' },
-      h('span', { class: 'words' }, h('strong', {}, map.name), h('span', {}, night === '0' ? map.blurb : `In progress: night ${night} of ${map.nights.length}`)),
-      h('span', { class: 'marks', role: 'img', 'aria-label': got.length > 0 ? `Marks: ${got.map((m) => m.name).join(', ')}` : 'No marks yet' },
-        ...MARKS.map((m) => {
-          const g = icon(m.id);
-          g.classList.toggle('unearned', !got.includes(m));
-          return g;
-        })))));
+      h('span', { class: 'words' }, h('strong', {}, map.name), h('span', {}, night === '0' ? map.blurb : reached(night!))),
+      tokens('marks', MARKS.map((m) => ({ ...m, icon: m.id })), earned))),
+      ...(dared === '-' ? [] : [below(dared!)]));
   });
   return { el, set };
 }
 
-export function createCharts(actions: Actions, openLetters: () => void): Part {
-  const sheets = CAMPAIGN.map((m, i) => ({ map: m, ...sheet(m, i, actions) }));
+export function createCharts(actions: Actions, openLetters: () => void, brief: (map: MapDef) => void): Part {
+  let briefed = false;
+  const sheets = CAMPAIGN.map((m, i) => ({ map: m, ...sheet(m, i, actions, (map) => (briefed ? actions.playChallenge(map) : brief(map))) }));
   const best = h('span', { class: 'best' });
   const letters = button('plain', openLetters, 'Letters');
+  const entry = (art: IconName, { name, means }: { name: string; means: string }): HTMLElement => h('li', {}, icon(art), h('strong', {}, name), ` ${means}`);
+  const dares = h('ul', { class: 'legend' }, ...BADGES.map((b) => entry(b.icon, b)));
+  const showDares = show(dares);
   const el = h('main', { class: 'charts', 'data-plate': 'day' },
     h('div', { class: 'index' },
       h('header', {}, h('h1', {}, 'Charts of the coast'), h('div', { class: 'ways-out' }, letters, button('plain', () => actions.openTitle(), 'Back'))),
       h('ol', { class: 'sheets' }, ...sheets.map((s) => s.el)),
       button('sheet legend-block', () => actions.playMap(LONG_WATCH),
         h('span', { class: 'words' }, h('strong', {}, LONG_WATCH.name), h('span', {}, 'Nights without end. See how long the lights hold.')), best),
-      h('ul', { class: 'legend' }, ...MARKS.map((m) => h('li', {}, icon(m.id), h('strong', {}, m.name), ` ${m.means}`)))));
+      h('ul', { class: 'legend' }, ...MARKS.map((m) => entry(m.id, m))), dares));
   const visible = show(el);
   const setBest = text(best);
   const hasLetters = show(letters);
@@ -107,8 +116,12 @@ export function createCharts(actions: Actions, openLetters: () => void): Part {
       if (view.screen !== 'charts') return;
       sheets.forEach((s, i) => {
         const marks = progress.marks[s.map.id];
-        s.set(!isOpen(progress, i) ? 'locked' : ['open', progress.underway[s.map.id] ?? 0, ...MARKS.filter((m) => marks?.[m.id]).map((m) => m.id)].join(' '));
+        const won = progress.challenges[s.map.id];
+        s.set(!isOpen(progress, i) ? 'locked' : ['open', progress.underway[s.map.id] ?? 0, marks?.kept ? progress.underway[challengeId(s.map.id)] ?? 0 : '-',
+          ...MARKS.filter((m) => marks?.[m.id]).map((m) => m.id), ...BADGES.filter((b) => won?.[b.id]).map((b) => b.icon)].join(' '));
       });
+      briefed = progress.told.includes(BRIEFED);
+      showDares(CAMPAIGN.some((m) => progress.marks[m.id]?.kept));
       hasLetters(papersRead(progress.told).length > 0);
       setBest(progress.bestNights === 0 ? 'Not yet kept'
         : `${progress.bestNights >= KEEPER_NIGHTS ? 'Keeper. ' : ''}Best watch ${plural(progress.bestNights, 'night')}, ${plural(progress.bestHome, 'ship')} home`);
@@ -162,27 +175,43 @@ export function createPause(actions: Actions, openSettings: () => void, covered:
   const kept = h('small');
   const nightKeys = h('dd');
   const setNightKeys = text(nightKeys);
-  const coast = [button('plain', () => actions.retryNight(), 'Start this day again'), restart.el, button('plain', () => actions.openCharts(), 'Charts')];
+  const gone = h('small');
+  const again = button('plain', () => actions.retryNight(), 'Start this day again', gone);
+  const againAnyway = sureButton('Start this day again', 'Press again to give up True Eye and start this day again', () => actions.retryNight());
+  const redeal = sureButton('Take a new deal', 'Press again to lose this attempt and take a new deal', () => actions.restartCoast());
+  const saved = h('small');
+  const charts = button('plain', () => actions.openCharts(), 'Charts', saved);
   const run = [button('plain', () => actions.openTitle(), 'Leave for now', kept), giveUp.el];
   const el = h('div', { class: 'veil' }, h('section', { class: 'paper dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Paused' },
-    h('h2', {}, 'Paused'), resume, button('plain', openSettings, 'Settings'), ...coast, ...run,
+    h('h2', {}, 'Paused'), resume, button('plain', openSettings, 'Settings'), again, againAnyway.el, restart.el, redeal.el, charts, ...run,
     h('dl', { class: 'keys' },
       h('dt', {}, 'Keys by day'), h('dd', {}, 'Numbers choose what to build. Arrows turn the selected light, and Delete removes it.'),
       h('dt', {}, 'Keys by night'), nightKeys)));
   const visible = showDialog(el, () => resume);
   const setKept = text(kept);
-  const inRun = differ<boolean>((v) => {
-    for (const b of coast) b.hidden = v;
-    for (const b of run) b.hidden = !v;
+  const setSaved = text(saved);
+  const setGone = text(gone);
+  const asIn = differ<'coast' | 'challenge' | 'stake' | 'over' | 'run'>((v) => {
+    again.hidden = v === 'run' || v === 'stake' || v === 'over';
+    againAnyway.el.hidden = v !== 'stake';
+    restart.el.hidden = v !== 'coast';
+    redeal.el.hidden = v !== 'challenge' && v !== 'stake';
+    charts.hidden = v === 'run';
+    saved.hidden = v === 'coast';
+    for (const b of run) b.hidden = v !== 'run';
   });
   return {
     el,
-    update(s, view) {
+    update(s, view, progress) {
       const v = view.screen === 'play' && view.paused && !covered();
-      if (!v) for (const b of [restart, giveUp]) b.reset();
+      if (!v) for (const b of [restart, giveUp, againAnyway, redeal]) b.reset();
       if (v) {
         setNightKeys(`F finds the ship in most trouble. Hold Space to keep a light on it.${s.rules.lash ? ' L ties the lamp you hold.' : ''}`);
-        inRun(runInPlay(s, view) !== null);
+        // By day nothing has been played yet that could be played twice.
+        asIn(runInPlay(s, view) ? 'run' : !s.map.dealt ? 'coast' : s.phase === 'won' ? 'over' : s.phase !== 'day' && cleanAtStake(s, progress) ? 'stake' : 'challenge');
+        setGone(goneText(s, progress));
+        // One that is won is over, and nothing of it is left to save.
+        setSaved(s.phase === 'won' ? '' : view.unsaved ? UNSAVED_CHALLENGE : 'Your challenge is saved at this very moment.');
         setKept(view.unsaved ? UNSAVED : 'Your watch is saved at this very moment.');
       }
       visible(v);

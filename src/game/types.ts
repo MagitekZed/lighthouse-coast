@@ -7,6 +7,7 @@ import type { Rules } from './rules';
 import type { GiftId } from './gifts';
 import type { TradeId } from './crew';
 import type { Pledge } from './stops';
+import type { Dealt } from './deal';
 
 export interface Vec2 {
   readonly x: number;
@@ -102,6 +103,8 @@ export interface Building {
   readonly jetty: boolean;
   /** Total oil spent on this building, for refunds. */
   paid: number;
+  /** What it cost before its track and its lens. A gift may have changed the price since. */
+  readonly base?: number;
   /** Night index of the day it was built (same-day removal is free). */
   readonly builtOn: number;
   /** Lamps only: false when there is no oil to light it tonight. Kept current all day. */
@@ -155,6 +158,7 @@ export type HintWhen =
   | 'day' // from the start of the day
   | 'night' // from the start of the night
   | 'placed' // day, once something has been built today
+  | 'today' // all day, after either of those
   | 'aground'; // night, while a ship is aground
 export interface HintDef {
   readonly night: number;
@@ -226,6 +230,8 @@ export interface MapDef {
   readonly shoals?: { readonly from: number; readonly twice: number };
   /** Set on a coast of a run. */
   readonly run?: RunTerms;
+  /** Set on a challenge. */
+  readonly dealt?: Dealt;
   /** Oil that fields on coasts already left send, dawn by dawn (default none). */
   readonly sent?: readonly number[];
 }

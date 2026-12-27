@@ -63,6 +63,6 @@ export const oldStation: MapDef = {
     { night: 1, when: 'day', text: 'An old lamp takes a new lens, and that costs less than another lighthouse.', at: { x: 1100, y: 380 } },
     { night: 2, when: 'day', text: 'The tide has turned. High ground hides the end of the New Deep from every old lamp.', at: { x: 582, y: 311 } },
     { night: 3, when: 'day', text: 'The Old Deep opens tomorrow, south of the spit. Ships will pass on both sides of it.', at: { x: 840, y: 675 } },
-    { night: 4, when: 'day', text: 'Ships in the Old Deep are safest with the lamps turning as you first found them.', at: { x: 580, y: 766 } },
+    { night: 4, when: 'day', text: 'The Old Deep has been dredged, and ships sail it again tonight.', at: { x: 580, y: 766 } },
   ],
 };

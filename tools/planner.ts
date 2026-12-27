@@ -326,20 +326,38 @@ export function sites(s: Session, kind: Building['kind'], reach: number): Cell[]
 // ── What a keeper makes of tonight ───────────────────────────────────────────
 /** How wide a berth a keeper gives the rocks who has only the table to go by. */
 const WARY = 8;
-/** How far out a keeper with a blind chart may be in judging how long crews hold a course, either way. */
-const MISREAD = 0.15;
+/**
+ * How far out a keeper may be in judging by eye how long crews hold a course and how fast the tide runs, as shares,
+ * and which way it sets: either way, and anew each day. The marks on charted lanes teach the eye, so it is far worse where there are none.
+ */
+const MISREAD = { some: { fix: 0.15, speed: 0, dir: 0 }, none: { fix: 0.4, speed: 0.3, dir: (20 / 360) * TAU } };
+interface Misread { readonly fix: number; readonly speed: number; readonly dir: number }
 
 export const standingNow = (s: Session): Item[] => s.buildings.filter((b) => b.kind !== 'field' || s.rules.fieldLights)
   .map((b) => ({ kind: b.kind, cell: b.cell, facing: b.facing, lens: b.lens, counter: b.counter ?? false, id: b.id }));
 
-/** What tonight really holds, for the books: a blind chart hides it from the keeper, not from us. */
+/** What tonight really holds on every lane, for the books: uncharted water hides it from the keeper, not from us. */
 export const outlook = (s: Session): Forecast =>
-  (s.rules.blind ? forecastNight(s.world, s.buildings, s.def, s.rules) : s.forecast);
+  (s.forecast.uncharted.length > 0 ? forecastNight(s.world, s.buildings, s.def, s.rules) : s.forecast);
 
-/** Is there trouble tonight that no hand could mend? A keeper with a blind chart has to judge by eye. */
+type Judgement = ReturnType<Chart['judge']>;
+const NOTHING: Judgement = { trouble: 0, score: 0, hidden: 0, eased: 0 };
+
+/** Tonight's ships on charted water, or those on uncharted. Null if there are none. */
+function shipsOn({ def, forecast: { uncharted } }: Session, charted: boolean): NightDef | null {
+  const ships = def.ships.filter((c) => c.count > 0 && uncharted.includes(c.lane) !== charted);
+  return ships.length > 0 ? { ...def, ships } : null;
+}
+
+/** Of uncharted water the forecast says nothing, so there a keeper has only the table, and judges by eye. */
+function byEye(s: Session): Judgement {
+  const def = shipsOn(s, false);
+  return def ? new Chart(s.world, def, s.rules, WARY).judge(standingNow(s)) : NOTHING;
+}
+
+/** Is there trouble tonight that no hand could mend? */
 export const outOfReach = (s: Session): boolean =>
-  (s.rules.blind ? new Chart(s.world, s.def, s.rules, WARY).judge(standingNow(s)).hidden > 0
-    : s.forecast.lanes.some((l) => l.marks.some((m) => !reachedByLamp(s, m.x, m.y))));
+  s.forecast.lanes.some((l) => l.marks.some((m) => !reachedByLamp(s, m.x, m.y))) || byEye(s).hidden > 0;
 
 export interface Tie {
   readonly lamp: number;
@@ -376,14 +394,15 @@ function tryTie(s: Session, { lamp, facing }: Omit<Tie, 'trouble'>): number {
 export function bestTie(s: Session): Tie | null {
   const chart = new Chart(s.world, s.def, s.rules, WARY);
   const items = standingNow(s);
-  const now = s.rules.blind ? chart.judge(items).trouble : s.forecast.trouble;
+  const eye = s.forecast.uncharted.length > 0;
+  const now = eye ? chart.judge(items).trouble : s.forecast.trouble;
   if (now < WORTH_TYING) return null;
   const ties = items.filter((b) => b.kind === 'lamp').flatMap((b) =>
     [b.facing, ...Array.from({ length: BEARINGS }, (_, k) => (k / BEARINGS) * TAU)].map((facing) =>
       ({ lamp: b.id!, facing, trouble: chart.judge(items.map((o) => (o === b ? { ...b, facing, still: true } : o))).trouble })));
   ties.sort((a, b) => a.trouble - b.trouble);
   // The table flatters whatever looks best on it, so a keeper who can see the chart makes sure.
-  const sure = s.rules.blind ? ties.slice(0, 1) : ties.slice(0, TRIED.ties).map((t) => ({ ...t, trouble: tryTie(s, t) }));
+  const sure = eye ? ties.slice(0, 1) : ties.slice(0, TRIED.ties).map((t) => ({ ...t, trouble: tryTie(s, t) }));
   const best = sure.sort((a, b) => a.trouble - b.trouble)[0];
   return best && best.trouble <= now - WORTH_TYING ? best : null;
 }
@@ -392,7 +411,7 @@ export function bestTie(s: Session): Tie | null {
 export function expected(s: Session): number {
   const tie = s.rules.lash ? bestTie(s) : null;
   if (tie) return tie.trouble;
-  return s.rules.blind ? new Chart(s.world, s.def, s.rules, WARY).judge(standingNow(s)).trouble : s.forecast.trouble;
+  return s.forecast.trouble + byEye(s).trouble;
 }
 
 // ── By day ───────────────────────────────────────────────────────────────────
@@ -401,16 +420,16 @@ export function expected(s: Session): number {
  * forecast is worse than planned, plan again giving the rocks a wider berth
  * and trusting the bells less. If the table is still fooled, by a course that only just
  * holds from one flash to the next, the last pass counts on crews to forget sooner.
- * A blind chart cannot say that a plan was wrong, so there the first one has to stand.
+ * Nothing says that a plan for uncharted water was wrong, so where there is no other the first one has to stand.
  */
 export function build(s: Session, style: Style, r: () => number): void {
-  if (s.rules.blind) {
-    search(s, style, r, WARY, s.rules.fixTime * MISREAD * (r() * 2 - 1));
-    return;
-  }
+  const eye = s.forecast.uncharted.length > 0;
+  const most = MISREAD[shipsOn(s, true) ? 'some' : 'none'];
+  const off = (most: number): number => (eye && most > 0 ? most * (r() * 2 - 1) : 0);
+  const misread: Misread = { fix: off(most.fix), speed: off(most.speed), dir: off(most.dir) };
   for (const [berth, forget] of [[3, 0], [8, 0], [14, 0], [14, 0.4]] as const) {
-    const planned = search(s, style, r, berth, forget);
-    if (expected(s) <= planned + 0.4) return;
+    const planned = search(s, style, r, berth, forget, misread);
+    if ((eye ? s.forecast.trouble : expected(s)) <= planned + 0.4) return;
   }
 }
 
@@ -469,10 +488,21 @@ const TRICK = 0.15;
 /** Enough of a building to ask the game about. */
 const asBuilt = (b: Item): Building => ({ ...b, id: 0, x: 0, y: 0, path: [], jetty: false, paid: 0, builtOn: 0, fuelled: true });
 
-/** Anneal, build the best plan found, and return the trouble it expects. */
-function search(s: Session, style: Style, r: () => number, berth: number, forget: number): number {
+/**
+ * Anneal, build the best plan found, and return the trouble it expects on charted water. `berth` and
+ * `forget` are for that; what a keeper has to judge by eye always gets a wary berth, and may be misread.
+ */
+function search(s: Session, style: Style, r: () => number, berth: number, forget: number, misread: Misread): number {
   const w = s.world;
-  const chart = new Chart(w, s.def, { ...s.rules, fixTime: s.rules.fixTime - forget }, berth);
+  const table = (def: NightDef | null, berth: number, forget: number): Chart | null =>
+    def && new Chart(w, def, { ...s.rules, fixTime: s.rules.fixTime - forget }, berth);
+  const charted = table(shipsOn(s, true), berth, forget);
+  const hidden = shipsOn(s, false);
+  const uncharted = table(hidden && { ...hidden, currentSpeed: hidden.currentSpeed * (1 + misread.speed), currentDir: hidden.currentDir + misread.dir }, WARY, s.rules.fixTime * misread.fix);
+  const judge = (items: readonly Item[]): Judgement => {
+    const [a, b] = [charted?.judge(items) ?? NOTHING, uncharted?.judge(items) ?? NOTHING];
+    return { trouble: a.trouble + b.trouble, score: a.score + b.score, hidden: a.hidden + b.hidden, eased: a.eased + b.eased };
+  };
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
   const { greatLight, lampReach, pairReach } = s.rules;
   const reach = greatLight ? Infinity : 420 * lampReach * pairReach;
@@ -511,7 +541,7 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
   const legal = (items: readonly Item[], b: Item): boolean => items.every((o) => o === b
     || (!cellsOf(o.kind, o.cell).some((c) => cellsOf(b.kind, b.cell).some((d) => near(c, d) === 0)) && (o.kind !== 'lamp' || b.kind !== 'lamp' || near(o.cell, b.cell) >= 2)));
   const energy = (items: readonly Item[]): number => {
-    const j = chart.judge(items);
+    const j = judge(items);
     return style.clockwork * (j.score - (1 - EASED) * j.eased) + (style.clockwork < 1 ? 1.5 * j.hidden : 0)
       + style.thrift * (cost(items) + 2 * burn(items) - crop(items));
   };
@@ -546,7 +576,7 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
   let now = best;
   let e = bestE;
   // A cold search can stick; while the chart is still bad, look again from the start.
-  for (let n = 0, again = 2; n < style.tries || (again > 0 && chart.judge(best).trouble > 0.2); n++) {
+  for (let n = 0, again = 2; n < style.tries || (again > 0 && judge(best).trouble > 0.2); n++) {
     if (n === style.tries) {
       n = 0;
       again--;
@@ -613,6 +643,6 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
     if (made && b.lens !== 'standard') setLens(s, made.id, b.lens);
     if (made && b.counter) setCounter(s, made.id, true);
   }
-  return chart.judge(best).trouble;
+  return charted?.judge(best).trouble ?? 0;
 }
 

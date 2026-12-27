@@ -7,6 +7,7 @@
 //   lc.renderer.quality.hold(3)  print at one grade, 0 finest to 4; null lets go
 //   lc.coast('haar', 3, 'down')  a coast of a run, as it lies on that leg turned that way; ?coast=haar,3,down starts at it.
 //                                Then gifts, if any: ?coast=haar,4,down,horn,siren. On the last leg a derelict sails too
+//   lc.morning('haar', 3)   a coast of the campaign on the morning of that night, with its uncharted water
 //   await lc.wear('chart')  change the print; ?print=chart starts in it
 import { PixiRenderer } from '../src/render/PixiRenderer';
 import type { View } from '../src/app/view';
@@ -90,6 +91,13 @@ function fresh(built = true, weather = 0, map: MapDef = coast, gifts: readonly G
   put('field', 28, 2);
   put('field', 29, 2);
   put('field', 29, 3);
+}
+/** `built`: what stands there, as lamps on their cells. */
+function morning(id: string, night: number, ...built: readonly (readonly [col: number, row: number, facing: number])[]): void {
+  const map = CAMPAIGN.find((m) => m.id === id)!;
+  fresh(false, 0, map);
+  s = newSession({ ...map, opensAtNight: false }, undefined, { ...s.dayStart, nightIndex: night - 1, oil: 200 });
+  for (const [col, row, facing] of built) put('lamp', col, row, facing);
 }
 /** The same coast with gifts, and the lamp it is about. */
 const given = (...gifts: GiftId[]): void => fresh(true, 0, coast, gifts);
@@ -210,6 +218,10 @@ const states: Record<string, () => void> = {
   greatday: () => { fresh(false, 0, coast, ['great']); view.selected = put('lamp', 20, 6, 2); },
   great: () => { fresh(false, 0, coast, ['great']); put('lamp', 20, 6, 2); put('mirror', 24, 6, 1.9); toNight(21); },
   greathold: () => { states['great']!(); point({ x: 640, y: 740 }, 2.4); },
+  // Charted water, with ships in trouble on it and without, beside a channel that opens tonight.
+  uncharted: () => { morning('two-clocks', 3); },
+  'uncharted-held': () => { morning('two-clocks', 3, [21, 8, 1.2], [21, 11, 1.2 + Math.PI]); },
+  'uncharted-dusk': () => { states['uncharted']!(); frame(); lightLamps(s); run(1.2); },
   first: () => { fresh(false, 0, CAMPAIGN[0]!); run(DUSK_TIME + 14); },
 };
 

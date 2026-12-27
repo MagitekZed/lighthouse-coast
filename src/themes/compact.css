@@ -129,6 +129,6 @@
   .lc-ui .tonight > div { display: contents; }
   .lc-ui .tonight[data-aside='true']:not(:hover) > div > * { opacity: 0.16; }
   .lc-ui .tonight .ships { order: -1; }
-  .lc-ui .tonight .forecast { order: -1; white-space: nowrap; }
+  .lc-ui .tonight .forecast { order: -1; }
   .lc-ui .tonight .primary { position: absolute; right: 2px; top: 50%; translate: 0 -50%; }
 }

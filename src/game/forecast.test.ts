@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Building, ShipKind } from './types';
 import { PERIOD } from './tuning';
-import { forecastNight } from './forecast';
+import { forecastNight, isSettled } from './forecast';
+import { CAMPAIGN } from './maps';
+import { beginDay, lightLamps, newSession, place, rehearse, resumeSession, retryNight, saveSession, type Session } from './session';
 import { buildWorld } from './world';
-import { at, building, calm, coast, nightWith, reefAt, run } from './testkit';
+import { at, building, calm, coast, json, nightWith, reefAt, run, until } from './testkit';
 
 const TIGHT = 14;
 const tight = buildWorld(coast({ reefs: reefAt(TIGHT) }));
@@ -91,5 +93,44 @@ describe('forecast', () => {
     const before = JSON.stringify(set);
     expect(forecastNight(tight, set, calm())).toEqual(forecastNight(tight, set, calm()));
     expect(JSON.stringify(set)).toBe(before);
+  });
+});
+
+describe('uncharted water', () => {
+  /** Two Clocks on the morning that Orrin Sound opens. */
+  const opening = (): Session => {
+    const s = newSession({ ...CAMPAIGN[1]!, lives: 99, startOil: 400 });
+    for (let night = 0; night < 2; night++) {
+      expect(s.forecast).toMatchObject({ uncharted: [], unknown: 0 });
+      lightLamps(s);
+      until(s, 'dawn');
+      beginDay(s);
+    }
+    return s;
+  };
+  /** The same night with no ship but those on charted water. */
+  const known = (s: Session, more: Building[] = []) =>
+    ({ ...forecastNight(s.world, [...s.buildings, ...more], { ...s.def, ships: s.def.ships.filter((c) => c.lane === 0) }, s.rules), uncharted: [1], unknown: 4 });
+
+  it('is left out of all the chart says, of what stands, of what is on trial, and after a rest', () => {
+    const s = opening();
+    expect(s.forecast).toEqual(known(s));
+    expect(s.forecast.ships).toBe(4);
+    // North of Orrin, over the new channel and nothing else.
+    const trial = rehearse(s, 'lamp', at(20, 7), 1);
+    expect(trial).toEqual(known(s, [building('lamp', at(20, 7), 1)]));
+    expect(trial.lanes.map((l) => l.lane)).toEqual([0]);
+    place(s, 'lamp', at(20, 7), 1);
+    expect(s.forecast).toEqual(trial);
+    expect(resumeSession(s.map, json(saveSession(s))).forecast).toEqual(trial);
+    expect(retryNight(s).forecast.uncharted).toEqual([1]);
+    // Whoever asks for the truth still gets it.
+    expect(forecastNight(s.world, [], s.def, s.rules).lanes.map((l) => l.lane)).toEqual([0, 1]);
+  });
+
+  it('never lets the coast be called settled', () => {
+    const safe = forecastNight(tight, [], calm({ currentSpeed: 0 }));
+    expect(isSettled(safe)).toBe(true);
+    expect(isSettled({ ...safe, uncharted: [1], unknown: 1 })).toBe(false);
   });
 });

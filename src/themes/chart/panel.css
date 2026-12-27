@@ -16,7 +16,8 @@
   --colza: #f4c20d;
   --flame: #a81e63;
 }
-.lc-ui[data-plate='night'] {
+.lc-ui[data-plate='night'],
+.lc-ui [data-plate='night'] {
   --paper: #0d2833;
   --press: #1d4a54;
   --water: #123440;
@@ -140,6 +141,8 @@
 .lc-ui .index h1 { font-weight: 800; font-size: 32px; line-height: 1.1; }
 .lc-ui .sheet { border: 2px solid var(--ink); }
 .lc-ui .sheet .words strong { font-size: 22px; font-weight: 800; }
+.lc-ui .dare { border: 0; padding-inline: 16px; }
+.lc-ui .dare strong { font-size: 18px; }
 .lc-ui .sheet .no {
   min-width: 34px;
   padding: 3px 0;
@@ -229,5 +232,13 @@
   .lc-ui .forecast { font-size: 15px; }
   .lc-ui .play .burn:not([data-short='true']) { display: none; }
   .lc-ui .tonight .primary { min-height: 40px; font-size: 16px; padding: 4px 10px; }
+  .lc-ui .report-wrap:has(.marks-won) { inset: 6px; }
+  .lc-ui .report:has(.marks-won) { width: min(620px, 100%); padding: 14px 18px; }
+  .lc-ui .report .marks-won { grid-template-columns: repeat(3, 1fr); }
+  .lc-ui .report .marks-won.badges { grid-template-columns: 1fr 1fr; }
+  .lc-ui .report .marks-won li { gap: 6px; line-height: 1.15; }
+  /* The colour says it, and it can still be read aloud. */
+  .lc-ui .report .marks-won em { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .lc-ui .report .marks-won .icon { width: 28px; height: 28px; }
   .lc-ui .dial, .lc-ui .play:has(.speed:not([hidden])) .dial { width: 96px; height: 96px; }
 }

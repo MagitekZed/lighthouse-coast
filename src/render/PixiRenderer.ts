@@ -331,7 +331,7 @@ export class PixiRenderer implements IRenderer {
     }]));
     marks.lanes(pen, routes, 1 - promise);
     const lanes = promise > 0 ? lanePlans(w, this.field, (day && view.ghost?.forecast) || s.forecast) : [];
-    if (promise > 0 && s.forecast.blind) marks.unseen(pen, routes.filter((r) => r.used), promise);
+    if (promise > 0) marks.unseen(pen, s.forecast.uncharted.map((i) => ({ lane: w.lanes[i]!, path: laneSlice(w.lanes[i]!, 0, w.lanes[i]!.length), used: true })), promise);
     // Tonight's danger matters more than last night's loss, and they often share a rock.
     for (const p of s.wrecks) marks.wreck(pen, p.x, p.y, 1, 0.9);
     if (lanes.length > 0) marks.forecast(pen, lanes, this.time, promise);

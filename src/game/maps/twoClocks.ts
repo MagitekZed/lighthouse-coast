@@ -41,8 +41,8 @@ export const twoClocks: MapDef = {
   hints: [
     { night: 0, when: 'day', text: 'Lost ships drift with the current. Tonight it sets north, onto the Tines.', at: { x: 916, y: 472 } },
     { night: 0, when: 'placed', text: 'One lamp leaves each spot dark for seven seconds. By the Tines that is too long.', at: { x: 886, y: 520 } },
-    { night: 1, when: 'day', text: 'Aim a second lamp half a turn from the first. Their ticks stand opposite on the dial.' },
-    { night: 1, when: 'placed', text: 'Orrin Sound opens tomorrow, north of the island.', at: { x: 912, y: 140 } },
-    { night: 2, when: 'day', text: 'A twin lens throws two opposite beams and halves the dark. Select a lamp to fit one.', at: { x: 912, y: 140 } },
+    { night: 1, when: 'day', text: 'Orrin Sound opens tomorrow, north of the island.', at: { x: 912, y: 140 } },
+    { night: 1, when: 'today', text: 'Aim a second lamp half a turn from the first. Their ticks stand opposite on the dial.' },
+    { night: 2, when: 'today', text: 'A twin lens throws two opposite beams and halves the dark. Select a lamp to fit one.', at: { x: 912, y: 140 } },
   ],
 };

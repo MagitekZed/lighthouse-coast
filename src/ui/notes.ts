@@ -1,14 +1,17 @@
-// What a run asks of the keeper that the campaign never did, or has not taught them yet: each said
-// once, when it first matters.
+// What a run asks of the keeper that the campaign never did, or has not taught them yet, and what the
+// campaign has to say of uncharted water: each said once, when it first matters.
 import { LANDFALL, type Progress, type View } from '../app/view';
 import type { Session } from '../game/session';
-import type { Building, HintDef } from '../game/types';
+import type { Building, HintDef, Vec2 } from '../game/types';
+import { laneAt } from '../game/world';
 import { RUN_LEGS } from '../game/maps/run';
 import { CREW, GIFT, RUN } from '../game/tuning';
-import { inWords, UNSAVED } from './words';
+import { inWords, UNSAVED, UNSAVED_CHALLENGE } from './words';
 
-export interface RunNote extends HintDef {
+export interface Note extends HintDef {
   readonly id: string;
+  /** Goes before what the coast itself has to say, and points there. */
+  readonly first?: (s: Readonly<Session>) => Vec2;
   /** False where it speaks of the lamp in hand or of its card, and so not from the harbour. */
   readonly pin?: false;
   due(s: Readonly<Session>, view: Readonly<View>, progress: Readonly<Progress>): boolean;
@@ -29,7 +32,7 @@ const lamps = (s: Readonly<Session>): number => s.buildings.filter((b) => b.kind
 const chosen = (s: Readonly<Session>, view: Readonly<View>): Building | undefined => s.buildings.find((b) => b.id === view.selected);
 
 /** The first that is due is the one shown: what is in hand comes before what can wait, and what is true all day comes last. */
-export const RUN_NOTES: readonly RunNote[] = [
+export const RUN_NOTES: readonly Note[] = [
   { id: 'unsaved', night: 0, when: 'day', text: UNSAVED, due: (_s, view) => view.unsaved },
   {
     id: 'lash', night: 0, when: 'night', pin: false,
@@ -105,7 +108,7 @@ export const RUN_NOTES: readonly RunNote[] = [
   {
     id: 'blind', night: 0, when: 'day',
     text: 'No marks will show where ships strike. A ship that loses the light drifts with the tide, so look for the rocks that lie that way.',
-    due: (s) => s.rules.blind,
+    due: (s) => s.rules.uncharted === 'all',
   },
   {
     id: 'horn', night: 0, when: 'day',
@@ -114,9 +117,31 @@ export const RUN_NOTES: readonly RunNote[] = [
   },
 ];
 
-export function runNote(s: Readonly<Session>, view: Readonly<View>, progress: Readonly<Progress>): RunNote | null {
+export const builtToday = (s: Readonly<Session>): boolean => s.buildings.some((b) => b.builtOn === s.nightIndex);
+
+const NEW_WATER = {
+  night: 0, when: 'day',
+  first: (s) => {
+    const lane = s.world.lanes[s.forecast.uncharted[0]!]!;
+    return laneAt(lane, lane.length / 2);
+  },
+  // They give way to the hints of the coast once something has been built.
+  due: (s) => s.phase === 'day' && s.rules.uncharted === 'new' && s.forecast.uncharted.length > 0 && !builtToday(s),
+} satisfies Omit<Note, 'id' | 'text'>;
+/** One after the other: both at once would be more than a phone has room for. */
+export const WATER_NOTES: readonly Note[] = [
+  { ...NEW_WATER, id: 'uncharted', text: 'This channel is uncharted: the chart cannot show where ships will strike until they have sailed it once.' },
+  { ...NEW_WATER, id: 'drift', text: 'Ships that lose the light drift with the tide. Look for the rocks that lie that way.' },
+];
+
+/** The one thing a challenge has to say here: what it is was said before it began. */
+const CHALLENGE_NOTE: Note = { id: 'unsaved-challenge', night: 0, when: 'day', text: UNSAVED_CHALLENGE, due: (_s, view) => view.unsaved };
+
+export function noteOf(s: Readonly<Session>, view: Readonly<View>, progress: Readonly<Progress>): Note | null {
+  if (s.map.dealt) return ['day', 'dusk', 'night'].includes(s.phase) && CHALLENGE_NOTE.due(s, view, progress) && !progress.told.includes(CHALLENGE_NOTE.id) ? CHALLENGE_NOTE : null;
+  if (!s.map.run) return WATER_NOTES.find((n) => !progress.told.includes(n.id) && n.due(s, view, progress)) ?? null;
   // While a gift waits there is nothing else to be done.
-  if (!s.map.run || s.boons.length > 0 || landing(s, view, LANDFALL.gone) || !['day', 'dusk', 'night'].includes(s.phase)) return null;
+  if (s.boons.length > 0 || landing(s, view, LANDFALL.gone) || !['day', 'dusk', 'night'].includes(s.phase)) return null;
   // What is said by day waits for the next one, but for the one thing that cannot.
   return RUN_NOTES.find((n) => ((s.phase === 'day') === (n.when === 'day') || n.id === 'unsaved') && !progress.told.includes(n.id) && n.due(s, view, progress)) ?? null;
 }

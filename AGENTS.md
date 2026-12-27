@@ -38,7 +38,8 @@ src/
     signals.ts        what a ship sees and hears now: one step for night, forecast and bots
     night.ts          one night               forecast.ts  the chart's verdict on tonight
     build.ts          placement and prices    session.ts   day, dusk, night, dawn; economy
-    endless.ts        Watch Island            maps/        one file per coast; run.ts, the run's coasts
+    endless.ts        Watch Island            maps/        one file per coast; run.ts, the run's coasts; deals.ts, the fair deals
+    deal.ts           challenge mode: a campaign coast dealt afresh from a seed
     run.ts            The Long Watch: a run up four coasts, a layer above the session
     gifts.ts          the run's sixteen gifts: words, the rules each changes, which are held out
     stops.ts          the stops between a run's coasts: what is asked, and what each answer does
@@ -58,7 +59,8 @@ src/
     watch.ts, leaving.ts, route.ts, sketch.ts       a run's opening page, farewell, map of the way, small pictures
     stop.ts           choosing the way on, and what is asked at a stop
     story.ts          a letter or a page to read, and all of them to read again
-    notes.ts          the first-time notes, and when each counts as read
+    challenge.ts      what a challenge is, before the first one, and how one ended
+    notes.ts          the first-time notes, of a run and of uncharted water, and when each counts as read
     gifts.ts          the gifts held out, and the shelf of those taken
   themes/             prints.ts (which exist, how each is earned, loading), theme.ts (the interface)
     linocut/          the look of the game
@@ -80,6 +82,8 @@ spikes/               the original prototypes, kept for history; not built
 | `npm run solve run [runs] [seedSet] [keeper] [road]` | Bots sail whole runs of The Long Watch. A run takes about 8 s, and the gates need all keepers and 50 runs or more; name one keeper (`builder`, `hands`, `grower`) for a quick look, and a road (`first`, `second`, `chance`) to force the forks |
 | `npm run solve gifts [runs] [seedSet] [keeper] [gift]` | What each gift is worth: the same runs with it alone and with none. All of it takes the better part of an hour on one core, so name a keeper and a gift and run several side by side |
 | `npm run solve stops [runs] [seedSet] [keeper] [answer]` | The same for each answer at a stop |
+| `npm run solve deals <coast> [from] [count] [seedSet]` | Bots play the deals of a challenge from the seed `from` on, each 18 times, and say which are fair. 30 to 60 s a deal: run ranges and coasts side by side. For `from`, `3,5,8` tries those and `listed` all that are played now |
+| `npm run solve alike <coast> [deals] [seedSet]` | How often what kept one listed deal clean would keep another, and the same for the campaign's own nights. 1 to 5 min a coast |
 | `npm run solve coast-of-run <coast> <leg> [years] [seedSet] [flip]` | One coast of a run by itself on one leg, or `every` coast that may stand there: the quick way to tune one. A flip is `plain`, `across`, `down` or `round` |
 | `npx vite-node tools/preview.ts <dir> [coast]` | PNG previews of the maps |
 
@@ -88,6 +92,12 @@ spikes/               the original prototypes, kept for history; not built
   side by side). A strong build and a light build flown by hand must both be able to win.
   Tune on one seed set, then confirm with 27 runs on another (`1`, `2`...): starting oil has cliffs.
 - The forecast must run the real ship rule. Never give it a shortcut the night does not take.
+- Which lanes are uncharted tonight is asked of `unchartedLanes` (`forecast.ts`) and nowhere else, by `Rules.uncharted`: `new` on the
+  campaign's coasts (`maps/index.ts`), `all` in a challenge (`deal.ts`) and under Blind chart, else `none`. `Session.forecast` never judges
+  those lanes, only names them and counts their ships. Whatever reads it must promise nothing about them: ask `isSettled` or `isSafe`.
+- A bot goes by the forecast on charted lanes and by its own table (`planner.ts`) on the rest, where it misreads the tide and the crews
+  (`MISREAD`), and worst where no lane is charted. Only the books (`outlook`) see it all.
+- A hint that a channel opens comes the day before, as the first `day` hint of that night, or it may never be seen.
 - A rule that can differ from coast to coast is a field of `Rules`, read from `session.rules`. Saves keep
   what led to it (the gifts), never the numbers.
 - A gift only sets fields of `Rules` (and prices): the night, forecast, chart and bots then follow by
@@ -105,6 +115,14 @@ spikes/               the original prototypes, kept for history; not built
   the exact mirror. Anything new on a chart, or with a bearing or a compass point in its name, must turn with it.
 - Step a run with `stepRun`, never `step`. Its coasts have ids of their own (`run-two-clocks-1-across`), so they
   never share a save or a cached picture with the campaign.
+- A challenge (`challengeOf`) follows from the campaign coast and a seed alone, and shoals and arrivals from that same seed. Only seeds in
+  `maps/deals.ts` are played, and a seed is only fair for the rules it was tried under. **Make the list again** when any of these change: `deal.ts` or
+  `DEAL`, a campaign map, a price, pay, a lens or mirror, or how ships sail. For each coast run `npm run solve deals <coast> 1 56 1`, run the fair
+  ones again on another seed set, and list at least 24 that were fair both times, with the channels opening in every order
+  (on The Old Station that takes some 500 seeds): about an hour and a half with 12 processes. `tools/deals.test.ts`
+  only catches deals that are unsound, not unfair.
+- A challenge has an id of its own (`two-clocks-challenge`), which is in neither `CAMPAIGN` nor `mapById`. Ask `coastOf(map)` which coast a
+  chart is of. Like a run it is saved step for step in a slot of its own, and it never touches the campaign's marks, unlocks or letters.
 - `long-watch` is the id of Watch Island, the endless coast. The Long Watch is the run.
 - World space is 1600 x 1000, y down. Buildings snap to 40u cells; everything else is continuous.
 - `Building.cell` is where the foot stands; `x, y` is where it works from. A lamp's lantern is one cell

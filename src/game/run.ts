@@ -7,7 +7,7 @@
 // Day work goes straight to `run.session` through the commands in session.ts.
 import { RUN, STOP } from './tuning';
 import { rng } from './rng';
-import { newSession, resumeSession, retryNight, saveSession, step, type NightReport, type SavedSession, type Session } from './session';
+import { newSession, resumeSession, saveSession, step, type NightReport, type SavedSession, type Session } from './session';
 import { drawWays, runCoast, withDerelict, type Leg } from './maps/run';
 import { learntFrom, type TradeId } from './crew';
 import { choicesAt, type Answer, type Choice, type ChoiceId, type StopId } from './stops';
@@ -216,7 +216,8 @@ export const canWake = (run: Run): boolean => run.stage === 'coast' && dreaming(
 export function wake(run: Run): boolean {
   if (!canWake(run)) return false;
   run.woken = true;
-  run.session = retryNight(run.session);
+  // What was only dreamt has not been played twice.
+  run.session = newSession(run.session.map, run.session.seed, run.session.dayStart);
   return true;
 }
 /** Let a lost coast be lost, though the crew could still have woken. */

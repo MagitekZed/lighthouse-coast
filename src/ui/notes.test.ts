@@ -1,14 +1,16 @@
 import type { Progress, View } from '../app/view';
+import { CAMPAIGN } from '../game/maps';
 import { newRun, type Run } from '../game/run';
 import type { GiftId } from '../game/gifts';
-import { hold, lightLamps, place, release, step, takeBoon } from '../game/session';
+import { challengeOf } from '../game/deal';
+import { beginDay, hold, lightLamps, newSession, place, release, step, takeBoon } from '../game/session';
 import { at, decline, until } from '../game/testkit';
 import { COLS, DT, RUN } from '../game/tuning';
-import { landing, runNote } from './notes';
+import { landing, noteOf, WATER_NOTES } from './notes';
 
 const told = (...ids: string[]): Partial<Progress> => ({ told: ids, marks: {} });
 const seen = (run: Run, view: Partial<View> = {}, progress = told()): string | null =>
-  runNote(run.session, { tool: null, run, ...view } as View, progress as Progress)?.id ?? null;
+  noteOf(run.session, { tool: null, run, ...view } as View, progress as Progress)?.id ?? null;
 /** A run whose first coast has been looked at for a while. */
 const ashore = (): Run => {
   const run = newRun(4);
@@ -22,6 +24,28 @@ const ending = (run: Run): Run => {
   const { map } = run.session;
   return { ...run, session: { ...run.session, map: { ...map, run: { ...map.run!, leg: run.ways.length - 1 } } } };
 };
+
+describe('the notes about uncharted water', () => {
+  it('come one after the other on the first morning that a new channel opens, until something is built or both have been read', () => {
+    const map = CAMPAIGN[1]!;
+    const s = newSession({ ...map, lives: 99, startOil: 400 });
+    const note = (ids: string[] = []): string | null => noteOf(s, { tool: null } as View, told(...ids) as Progress)?.id ?? null;
+    for (let night = 0; night < 2; night++) {
+      expect(note()).toBeNull();
+      lightLamps(s);
+      until(s, 'dawn');
+      beginDay(s);
+    }
+    expect([note(), note(['uncharted']), note(['uncharted', 'drift'])]).toEqual(['uncharted', 'drift', null]);
+    // They point at the channel they are about, and the hint they stand before is still there once something is built.
+    for (const n of WATER_NOTES) expect(n.first!(s).y).toBeLessThan(250);
+    expect(map.hints.find((h) => h.night === 2)).toMatchObject({ when: 'today' });
+    expect(place(s, 'lamp', at(20, 7))).not.toBeNull();
+    expect(note()).toBeNull();
+    lightLamps(s);
+    expect(note()).toBeNull();
+  });
+});
 
 describe('notes about a run', () => {
   it('says first that nothing built can come along, and says it once', () => {
@@ -152,4 +176,12 @@ describe('notes about a run', () => {
     expect(seen(run, { unsaved: true })).toBe('unsaved');
     expect(seen(run, { unsaved: true }, told('unsaved'))).toBeNull();
   });
+});
+
+it('says nothing in a challenge but that it is not being saved', () => {
+  const s = newSession(challengeOf(CAMPAIGN[1]!, 1));
+  const note = (unsaved: boolean, progress = told()): string | undefined => noteOf(s, { tool: null, run: null, unsaved } as View, progress as Progress)?.text;
+  expect(note(false)).toBeUndefined();
+  expect(note(true)).toContain('ends the challenge');
+  expect(note(true, told('unsaved-challenge'))).toBeUndefined();
 });

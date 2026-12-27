@@ -6,6 +6,8 @@ import { watchOf, withWatch } from '../src/app/watches';
 import { letterFor, pageFor, PAPERS } from '../src/app/story';
 import type { HintDef, MapDef } from '../src/game/types';
 import { CAMPAIGN } from '../src/game/maps';
+import { DEALS } from '../src/game/maps/deals';
+import { challengeId, challengeOf } from '../src/game/deal';
 import {
   beginDay, hold, lash, lightLamps, newSession, place, quoteAt, rehearse, remove, retryNight, setCounter, setFacing, setLens, step, takeBoon, type Session,
 } from '../src/game/session';
@@ -48,7 +50,7 @@ const PLATES = {
 };
 let session: Session = newSession(rich);
 let view: View;
-const progress: Progress = { marks: {}, unlocked: 0, bestNights: 0, bestHome: 0, underway: {}, resume: null, last: 'coast', watches: [], told: [] };
+const progress: Progress = { marks: {}, challenges: {}, unlocked: 0, bestNights: 0, bestHome: 0, underway: {}, resume: null, last: 'coast', watches: [], told: [] };
 const freshView = (): View => ({
   screen: 'play', tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null, reach: null,
   paused: false, speed: 1, settings: { music: 0.7, effects: 0.8, reducedMotion: false, dimLight: false },
@@ -199,7 +201,42 @@ const finished = (): void => {
   for (const m of CAMPAIGN) progress.marks[m.id] ??= { kept: true, allHome: false, clockwork: false, steadyHand: false };
 };
 
+/** A challenge of a coast that is kept, on its `night`th night, with a few lights standing. */
+function dared(night = 0, i = 1): void {
+  finished();
+  progress.told = ['challenge'];
+  const map = CAMPAIGN[i]!;
+  session = newSession(challengeOf(map, DEALS[map.id]![0]!));
+  session.oil = 150;
+  session.lives = 40;
+  for (let n = 0, k = 0; n < 4; n++) k = lampAnywhere(n * 1.7, k) + 90;
+  for (let n = 0; n < night; n++) { lightLamps(session); until('dawn'); beginDay(session); }
+  // The sea took what it liked, but this is about the sheets.
+  session.reports = session.reports.map((r) => ({ ...r, lost: 0 }));
+  session.lives = 5;
+}
+/** Show the night just gone as one that took so many ships. */
+function took(lost: number): void {
+  session.lives = Math.max(0, 5 - lost);
+  session.reports = [...session.reports.slice(0, -1), { ...session.reports.at(-1)!, lost }];
+}
+
 const STATES: Record<string, () => void> = {
+  'charts-challenge': () => {
+    finished();
+    progress.challenges = { [CAMPAIGN[0]!.id]: { kept: true, clean: true }, [CAMPAIGN[1]!.id]: { kept: true, clean: false } };
+    progress.underway = { [challengeId(CAMPAIGN[1]!.id)]: 2, [challengeId(CAMPAIGN[4]!.id)]: 3, [CAMPAIGN[4]!.id]: 2 };
+    view.screen = 'charts';
+  },
+  'challenge-new': () => { STATES['charts-challenge']!(); setTimeout(() => { (document.querySelectorAll('.dare')[1] as HTMLButtonElement).click(); frame(); }); },
+  'challenge-day': () => { dared(1); },
+  'challenge-paused': () => { dared(1); lightLamps(session); until('night', 6); session.night!.lost = 0; view.paused = true; },
+  'challenge-paused-gone': () => { dared(1); took(1); lightLamps(session); until('night', 6); view.paused = true; },
+  'challenge-dawn': () => { dared(1); session.lives = 40; lightLamps(session); until('dawn', 4.5); took(1); },
+  'challenge-won': () => { dared(CAMPAIGN[1]!.nights.length - 1); session.lives = 40; lightLamps(session); until('won', 4.5); took(0); progress.challenges = { [CAMPAIGN[1]!.id]: { kept: true, clean: true } }; },
+  'challenge-won-spoilt': () => { STATES['challenge-won']!(); took(2); session.twice = true; progress.challenges[CAMPAIGN[1]!.id] = { kept: true, clean: false }; },
+  'challenge-lost': () => { dared(1); session.lives = 1; session.buildings = []; lightLamps(session); until('lost', 4); },
+  'title-challenge': () => { finished(); progress.resume = { mapId: 'x', name: 'The Shifting Bar', night: 3, challenge: true }; view.screen = 'title'; },
   title: () => { veteran(); view.screen = 'title'; },
   'title-new': () => { view.screen = 'title'; },
   'title-earned': () => { finished(); view.screen = 'title'; },
@@ -323,6 +360,7 @@ const actions: Actions = {
   openTitle: () => { view.screen = 'title'; view.paused = false; },
   openWatch: () => { view.screen = 'watch'; view.paused = false; },
   playMap: (map) => { session = newSession(map); view = freshView(); },
+  playChallenge: (map) => { session = newSession(challengeOf(map, DEALS[map.id]![0]!)); view = freshView(); },
   resume: () => {
     if (nextUp(progress, view.run) === 'run') return actions.playRun();
     session = newSession(rich);
@@ -398,7 +436,7 @@ function enter(): void {
   const name = location.hash.slice(1) || 'title';
   session = newSession(rich);
   view = freshView();
-  Object.assign(progress, { marks: {}, unlocked: 0, bestNights: 0, bestHome: 0, resume: null, last: 'coast', watches: [], told: [], printsSeen: [] });
+  Object.assign(progress, { marks: {}, challenges: {}, unlocked: 0, bestNights: 0, bestHome: 0, resume: null, last: 'coast', watches: [], told: [], printsSeen: [], underway: {} });
   STATES[name]?.();
   select.value = name;
   frame();

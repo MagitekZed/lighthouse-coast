@@ -1,7 +1,7 @@
 // The trades a crew learns from what it leaves standing, and what each is worth on the next coast.
 import { describe, expect, it } from 'vitest';
 import type { BuildKind, Cell, LensKind, MapDef } from './types';
-import { CREW, DT, JETTY_COST, LENS, RUN } from './tuning';
+import { CREW, DT, GIFT, JETTY_COST, LENS, RUN } from './tuning';
 import { learntFrom, TRADE_IDS, TRADES, type TradeId } from './crew';
 import { trackPrice } from './build';
 import type { GiftId } from './gifts';
@@ -122,7 +122,7 @@ describe('a trade', () => {
     expect([crewOf(again), again.session.rules]).toEqual([crewOf(run), run.session.rules]);
     const s = crewed(['glaziers', 'lampwrights'], {}, ['hall']);
     expect(s.rules).toMatchObject({ mirrorTrack: false, firstLens: true, firstBuoy: false, chain: true });
-    expect(quoteAt(s, 'mirror', at(5, 3)).cost).toBe(RULES.cost.mirror / 2);
+    expect(quoteAt(s, 'mirror', at(5, 3)).cost).toBe(GIFT.mirrorCost);
     s.boons = ['bells'];
     takeBoon(s, 'bells');
     expect(s.rules).toMatchObject({ mirrorTrack: false, firstLens: true });

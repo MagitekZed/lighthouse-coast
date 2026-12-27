@@ -5,8 +5,11 @@ import { CELL, DT, TAU, WORLD_H, WORLD_W } from '../game/tuning';
 import { angleDiff } from '../game/geometry';
 import { matchesFor } from '../game/light';
 import { cellAt, worksAt } from '../game/world';
+import { isSettled } from '../game/forecast';
 import { pickLamp } from '../game/night';
 import { CAMPAIGN, LONG_WATCH, mapById } from '../game/maps';
+import { drawDeal } from '../game/maps/deals';
+import { challengeId, challengeOf } from '../game/deal';
 import * as game from '../game/session';
 import { aheadOf, answerStop, chooseCoast, choicesOf, giveIn, leaveCoast, newRun, saveRun, stepRun, wake, type Run } from '../game/run';
 import { allowedPrint, FIRST_PRINT, type PrintId } from '../themes/prints';
@@ -14,9 +17,9 @@ import { attractSession } from './attract';
 import type { Dresser } from './dresser';
 import { beatsOf, type Beat, type Part } from './leaving';
 import { letterFor, pageFor, type Paper } from './story';
-import { dropOldRun, load, loadRun, openSlots, restore, saveDay, type SaveFile, type Saved } from './save';
+import { dropOldRun, load, loadChallenge, loadRun, openSlots, restore, saveDay, type SaveFile, type Saved } from './save';
 import {
-  grabRadius, handleReach, nextUp, offBuilding, offering, runInPlay, type Actions, type IAudio, type IRenderer, type IUi, type Screen, type UiSound, type View,
+  grabRadius, handleReach, nextUp, offBuilding, offering, runInPlay, type Actions, type IAudio, type IRenderer, type IUi, type Progress, type Screen, type UiSound, type View,
 } from './view';
 import { watchOf, withWatch } from './watches';
 
@@ -31,7 +34,7 @@ const ABOARD = 10;
 const STILL = { near: 14, finger: 8 };
 /** World units of dragging over which an aim passes from the press to the light itself. */
 const LEAD = 140;
-/** Seconds between saves of a run while a night runs. */
+/** Seconds between saves of a run or a challenge while a night runs. */
 const SAVE_EVERY = 2;
 /**
  * The button that skips the count on leaving a coast then sails on, and on a phone those that begin a day,
@@ -46,6 +49,13 @@ const COUNT_SOUND: Readonly<Record<Part, UiSound>> = {
 
 const snap = (a: number, free: boolean): number =>
   free ? a : (Math.round((a / TAU) * AIM_STOPS) / AIM_STOPS) * TAU;
+/** The coast that something saved under this id is of: the coast itself, or its challenge. */
+const sailedAs = (id: string): MapDef | undefined => mapById(id) ?? CAMPAIGN.find((m) => challengeId(m.id) === id);
+/** Of the coasts and challenges in progress, the one played most recently. */
+function lastLeft({ underway }: Progress): Progress['resume'] {
+  const id = Object.keys(underway).filter(sailedAs).at(-1);
+  return id === undefined ? null : { mapId: id, name: sailedAs(id)!.name, night: underway[id]!, ...(!mapById(id) && { challenge: true as const }) };
+}
 const aims = (k: BuildKind): boolean => k === 'lamp' || k === 'mirror';
 
 export class Controller {
@@ -105,10 +115,13 @@ export class Controller {
       this.layOut();
     }),
     playMap: (map) => this.moveOn(() => this.open(map)),
+    playChallenge: (map) => { if (this.save.progress.marks[map.id]?.kept) this.moveOn(() => this.openChallenge(map)); },
     resume: () => {
       if (nextUp(this.save.progress, this.view.run) === 'run') return this.actions.playRun();
-      const map = mapById(this.save.progress.resume?.mapId ?? '');
-      if (map) this.open(map);
+      const { resume } = this.save.progress;
+      const map = resume && sailedAs(resume.mapId);
+      if (map && resume.challenge) this.openChallenge(map);
+      else if (map) this.open(map);
     },
     chooseTool: (kind) => {
       if (!game.canWork(this.session)) return;
@@ -144,7 +157,7 @@ export class Controller {
       if (!game.canWork(this.session) || this.settled < SETTLE) return;
       this.clearDay();
       game.lightLamps(this.session);
-      if (this.run) this.saveRun();
+      if (this.exact) this.keep();
       this.audio.play('dusk');
     },
     beginDay: () => {
@@ -169,9 +182,14 @@ export class Controller {
       this.audio.play('place');
     },
     setAside: (aside) => { this.view.aside = aside && this.session.boons.length > 0; },
-    // A run gives no second tries.
-    retryNight: () => { if (!this.run) this.begin(game.retryNight(this.session)); },
-    restartCoast: () => { if (!this.run) this.begin(game.newSession(this.session.map, this.seedFor(this.session.map))); },
+    // A run gives no second tries, and a challenge that is won is over.
+    retryNight: () => { if (!this.run && !(this.session.map.dealt && this.session.phase === 'won')) this.begin(game.retryNight(this.session)); },
+    restartCoast: () => {
+      if (this.run) return;
+      const { map } = this.session;
+      if (!map.dealt) this.begin(game.newSession(map, this.seedFor(map)));
+      else if (!this.meetChallenge()) this.deal(mapById(map.dealt.from)!, map.dealt.seed);
+    },
     playRun: () => this.takeUp(),
     newRun: () => {
       this.meetRun();
@@ -264,7 +282,7 @@ export class Controller {
       this.view.paused = paused;
       if (!paused) return;
       this.letGo();
-      if (this.run) this.saveRun();
+      if (this.exact) this.keep();
     },
     // The speed control appears where the dusk button was: a double click must not reach it.
     setSpeed: (speed) => { if (this.session.phase !== 'dusk') this.view.speed = speed; },
@@ -321,6 +339,8 @@ export class Controller {
   get current(): game.Session { return this.session; }
 
   private get run(): View['run'] { return runInPlay(this.session, this.view); }
+  /** What is in play gives nothing for closing the page: it is saved as it stands, mid-night too. */
+  private get exact(): boolean { return this.run !== null || this.session.map.dealt !== undefined; }
 
   private seedFor(map: MapDef): number {
     // Campaign nights are the same for everyone; each stay on Watch Island is its own year.
@@ -340,7 +360,7 @@ export class Controller {
       this.tally(dt);
       this.sinceSave += dt;
     }
-    if (this.sinceSave >= SAVE_EVERY && this.run && (this.session.phase === 'night' || this.session.phase === 'dusk')) this.saveRun();
+    if (this.sinceSave >= SAVE_EVERY && this.exact && (this.session.phase === 'night' || this.session.phase === 'dusk')) this.keep();
     if (this.aimDirty) this.applyAim();
     this.trackNight();
     const s = this.session;
@@ -381,7 +401,7 @@ export class Controller {
     // A press begun at dusk takes hold as soon as the lamps are lit.
     if (from === 'dusk' && this.press === 'space') this.holdNext();
     else if (from === 'dusk' && this.press !== null && this.view.pointer) this.pressNight(this.view.pointer);
-    if (to === 'day' || (this.run && to === 'night')) this.keep();
+    if (to === 'day' || (this.exact && to === 'night')) this.keep();
     if (to === 'dawn') this.audio.play('dawn');
     if (to === 'won' || to === 'lost') this.audio.play(to);
     if (to === 'dawn' || to === 'won' || to === 'lost') this.closeNight(s, to);
@@ -392,6 +412,10 @@ export class Controller {
     if (run) {
       if (run.stage === 'over') this.remember(run);
       this.saveRun();
+      return;
+    }
+    if (s.map.dealt) {
+      if (!this.meetChallenge()) this.closeChallenge(s, s.map.dealt.from);
       return;
     }
     this.record(({ progress }) => {
@@ -416,9 +440,18 @@ export class Controller {
     else this.keep();
   }
 
+  /** A night of a challenge is over, whichever way it went. Nothing here counts for the campaign. */
+  private closeChallenge(s: game.Session, coast: string): void {
+    const won = game.badgesOf(s);
+    if (!won) return this.keep();
+    this.record(({ progress }) => { progress.challenges[coast] = { kept: true, clean: won.clean || (progress.challenges[coast]?.clean ?? false) }; });
+    this.slots.challenges.get(coast)!.write(null);
+    this.forget(s.map);
+  }
+
   // ── Saving ─────────────────────────────────────────────────────────────────
   // The game may be open in another tab. Whichever writes builds on what the other has saved since,
-  // and a tab left behind by its run gives it up rather than put an older moment back.
+  // and a tab left behind by its run, or its challenge, gives it up rather than put an older moment back.
 
   /** The settings are this tab's own. */
   private meetFile(): void {
@@ -436,7 +469,28 @@ export class Controller {
   private keep(): void {
     if (this.view.screen !== 'play') return;
     if (this.run) this.saveRun();
+    else if (this.session.map.dealt) this.saveChallenge(this.session, this.session.map.dealt.from);
     else this.keepCoast(this.saved());
+  }
+
+  private saveChallenge(s: game.Session, coast: string): void {
+    // One that is won is over, and what it earned is on record.
+    if (s.phase === 'won' || this.meetChallenge()) return;
+    this.sinceSave = 0;
+    this.view.unsaved = !this.slots.challenges.get(coast)!.write(game.saveSession(s));
+    const { progress } = this.save;
+    const night = s.nightIndex + 1;
+    if (progress.underway[s.map.id] !== night || progress.resume?.mapId !== s.map.id || progress.last !== 'coast') this.record((save) => this.goOn(save, s.map, night));
+  }
+
+  /** Another tab has taken this challenge further, or ended it. This one stops playing it. */
+  private meetChallenge(): boolean {
+    const slot = this.slots.challenges.get(this.session.map.dealt?.from ?? '');
+    if (!slot?.changed) return false;
+    this.letGo();
+    this.session = this.attract;
+    this.leave('title');
+    return true;
   }
 
   private saveRun(): void {
@@ -467,17 +521,24 @@ export class Controller {
     const night = saved.morning.nightIndex + 1;
     this.record(({ coasts, progress }) => {
       coasts[map.id] = saved;
-      progress.underway[map.id] = night;
-      progress.resume = { mapId: map.id, name: map.name, night };
-      progress.last = 'coast';
+      this.goOn({ progress }, map, night);
     });
+  }
+
+  /** Note how far a coast has come, as the one to continue with. */
+  private goOn({ progress }: Pick<SaveFile, 'progress'>, map: MapDef, night: number): void {
+    // The one played most recently comes last.
+    delete progress.underway[map.id];
+    progress.underway[map.id] = night;
+    progress.resume = { mapId: map.id, name: map.name, night, ...(map.dealt && { challenge: true as const }) };
+    progress.last = 'coast';
   }
 
   private forget(map: MapDef): void {
     this.record(({ coasts, progress }) => {
       delete coasts[map.id];
       delete progress.underway[map.id];
-      if (progress.resume?.mapId === map.id) progress.resume = null;
+      if (progress.resume?.mapId === map.id) progress.resume = lastLeft(progress);
     });
   }
 
@@ -498,10 +559,32 @@ export class Controller {
     this.read(missed, () => this.read(letterFor(map.id)));
   }
 
+  /** Take up a challenge at the very moment it was left, or deal one. It has no letters: those belong to the campaign. */
+  private openChallenge(coast: MapDef): void {
+    const session = loadChallenge(this.slots.challenges.get(coast.id)!, coast);
+    if (!session) return this.deal(coast, this.save.dealt[coast.id]);
+    this.goBack(session);
+  }
+
+  private deal(coast: MapDef, last: number | undefined): void {
+    const seed = drawDeal(coast.id, last, Math.random);
+    this.record(({ dealt }) => { dealt[coast.id] = seed; });
+    this.begin(game.newSession(challengeOf(coast, seed)));
+  }
+
+  /** To the very step at which a run or a challenge was saved. */
+  private goBack(session: game.Session): void {
+    // Whoever was holding a lamp when it was saved has let go since.
+    game.release(session);
+    this.begin(session);
+    // Nobody is dropped into a moving night.
+    if (session.phase === 'dusk' || session.phase === 'night') this.view.paused = true;
+  }
+
   /** From a campaign coast that is kept, its page of the log comes before anything else. */
   private moveOn(go: () => void): void {
     const { session: s, view } = this;
-    this.read(view.screen === 'play' && !this.run && s.phase === 'won' ? pageFor(s.map.id) : null, go);
+    this.read(view.screen === 'play' && !this.exact && s.phase === 'won' ? pageFor(s.map.id) : null, go);
   }
 
   /** Hold out something to read, unless it has been read before, and go on once it is put away. */
@@ -531,12 +614,7 @@ export class Controller {
     this.meetRun();
     if (!view.run || view.run.stage === 'setting-out') return this.actions.openWatch();
     this.record(({ progress }) => { progress.last = 'run'; });
-    const { session } = view.run;
-    // Whoever was holding a lamp when it was saved has let go since.
-    game.release(session);
-    this.begin(session);
-    // Nobody is dropped into a moving night.
-    if (session.phase === 'dusk' || session.phase === 'night') view.paused = true;
+    this.goBack(view.run.session);
   }
 
   /** A run given up counts for the coasts it kept. One that ended is on record already, and is dropped on leaving it. */
@@ -589,7 +667,7 @@ export class Controller {
       const { run, session: s } = this;
       this.letGo();
       if (run?.stage === 'over') this.dropRun();
-      else if (run || s.phase === 'day') this.keep();
+      else if (this.exact || s.phase === 'day') this.keep();
       if (this.beats.length > 0) this.count(Infinity);
       this.clearDay();
       this.session = this.attract.phase === 'night' ? this.attract : attractRestart(this.attract);
@@ -615,7 +693,7 @@ export class Controller {
     const before = this.session.forecast.trouble;
     const ok = Boolean(command());
     this.audio.play(ok ? sound : 'refuse');
-    if (ok && before >= 0.5 && this.session.forecast.trouble < 0.1) this.audio.play('solved');
+    if (ok && before >= 0.5 && isSettled(this.session.forecast)) this.audio.play('solved');
     if (ok) this.keep();
     return ok;
   }
@@ -954,11 +1032,11 @@ export class Controller {
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) return;
       if (this.view.screen === 'play' && this.session.phase === 'night' && !this.view.reading) this.actions.setPaused(true);
-      if (this.run) this.saveRun();
+      if (this.exact) this.keep();
     });
-    window.addEventListener('pagehide', () => { if (this.run) this.saveRun(); });
+    window.addEventListener('pagehide', () => { if (this.exact) this.keep(); });
     // Another tab has saved, or this one is back from the browser's own keeping.
-    for (const type of ['storage', 'pageshow']) window.addEventListener(type, () => { this.meetFile(); this.meetRun(); });
+    for (const type of ['storage', 'pageshow']) window.addEventListener(type, () => { this.meetFile(); this.meetRun(); this.meetChallenge(); });
   }
 
   private key(e: KeyboardEvent): void {

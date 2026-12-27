@@ -20,7 +20,8 @@
   --press-over: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cpath fill='%23b92813' d='M10.3 10.4L29.3 9.3L39.0 10.7L56.5 9.7L76.1 9.3L93.3 10.0L103.1 10.9L122.0 9.1L141.1 10.6L154.3 10.2L152.9 29.3L154.3 46.0L154.2 56.2L154.3 72.9L154.1 91.7L153.8 102.6L154.5 120.7L154.6 141.8L153.6 153.3L136.0 153.5L117.6 153.3L101.6 152.9L87.6 153.7L73.3 153.8L59.5 153.9L39.3 153.7L27.5 154.6L9.7 153.8L10.0 137.9L10.6 125.0L9.1 105.5L9.0 90.7L9.2 74.7L10.1 60.0L9.6 40.2L10.0 26.3Z'/%3E%3Cpath fill='%2315130f' d='M5.5 5.2L18.8 7.1L35.0 5.2L55.0 5.7L72.8 5.4L89.4 5.6L103.4 7.0L120.0 6.9L135.1 5.0L150.2 6.1L149.3 20.1L150.2 40.9L150.6 57.9L150.1 73.8L150.2 87.7L151.0 100.7L150.6 116.9L150.3 137.8L150.4 150.7L132.2 149.3L121.6 150.1L106.3 150.9L86.0 150.0L70.9 150.4L50.4 149.6L39.1 150.2L23.7 150.2L5.9 149.9L6.1 132.7L7.1 122.0L5.8 103.1L6.9 87.3L6.0 66.4L5.1 54.3L5.3 34.4L5.7 21.4Z'/%3E%3C/svg%3E");
   --knife: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cpath fill='%2315130f' d='M5.2 4.6L21.5 6.7L34.3 4.6L52.4 6.9L67.7 6.9L86.5 4.7L102.2 5.8L118.4 7.8L129.7 4.3L149.7 5.8L149.4 19.2L151.6 37.9L149.0 51.1L150.2 70.8L151.2 90.4L148.9 100.2L151.8 121.7L150.8 130.8L150.3 150.5L136.9 151.1L115.5 148.9L100.3 149.0L89.3 149.4L71.1 149.6L53.6 151.2L35.3 151.7L18.7 151.0L4.8 149.3L6.2 133.1L4.5 115.7L7.5 105.4L6.7 85.6L5.6 73.0L6.5 51.0L4.9 33.4L7.1 23.0Z'/%3E%3Cpath fill='%23f4e9cf' d='M15.7 16.1L25.3 14.4L46.5 15.5L54.1 14.6L73.6 14.8L82.4 16.1L96.7 15.4L113.8 14.9L129.7 14.1L139.9 14.3L140.0 31.6L142.0 43.7L139.8 59.0L142.0 74.2L141.7 84.2L140.0 96.5L140.4 110.3L140.9 129.2L141.7 142.1L128.9 140.8L116.2 141.2L98.4 141.2L88.1 141.3L74.3 142.0L56.6 139.8L40.4 142.3L30.9 142.2L15.1 141.1L15.8 127.0L13.7 115.2L14.7 101.3L15.6 83.3L15.7 74.1L13.6 58.3L16.2 43.9L14.8 26.1Z'/%3E%3C/svg%3E");
 }
-.lc-ui[data-plate='night'] {
+.lc-ui[data-plate='night'],
+.lc-ui [data-plate='night'] {
   --paper: #0a0d10;
   --press: #24414a;
   --water: #080c10;
@@ -38,7 +39,7 @@
 }
 /* A label pulled from its own small block: rough black edge, second colour slipped out of line. */
 .lc-ui .paper { border: 12px solid transparent; border-image: var(--frame) 26 fill / 21px / 5px stretch; padding: 6px 10px; }
-.lc-ui :is(h1, h2, h3, .primary, .title-block, .oil strong, .item .name, .item .cost, .speed button, .report[data-offer] .gift strong, .says strong, .cost, .ships-tally dd, .takings dd, .no, .flag, .tag strong, .lens .name, .best, .menu button) {
+.lc-ui :is(h1, h2, h3, .primary, .title-block, .dare strong, .oil strong, .item .name, .item .cost, .speed button, .report[data-offer] .gift strong, .says strong, .cost, .ships-tally dd, .takings dd, .no, .flag, .tag strong, .lens .name, .best, .menu button) {
   font-family: Gouge, 'Arial Black', sans-serif;
   font-weight: 400 !important;
   letter-spacing: 0.015em;
@@ -163,6 +164,8 @@
 .lc-ui .index h1 { font-size: 46px; line-height: 1; }
 .lc-ui .sheet { border: 5px solid var(--ink); box-shadow: 5px 5px 0 var(--flame); }
 .lc-ui .sheet .words strong { font: 400 22px/1.15 Gouge, sans-serif; }
+.lc-ui .dare { border: 0; padding-inline: 19px; box-shadow: 5px 5px 0 #cf3019; }
+.lc-ui .dare strong { font-size: 18px; }
 .lc-ui .sheet .no {
   min-width: 46px;
   padding: 8px 0;
@@ -331,8 +334,10 @@
   .lc-ui .gifts { gap: 5px 10px; }
   .lc-ui .gift { padding: 4px 10px; }
   .lc-ui .marks-won { grid-template-columns: repeat(3, 1fr); }
+  .lc-ui .marks-won.badges { grid-template-columns: 1fr 1fr; }
   .lc-ui .marks-won li { gap: 6px; line-height: 1.15; }
-  .lc-ui .marks-won em { display: none; }
+  /* The colour says it, and it can still be read aloud. */
+  .lc-ui .marks-won em { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .lc-ui .marks-won .icon { width: 28px; height: 28px; }
   .lc-ui .marks-won strong { font-size: 15px; }
   .lc-ui .report .primary { min-height: 40px; font-size: 18px; padding-block: 2px; }

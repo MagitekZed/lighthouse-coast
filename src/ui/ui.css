@@ -146,8 +146,8 @@
   column-gap: 14px;
 }
 .lc-ui .tonight .primary { white-space: nowrap; }
-.lc-ui .forecast { font-weight: 800; line-height: 1.25; color: var(--danger); }
-.lc-ui .forecast[data-safe='true'] { color: var(--ink); }
+.lc-ui .forecast { font-weight: 800; line-height: 1.25; }
+.lc-ui .forecast[data-warning='true'] { color: var(--danger); }
 .lc-ui .burn { color: var(--soft); }
 .lc-ui .burn[data-short='true'] { color: var(--danger); }
 .lc-ui .speed { display: flex; }
@@ -333,14 +333,33 @@
 }
 .lc-ui .sketch .lane { fill: none; }
 .lc-ui .marks { display: flex; gap: 4px; color: var(--magenta); }
+.lc-ui :is(.unearned, .marks-won li:not(.earned) .icon) { --colza: var(--hair); --magenta: var(--hair); }
 .lc-ui .unearned { color: var(--hair); opacity: 0.6; }
+/* A coast's challenge: the same water after dark, under its sheet. */
+.lc-ui .sheets li:has(.dare) { grid-template-rows: 1fr auto; }
+.lc-ui .sheets:has(.dare) { grid-auto-rows: minmax(204px, 1fr); }
+.lc-ui .dare {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 14px;
+  text-align: left;
+  color: var(--ink);
+  background: var(--paper);
+}
+.lc-ui .dare .unearned { opacity: 0.8; }
+.lc-ui .dare:focus-visible { outline-offset: -4px; }
+.lc-ui .dare .words { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; line-height: 1.15; }
+.lc-ui .dare strong { font-weight: 800; }
 .lc-ui .locked { background: none; }
 .lc-ui .sheet.locked .no { background: none; border: 0; }
 .lc-ui .locked .legend-block { grid-row: 2; }
 .lc-ui .best { font-weight: 800; }
 .lc-ui .legend { display: flex; flex-wrap: wrap; gap: 4px 26px; }
+.lc-ui .legend + .legend { margin-top: -10px; }
 .lc-ui .legend li { display: flex; align-items: center; gap: 6px; }
-.lc-ui .legend strong { font-weight: 800; }
+.lc-ui .legend strong { font-weight: 800; white-space: nowrap; }
 .lc-ui .legend .icon { color: var(--magenta); width: 22px; height: 22px; }
 
 /* Dialogs and reports */
@@ -495,6 +514,11 @@
 .lc-ui .marks-won strong { font-weight: 800; font-size: 19px; }
 .lc-ui .marks-won em { font-weight: 500; }
 .lc-ui .marks-won .earned { color: var(--ink); }
+.lc-ui .dare-news { display: flex; align-items: center; gap: 10px; line-height: 1.25; }
+.lc-ui .dare-news .icon { color: var(--magenta); }
+.lc-ui .dialog.briefing { width: 540px; }
+.lc-ui .briefing .terms { gap: 8px; font-size: inherit; }
+.lc-ui .briefing .marks-won { grid-template-columns: 2fr 3fr; }
 .lc-ui .marks-won .earned :is(.icon, em) { color: var(--magenta); }
 
 /* The Long Watch: a run up four coasts */
@@ -707,6 +731,7 @@
   .lc-ui .tonight { column-gap: 14px; }
   .lc-ui .index { padding: 12px 18px; gap: 10px; }
   .lc-ui .sheets { gap: 10px; grid-auto-rows: minmax(188px, 1fr); }
+  .lc-ui .sheets:has(.dare) { grid-auto-rows: minmax(222px, 1fr); }
 }
 @media (max-height: 560px) {
   .lc-ui .report[data-offer] .gift { grid-template: auto 1fr / auto 1fr; justify-items: start; text-align: left; gap: 1px 8px; padding: 5px 8px; }

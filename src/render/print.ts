@@ -76,7 +76,7 @@ export interface Marks {
   /** A shoal that was not there yesterday: `r` is as wide as it is drawn. */
   risen(pen: Pen, x: number, y: number, r: number): void;
   forecast(pen: Pen, lanes: readonly LanePlan[], clock: number, alpha: number): void;
-  /** Tonight's lanes on a chart that makes no forecast: where ships sail and which way, and no more. */
+  /** Tonight's uncharted lanes, beside any charted ones: where ships sail and which way, and no more. */
   unseen(pen: Pen, lanes: readonly Route[], alpha: number): void;
   rehearse(pen: Pen, r: Rehearsal): void;
   /** Which way round a lamp turns, where that can be chosen. */

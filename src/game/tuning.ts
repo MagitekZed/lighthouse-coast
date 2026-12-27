@@ -42,7 +42,7 @@ export const HAND_OIL = 0.5;
 export const FOG_RANGE = 0.66;
 export const GALE_CURRENT = 1.45;
 export const BUOY_RADIUS = 64;
-export const MIRROR = { halfArc: deg(20), range: 270 };
+export const MIRROR = { halfArc: deg(20), range: 405 };
 
 export interface LensSpec {
   readonly beams: number;
@@ -74,10 +74,12 @@ export const SHIP: Readonly<Record<ShipKind, ShipSpec>> = {
 
 export const COST: Readonly<Record<BuildKind, number>> = {
   lamp: 20,
-  mirror: 12,
+  mirror: 8,
   buoy: 20,
-  field: 12,
+  field: 6,
 };
+/** What a field costs where it goes on paying: on Watch Island, whose nights have no end, and on a run, which it outlasts. */
+export const LASTING_FIELD = 12;
 /** Oil a square. A stretch is priced whole and rounded: see `trackPrice`. */
 export const TRACK_COST = 0.75;
 export const JETTY_COST = 8;
@@ -107,7 +109,7 @@ export const RUN = {
   /** Oil per second while holding a lamp: twice the campaign's, or a quick hand would do the work of a whole coast for nothing. */
   handOil: 1,
   /** Where prices differ from the campaign's. At 20 a row of bells would be the answer to every coast. */
-  cost: { buoy: 26 },
+  cost: { buoy: 26, field: LASTING_FIELD },
   /** What the last dawn brings all sails on. This is the most that does of the oil kept back before it. */
   carry: 20,
   /** Paid on leaving: for keeping the coast at all, for each ship home without a scrape, for each lantern lit. */
@@ -152,7 +154,7 @@ export const GIFT = {
   /** Field lights: how much further round a lamp that burns nothing may have to swing, and still be the better one to take. */
   thrifty: 0.7,
   /** What both gifts of mirrors do for every mirror. */
-  mirrorReach: 2,
+  mirrorReach: 4 / 3,
   mirrorCost: 6,
   /** Seconds a mirror goes on shining. */
   afterglow: 4,
@@ -170,6 +172,35 @@ export const GIFT = {
   horn: 250,
   /** Siren coast: how many times over ships pay, and how much harder the water runs. */
   siren: { pay: 2, current: 4 / 3 },
+} as const;
+
+/** Challenge mode: how a coast of the campaign is dealt afresh. See deal.ts. */
+export const DEAL = {
+  /** Ships sure to sail down each open lane, where there are enough; and how much busier one lane may be than another. */
+  least: 2,
+  busier: 3,
+  /** Share of the nights that may be rough, rounded up, the first night never; how likely each of those is, and how likely to be fog rather than a gale. */
+  rough: 1 / 3,
+  chance: 0.6,
+  fog: 0.4,
+  /** The first night that may be foggy on a coast not known for it. */
+  fogFrom: 2,
+  /** How often the tide turns in all the nights of a coast, and by how much: least and most. */
+  turns: 1.2,
+  turn: [deg(90), deg(180)],
+  /** How far the strength of a tide may stray from the campaign's on that night, as a share; and how much of it runs in a gale, which drives it harder. */
+  stray: 0.1,
+  gale: 0.8,
+  /** The least share of a night's ships that would strike with nothing built; how near the edge of the chart one may strike, or how far outside it drift; and how many tides are tried for such a night. */
+  danger: 0.3,
+  edge: 20,
+  tries: 12,
+  /** By coast: how many times harder than in the campaign the water runs after the first night, and how much more oil each dawn brings, or less. */
+  coasts: {
+    'first-light': { tide: 1.6 }, 'two-clocks': { tide: 1.35 }, 'blind-side': { tide: 1.4 },
+    'yellow-fields': { tide: 1.8, stipend: -3 }, 'stepping-stones': { tide: 1.1 }, 'haar': { tide: 1.8, stipend: -4 },
+    'old-station': { tide: 1.1, stipend: 6 }, 'shifting-bar': { tide: 1.45 }, 'equinox': { stipend: 7 },
+  } as Readonly<Record<string, { readonly tide?: number; readonly stipend?: number }>>,
 } as const;
 
 /** Transition lengths, seconds. */

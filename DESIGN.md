@@ -35,6 +35,9 @@ built on. The rule and the picture use the same shapes.
   chart runs the real ship rule over many arrival moments and paints each lane: **solid** where
   ships know their course, **dashed** where they get lost but clear, **barred red** where they
   ground. Tomorrow's ships, tide and weather are always shown and already in the forecast.
+- **Uncharted water.** In the campaign the chart says nothing of a channel on the first night ships ever sail it, but for
+  a coast's first night: it is drawn as an empty lane, with the way ships run and no marks. The day before says that it opens. The panel
+  gives its verdict on the charted ships, and how many sail uncharted water. Once sailed, a channel is charted for good.
 - **Dusk.** Each lamp draws its oil. The rest is tonight's hand. The red you leave on the
   chart is what you are promising to cover yourself.
 - **Night.** Press and hold on the water: the best-placed lamp swings to your pointer and
@@ -50,12 +53,20 @@ Ships bring it, building costs it, lamps burn it, and your hand burns it.
 | Lighthouse | 20 + track | One beam. You choose where it points at nightfall |
 | Twin lens | 14 | Two opposite beams, shorter reach: fixes rhythm |
 | Long lens | 14 | One narrow, far beam: fixes reach |
-| Mirror | 12 + track | Struck by a lamp, throws light where you aimed it: round a ridge |
+| Mirror | 8 + track | Struck by a lamp, throws light where you aimed it, nearly as far as a lamp: round a ridge |
 | Bell buoy | 20 | Ships nearby keep their course by ear, in shadow and in fog |
-| Colza field | 12 + track | Oil every dawn. Better beside other fields. Meadow only |
+| Colza field | 6 + track | Oil every dawn. Better beside other fields. Meadow only |
 
 Track runs from the harbour at 3 oil for 4 squares, so remote headlands cost more. An islet is reached
 by a jetty, for 8.
+
+**A field is a choice for the first two days.** Oil is short then and plentiful later, so a field has to be
+cheap enough to plant while it still costs something else. With its track the first one on a coast costs 7
+to 11. It gives 3 a dawn, and 1 more for each neighbour up to two, so it pays for itself in three or four
+dawns alone and in two beside others. Once a night has passed it cannot be sold again, so the nights left have to be
+counted: a square of four sold for half the next morning would have paid for itself at once. Planted before the first
+lighthouse it can cost a ship that night, and by the middle of the coast it is well ahead. Where a field goes on paying it costs 12: on Watch Island,
+whose nights have no end, and on a run, which it outlasts.
 
 **A lighthouse stands where you put its foot, and shines from its lantern**, one square further
 north. The foot needs low ground, and track is priced to it; reach and shadow are measured from the
@@ -89,6 +100,30 @@ which moves the danger to the other side of the lane.
 
 The last night of every coast changes something (a new lane, a stronger or shifted current), so
 the chart that held yesterday has to be looked at again.
+
+### Challenges
+A coast that has been kept can be taken on again as a challenge, with all its water uncharted on every night: the chart never says where ships
+will strike, or how many. Tonight's ships, tide and weather are shown as ever, and tomorrow's too, so the keeper judges rather than
+guesses. Where ships take more than one channel the panel says how many take each.
+
+- **Every attempt is dealt afresh.** The land, the rocks, the harbour, the tools, the oil it opens with and the number of nights are the coast's own,
+  and so are how many ships sail each night and of what kinds. Which channel opens first, how busy each is, which nights bring fog or a gale, and the
+  tide are dealt (`DEAL` in `tuning.ts`). The first night is always clear, and its tide no stronger than the campaign's. After it the water runs harder
+  on most coasts, by as much as each can take. Fog comes only where there are long lenses or bells to answer it, and never before the third night unless
+  the coast is known for it. The same deal never comes twice running.
+- **No night is empty.** A tide that would carry nearly everyone clear of the rocks, or wreck them off the edge of the chart, is not dealt.
+- **Only fair deals are played.** Bots that judge by eye have kept every one of them most times, and lost ships on it now and then; a bot that sees the
+  forecast nearly always keeps it, and at least every other time loses nobody.
+- **What won last time seldom wins again.** Stood night for night through another deal, an answer that lost nobody again loses nobody 1 to 13 times in
+  100 on seven of the coasts, and 36 to 38 on First Light and The Blind Side, which have one channel each. On the campaign's own
+  nights it is 55 to 97, and the coast is always kept. `npm run solve alike` measures it.
+- **Two badges for each coast**: *By Eye* for keeping it, and *True Eye* for keeping it with no ship lost and no night begun twice. Beginning a day again
+  before the lamps are lit costs nothing. A challenge is saved as it stands, mid-night too, so closing the game is neither a second try nor a lost badge.
+- **It lies under its coast** in the chart index, as a dark strip below the sheet with its two badges and how far it has come. A coast not kept yet shows
+  nothing of it. The first one opens with a short sheet that says what a challenge is; after that nothing stands in the way.
+- **The better badge is never lost unsaid.** The pause menu asks twice before a night is begun again while it can still be had, the dawn that puts it out
+  of reach says so, the pause menu says it too once it has gone, and the sheets at the end say why it was not earned. The title block, and Continue on the title, call a challenge by its name.
+- It earns no marks, opens no coast and has no letters. It may be in progress beside the coast itself.
 
 ### The story
 A small one, and nothing waits on it. Eleven years ago every light on this coast went out within three weeks, and Edith Fenn, who
@@ -204,7 +239,7 @@ never brings others. What was just turned down is not offered again at once.
 Three rules make a gift:
 1. **It changes where you build or what you do.** More oil or longer nights are not gifts.
 2. **Whatever acts by itself is in the forecast.** The chart runs the same rules as the night. Only the Blind
-   chart, which gives the forecast up, says nothing.
+   chart, which leaves all water uncharted, says nothing.
 3. **None leaves a ship that nothing could have saved.**
 
 | Gift | What it does | What it asks of you |
@@ -217,8 +252,8 @@ Three rules make a gift:
 | Lashed lamp | A held lamp can be tied where it points until dawn, for no oil; one at a time | Pick the one place that matters |
 | First hand free | The first 3 seconds of a hold burn no oil; a lamp must fall back into step before it gives them again | Many short touches |
 | Two hands | A lamp you let go of stays on the ship it was lighting for 5 seconds, for no oil, as far as it reaches by itself; one at a time | Go from ship to ship |
-| Hall of mirrors | Mirrors cost 6, reach twice as far and light other mirrors | Lead light round corners |
-| Afterglow | Mirrors cost 6, reach twice as far and glow for 4 seconds after the beam; the glow guides, but frees nobody | Mirrors where a lamp would have stood |
+| Hall of mirrors | Mirrors cost 6, reach a third further and light other mirrors | Lead light round corners |
+| Afterglow | Mirrors cost 6, reach a third further and glow for 4 seconds after the beam; the glow guides, but frees nobody | Mirrors where a lamp would have stood |
 | Woken bells | A bell struck by light is heard twice as far for 5 seconds | Bells within reach of a beam |
 | Harbour horn | Once every turn the harbour sounds a horn, and every ship within earshot knows her course again, in fog too | Leave the last water to the horn and build further out |
 | Blind chart | Every lamp reaches a third further; the chart no longer shows where ships will strike | Read the tide yourself |

@@ -55,11 +55,11 @@ export const GIFTS: Readonly<Record<GiftId, GiftDef>> = {
   },
   hall: {
     name: 'Hall of mirrors', family: 'mirrors', rules: { chain: true, mirrorReach: GIFT.mirrorReach }, cost: { mirror: GIFT.mirrorCost },
-    text: `Mirrors cost ${GIFT.mirrorCost}, reach twice as far, and pass light on to other mirrors.`,
+    text: `Mirrors cost ${GIFT.mirrorCost}, reach a third further, and pass light on to other mirrors.`,
   },
   afterglow: {
     name: 'Afterglow', family: 'mirrors', rules: { afterglow: GIFT.afterglow, mirrorReach: GIFT.mirrorReach }, cost: { mirror: GIFT.mirrorCost },
-    text: `Mirrors cost ${GIFT.mirrorCost}, reach twice as far, and glow for ${GIFT.afterglow} seconds after the beam has passed. The glow guides ships, but cannot refloat one.`,
+    text: `Mirrors cost ${GIFT.mirrorCost}, reach a third further, and glow for ${GIFT.afterglow} seconds after the beam has passed. The glow guides ships, but cannot refloat one.`,
   },
   bells: {
     name: 'Woken bells', family: 'mirrors', rules: { wakes: GIFT.wakes },
@@ -70,7 +70,7 @@ export const GIFTS: Readonly<Record<GiftId, GiftDef>> = {
     text: 'Once every turn the harbour sounds a horn, and every ship within earshot of it knows her course again, in fog too.',
   },
   blind: {
-    name: 'Blind chart', family: 'bargain', rules: { lampReach: GIFT.blindReach, blind: true },
+    name: 'Blind chart', family: 'bargain', rules: { lampReach: GIFT.blindReach, uncharted: 'all' },
     text: 'Every lamp reaches a third further, but the chart no longer shows where ships will strike, or how many.',
   },
   luck: {

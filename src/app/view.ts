@@ -6,7 +6,7 @@ import { CELL } from '../game/tuning';
 import type { Quote } from '../game/build';
 import type { Forecast } from '../game/forecast';
 import type { Reach } from '../game/night';
-import { DAWN_READY, type Marks, type Session } from '../game/session';
+import { DAWN_READY, type Badges, type Marks, type Session } from '../game/session';
 import type { Run } from '../game/run';
 import type { BoonId } from '../game/endless';
 import type { GiftId } from '../game/gifts';
@@ -79,7 +79,7 @@ export interface View {
   answer?: ChoiceId | null;
   /** A letter or a page of the log is being read. The coast behind it waits. */
   reading?: Paper | null;
-  /** The browser refused the last save, so a run lasts only as long as the page is open. */
+  /** The browser refused the last save, so a run or a challenge lasts only as long as the page is open. */
   unsaved: boolean;
 }
 
@@ -105,14 +105,16 @@ export function nextUp(progress: Readonly<Progress>, run: Readonly<Run> | null):
 /** Progress kept between visits. */
 export interface Progress {
   marks: Record<string, Marks>;
+  /** What challenges have earned, by the id of the campaign coast. A badge once earned stays. */
+  challenges: Record<string, Badges>;
   /** Index of the furthest unlocked campaign map. */
   unlocked: number;
   bestNights: number;
   bestHome: number;
-  /** Nights reached on coasts in progress, by map id. */
+  /** Nights reached on coasts in progress, by map id. A challenge has one of its own: see `challengeId`. */
   underway: Record<string, number>;
   /** The coast played most recently, if it is still in progress. */
-  resume: { mapId: string; name: string; night: number } | null;
+  resume: { mapId: string; name: string; night: number; challenge?: true } | null;
   /** Which was played most recently, a coast of its own or a run. */
   last: 'coast' | 'run';
   /** The best runs so far, best first. */
@@ -136,6 +138,8 @@ export interface Actions {
   /** The Long Watch: what it is, or where the one in progress stands. */
   openWatch(): void;
   playMap(map: MapDef): void;
+  /** Take on the challenge of a campaign coast that is kept, or go on with the one in progress. */
+  playChallenge(map: MapDef): void;
   resume(): void;
   chooseTool(kind: BuildKind | null): void;
   select(id: number | null): void;
@@ -155,6 +159,7 @@ export interface Actions {
   /** Put the gifts aside to look at the chart, or take them up again. */
   setAside(aside: boolean): void;
   retryNight(): void;
+  /** From the first day again. A challenge is dealt afresh. */
   restartCoast(): void;
   /** Take up the run in progress, or see the way ahead of one that has not set out. */
   playRun(): void;

@@ -1,11 +1,13 @@
-import { newSession, resumeToday, retryNight, type SavedSession, type Session, type Snapshot, type Today } from '../game/session';
+import { newSession, resumeSession, resumeToday, retryNight, step, type SavedSession, type Session, type Snapshot, type Today } from '../game/session';
 import { GIFTS } from '../game/gifts';
 import { TRADES } from '../game/crew';
 import { STOPS } from '../game/stops';
+import { challengeOf } from '../game/deal';
+import { CAMPAIGN } from '../game/maps';
 import { FLIPS } from '../game/flip';
-import type { MapDef, Vec2 } from '../game/types';
+import type { Building, MapDef, Vec2 } from '../game/types';
 import { answerStop, chartOf, chooseCoast, choicesOf, dreaming, resumeRun, stepRun, summaryOf, type Run, type RunStage, type SavedRun } from '../game/run';
-import { DT, SHIP } from '../game/tuning';
+import { COST, DT, LENS, SHIP } from '../game/tuning';
 import { allowedPrint } from '../themes/prints';
 import type { Progress, Settings } from './view';
 
@@ -45,8 +47,17 @@ class Slot {
   }
 }
 export type { Slot };
-/** The run has a slot to itself: it is written often, and neither slot can spoil the other. */
-export const openSlots = (): { file: Slot; run: Slot } => ({ file: new Slot(KEY), run: new Slot(RUN_KEY) });
+export interface Slots {
+  readonly file: Slot;
+  readonly run: Slot;
+  /** By the id of the campaign coast. */
+  readonly challenges: ReadonlyMap<string, Slot>;
+}
+/** The run has a slot to itself, and so has the challenge of each coast: those are written often, and no slot can spoil another. */
+export const openSlots = (): Slots => ({
+  file: new Slot(KEY), run: new Slot(RUN_KEY),
+  challenges: new Map(CAMPAIGN.map((m) => [m.id, new Slot(`${KEY}:challenge:${m.id}`)])),
+});
 
 /** A coast in progress: how the day began, and what has been built since. */
 export interface Saved {
@@ -58,10 +69,12 @@ export interface SaveFile {
   settings: Settings;
   /** One coast in progress per map. */
   coasts: Record<string, Saved>;
+  /** The deal last played of each coast's challenge, so that the next is another. */
+  dealt: Record<string, number>;
 }
 
 const fresh = (): SaveFile => ({
-  progress: { marks: {}, unlocked: 0, bestNights: 0, bestHome: 0, underway: {}, resume: null, last: 'coast', watches: [], told: [] },
+  progress: { marks: {}, challenges: {}, unlocked: 0, bestNights: 0, bestHome: 0, underway: {}, resume: null, last: 'coast', watches: [], told: [] },
   settings: {
     music: 0.7,
     effects: 0.8,
@@ -69,6 +82,7 @@ const fresh = (): SaveFile => ({
     dimLight: false,
   },
   coasts: {},
+  dealt: {},
 });
 
 export function load(slot: Slot): SaveFile {
@@ -77,6 +91,7 @@ export function load(slot: Slot): SaveFile {
     const data = (slot.read() ?? {}) as Partial<SaveFile>;
     const progress = { ...base.progress, ...data.progress };
     progress.marks ??= {};
+    progress.challenges ??= {};
     progress.underway ??= {};
     if (!Array.isArray(progress.printsSeen)) progress.printsSeen = [];
     if (!Array.isArray(progress.told)) progress.told = [];
@@ -84,7 +99,7 @@ export function load(slot: Slot): SaveFile {
       .filter((w) => [w?.coasts, w?.home, w?.lost].every(Number.isFinite));
     const settings = { ...base.settings, ...data.settings };
     settings.print = allowedPrint(settings.print, progress);
-    return { progress, settings, coasts: data.coasts ?? {} };
+    return { progress, settings, coasts: data.coasts ?? {}, dealt: data.dealt ?? {} };
   } catch {
     return base;
   }
@@ -105,6 +120,14 @@ export function loadRun(slot: Slot): Run | null {
     return null;
   }
 }
+/** The challenge of a coast in progress; null when there is none, or it is damaged. */
+export function loadChallenge(slot: Slot, coast: MapDef): Session | null {
+  try {
+    return readChallenge(coast, slot.read() as SavedSession | null);
+  } catch {
+    return null;
+  }
+}
 /** Steps a saved run must be able to take before it is trusted: enough for every ship at sea to be sailed and lit. */
 const TRIAL = 3;
 /** Does each of these fields hold a number? */
@@ -115,6 +138,10 @@ const known = (id: string): boolean => Object.hasOwn(GIFTS, id);
 const soundGifts = ({ phase, gifts, boons, morning }: SavedSession): boolean =>
   [...gifts, ...morning.gifts].every((g) => known(g.id) && Number.isFinite(g.night)) && boons.every(known)
   && (boons.length === 0 || phase === 'day' || phase === 'dawn');
+
+/** All that selling, lighting and drawing it will ask for. */
+const soundBuilding = (b: Building): boolean => Object.hasOwn(COST, b.kind) && Object.hasOwn(LENS, b.lens) && typeof b.fuelled === 'boolean'
+  && numbers(b, 'id', 'x', 'y', 'facing', 'paid', 'builtOn') && (b.base === undefined || numbers(b, 'base')) && [b.cell, ...b.path].every((c) => numbers(c, 'col', 'row'));
 
 /** Everything the night asks of a lamp, a bell or a ship, whether or not the next few steps would. */
 function soundNight({ night: n, buildings }: SavedSession): boolean {
@@ -153,7 +180,14 @@ function sailOn(trial: Run): void {
 
 /** The morning a day is begun again from, or a Dream woken to. */
 const soundMorning = ({ morning: m }: SavedSession): boolean =>
-  numbers(m, 'seed', 'nightIndex', 'oil', 'lives', 'nextId') && Array.isArray(m.buildings) && Array.isArray(m.reports);
+  numbers(m, 'seed', 'nightIndex', 'oil', 'lives', 'nextId') && m.buildings.every(soundBuilding) && Array.isArray(m.reports);
+
+const PHASES = ['day', 'dusk', 'night', 'dawn', 'won', 'lost'];
+/** Can a coast left at any moment be played on from there? `nights` are those of its chart. */
+const soundSession = (s: SavedSession, { nights, lanes }: Pick<MapDef, 'nights' | 'lanes'>): boolean =>
+  numbers(s, 'seed', 'oil', 'lives', 'phaseT', 'clock', 'nextId') && nights[s.nightIndex] !== undefined && PHASES.includes(s.phase)
+  && (Boolean(s.night) || (s.phase !== 'dusk' && s.phase !== 'night')) && s.buildings.every(soundBuilding) && soundMorning(s) && soundGifts(s) && soundNight(s)
+  && (!s.night || (s.night.ships.every((v) => lanes[v.lane]) && s.night.arrivals.every((a) => lanes[a.lane] && Object.hasOwn(SHIP, a.kind) && Number.isFinite(a.t))));
 
 /** Do the books of a run add up to numbers? */
 function sums(run: Run): boolean {
@@ -169,22 +203,41 @@ export function readRun(saved: SavedRun | null): Run | null {
     const here = ways[leg]?.[path[leg] ?? 0];
     const sound = here !== undefined && accounts.length === closed && path.length === chosen && answers.length === leg
       && path.every((i, k) => ways[k]?.[i] !== undefined) && typeof woken === 'boolean'
-      && [s.seed, s.oil, s.lives, s.phaseT, s.clock, s.nextId].every(Number.isFinite)
-      && here.nights[s.nightIndex] !== undefined
-      && ['day', 'dusk', 'night', 'dawn', 'won', 'lost'].includes(s.phase)
-      && (s.night !== null || (s.phase !== 'dusk' && s.phase !== 'night'));
+      && here.nights[s.nightIndex] !== undefined;
     // There is no such thing as nothing in the books or on the way, but that no stop lies before the first coast: JSON writes a lost number so.
     if (!sound || JSON.stringify([accounts, answers, ways.map((l) => l.map((x) => ({ ...x, stop: 0 })))]).includes('null')) return null;
     if (!accounts.every((a) => a.gifts.every(known) && a.crew.every((id) => Object.hasOwn(TRADES, id)))) return null;
-    if (!soundWays(saved) || !soundMorning(s) || !soundGifts(s) || !soundNight(s)) return null;
+    if (!soundWays(saved) || !soundSession(s, { nights: here.nights, lanes: chartOf(saved).lanes })) return null;
     // Damage can lie deeper than that. Better found on a copy, now, than in the middle of a night.
     const trial = resumeRun(saved);
     if (!sums(trial)) return null;
-    if (s.night && !s.night.ships.every((v) => trial.session.map.lanes[v.lane])) return null;
     if (dreaming(trial) && !sums({ ...trial, session: retryNight(trial.session) })) return null;
     sailOn(trial);
     for (let i = 0; i < TRIAL; i++) stepRun(trial, DT);
     return Number.isFinite(trial.session.oil) ? resumeRun(saved) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What a night brought, every part of it a number. */
+const soundReport = (r: SavedSession['reports'][number]): boolean => numbers(r, 'night', 'home', 'scraped', 'lost', 'earned', 'harvest', 'stipend', 'held') && Array.isArray(r.wrecks);
+
+/** The coast is dealt again from the seed it was dealt by. */
+export function readChallenge(coast: MapDef, saved: SavedSession | null): Session | null {
+  if (!saved) return null;
+  try {
+    const { seed, morning: m } = saved;
+    if (!Number.isSafeInteger(seed) || saved.phase === 'won') return null;
+    const map = challengeOf(coast, seed);
+    const sound = [saved, m].every((x) => x.mapId === map.id && x.seed === seed && x.nightIndex === saved.nightIndex && typeof x.twice === 'boolean' && x.reports.every(soundReport));
+    if (!sound || !soundSession(saved, map)) return null;
+    // As with a run: better found on a copy.
+    for (const trial of [resumeSession(map, saved), retryNight(resumeSession(map, saved))]) {
+      for (let i = 0; i < TRIAL; i++) step(trial, DT);
+      if (!Number.isFinite(trial.oil + trial.forecast.trouble)) return null;
+    }
+    return resumeSession(map, saved);
   } catch {
     return null;
   }

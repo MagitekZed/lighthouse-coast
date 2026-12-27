@@ -67,8 +67,8 @@ export interface Rules {
   readonly wakes: number;
   /** How much further every lamp reaches. */
   readonly lampReach: number;
-  /** The chart makes no forecast. */
-  readonly blind: boolean;
+  /** The water of which the chart says nothing: none of it, lanes no ship has sailed here yet, or all of it. */
+  readonly uncharted: 'none' | 'new' | 'all';
   /** One lighthouse only, whose light crosses the whole chart. */
   readonly greatLight: boolean;
   /** A lighthouse beside a field burns no oil, left to itself or in the hand. */
@@ -88,7 +88,7 @@ export const RULES: Rules = {
   fixTime: FIX_TIME, handOil: HAND_OIL, pay: 1, bonus: 0, stipend: 0, upkeepOff: 0, cost: COST,
   field: { yields: FIELD_YIELD, neighbour: FIELD_NEIGHBOUR, full: Infinity, beyond: 0, sells: true },
   scraped: 0.5, firstLens: false, firstBuoy: false, mirrorTrack: true, crossFix: 1, pairReach: 1, counterTurn: false, heldReach: 1, lash: false, freeHold: 0,
-  mirrorReach: 1, chain: false, afterglow: 0, wakes: 0, lampReach: 1, blind: false, greatLight: false,
+  mirrorReach: 1, chain: false, afterglow: 0, wakes: 0, lampReach: 1, uncharted: 'none', greatLight: false,
   fieldLights: false, linger: 0, horn: 0, payTimes: 1, current: 1,
 };
 

@@ -188,7 +188,8 @@ describe('going back', () => {
     expect(JSON.stringify(s.dayStart)).toBe(morning);
     const t = retryNight(s);
     expect(t.phase).toBe('day');
-    expect(JSON.stringify(t.dayStart)).toBe(morning);
+    // All that is new is that the night has been begun before.
+    expect(t.dayStart).toEqual({ ...JSON.parse(morning), twice: true });
     expect(t.buildings[0]).toMatchObject({ facing: 1, lens: 'standard' });
     t.gifts.push({ id: 'crews', night: 3 });
     t.buildings[0]!.facing = 5;

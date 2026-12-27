@@ -1,7 +1,7 @@
 // The chart's verdict: run the real ship rule against the clockwork alone, over a
 // spread of arrival moments, and record where ships lose their course or ground.
 // It is a forecast, not an oracle: real arrivals fall between the sampled moments.
-import type { Building, NightDef, ShipKind, Vec2 } from './types';
+import type { Building, MapDef, NightDef, ShipKind, Vec2 } from './types';
 import { PERIOD, SHIP } from './tuning';
 import { segmentDistance } from './geometry';
 import { clockBearing, makeEmitters } from './light';
@@ -35,26 +35,39 @@ export interface LaneForecast {
   readonly track: readonly Vec2[];
 }
 export interface Forecast {
+  /** Charted lanes only, and the same goes for `trouble` and `ships`. */
   readonly lanes: readonly LaneForecast[];
   /** Expected groundings tonight if the keeper never lifts a hand. */
   readonly trouble: number;
   readonly ships: number;
-  /** The chart is blind: nothing above says anything about tonight. */
-  readonly blind?: true;
+  /** Lanes in use of which the chart says nothing, and how many ships sail them. */
+  readonly uncharted: readonly number[];
+  readonly unknown: number;
 }
 
-/** All a blind chart has to say. */
-export const unseen = (def: NightDef): Forecast =>
-  ({ lanes: [], trouble: 0, ships: def.ships.reduce((n, c) => n + c.count, 0), blind: true });
+const inUse = (def: NightDef): Set<number> => new Set(def.ships.filter((c) => c.count > 0).map((c) => c.lane));
 
+/** The lanes in use tonight that are uncharted. What counts is where ships have sailed: some lanes open without saying so. */
+export function unchartedLanes({ nights }: Pick<MapDef, 'nights'>, night: number, def: NightDef, { uncharted }: Pick<Rules, 'uncharted'>): number[] {
+  if (uncharted === 'none' || (uncharted === 'new' && night === 0)) return [];
+  const sailed = new Set(uncharted === 'new' ? nights.slice(0, night).flatMap((n) => [...inUse(n)]) : []);
+  return [...inUse(def)].filter((lane) => !sailed.has(lane)).sort((a, b) => a - b);
+}
+
+/** Can the coast be left to itself? Never said while any of its water is uncharted. */
+export const isSettled = ({ trouble, uncharted }: Forecast): boolean => trouble < 0.1 && uncharted.length === 0;
+
+/** Judges every lane but those in `uncharted`, of which it only counts the ships. */
 export function forecastNight(
-  w: World, buildings: readonly Building[], def: NightDef, rules: Rules = RULES, runs = RUNS,
+  w: World, buildings: readonly Building[], def: NightDef, rules: Rules = RULES, runs = RUNS, uncharted: readonly number[] = [],
 ): Forecast {
+  const unknown = def.ships.reduce((n, c) => n + (uncharted.includes(c.lane) ? c.count : 0), 0);
   const sea = seaOf(def, rules);
   const bells = bellsOf(buildings);
   const lanes: LaneForecast[] = [];
   let trouble = 0;
   let total = 0;
+  if (uncharted.length > 0 && [...inUse(def)].every((lane) => uncharted.includes(lane))) return { lanes, trouble, ships: total, uncharted, unknown };
 
   // One turn of the clockwork, precomputed: every run and lane shares it.
   const steps = Math.round(PERIOD / FORECAST_DT);
@@ -73,7 +86,7 @@ export function forecastNight(
 
   for (let li = 0; li < w.lanes.length; li++) {
     const convoys = def.ships.filter((c) => c.lane === li && c.count > 0);
-    if (convoys.length === 0) continue;
+    if (convoys.length === 0 || uncharted.includes(li)) continue;
     const n = Math.ceil(w.lanes[li]!.length / BUCKET);
     const seen = new Float32Array(n);
     const known = new Float32Array(n);
@@ -138,5 +151,5 @@ export function forecastNight(
       track: worst,
     });
   }
-  return { lanes, trouble, ships: total };
+  return { lanes, trouble, ships: total, uncharted, unknown };
 }

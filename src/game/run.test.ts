@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildKind, NightDef } from './types';
-import { COLS, COST, DT, ENTRY_FIX, PILOT, ROWS, RUN, SHIP, TAU } from './tuning';
+import { COLS, DT, ENTRY_FIX, PILOT, ROWS, RUN, SHIP, TAU } from './tuning';
 import { quote } from './build';
 import { flipName } from './flip';
 import { forecastNight } from './forecast';
@@ -612,6 +612,6 @@ describe('a whole run', () => {
     expect(accountOf(run)).toMatchObject({ nights: 0, unspent: RUN.startOil, carried: RUN.carry, commission: { kept: 30, clean: 0, lanterns: 25 } });
     night(run);
     expect(summaryOf(run)).toMatchObject({ won: false, nights: 1, income: { stipend: STIPEND, commission: 0 } });
-    expect(COST.field).toBe(12); // what the promise of a field's return is reckoned from
+    expect(RUN.cost.field).toBe(12); // what the promise of a field's return is reckoned from
   });
 });

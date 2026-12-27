@@ -3,6 +3,8 @@ import type { IAudio, UiSound, View } from '../app/view';
 import type { Building, Ship, SimEvent } from '../game/types';
 import type { Session } from '../game/session';
 import type { Night } from '../game/night';
+import { coastOf } from '../game/deal';
+import { isSettled } from '../game/forecast';
 import { isFaint } from '../game/light';
 import { PERIOD } from '../game/tuning';
 import { Bed } from './Bed';
@@ -250,13 +252,12 @@ export class CoastAudio implements IAudio {
   }
 
   private mood(session: Readonly<Session>, playing: boolean, now: number): Mood {
-    const palette = paletteFor(session.map.run?.from ?? session.map.id, session.nightIndex);
+    const palette = paletteFor(coastOf(session.map), session.nightIndex);
     if (playing && session.phase !== 'night') {
       const wrecked = (session.reports.at(-1)?.lost ?? 0) > 0;
-      const settled = session.phase === 'day' ? session.forecast.trouble < 0.1 : !wrecked;
-      // A blind chart promises nothing, and neither may the music.
-      const blind = session.phase === 'day' && session.forecast.blind;
-      const ease: Ease = settled && !blind ? 'safe' : session.phase === 'day' ? 'even' : 'tense';
+      // Uncharted water promises nothing, and neither may the music.
+      const settled = session.phase === 'day' ? isSettled(session.forecast) : !wrecked;
+      const ease: Ease = settled ? 'safe' : session.phase === 'day' ? 'even' : 'tense';
       return { night: session.phase === 'dusk', ease, palette };
     }
     const ships = (session.night?.ships ?? []).filter((s) => s.state === 'sailing' || s.state === 'aground');

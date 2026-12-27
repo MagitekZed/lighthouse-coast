@@ -37,6 +37,8 @@ export const ICONS: Readonly<Record<IconName, string>> = {
   allHome: '<circle cx="16" cy="6.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/>' + ink('M16 9v18M10 14h12M5 19c1 6 6 8 11 8s10-2 11-8', 2),
   clockwork: '<circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="2"/>' + ink('M16 16V8M16 16v5M5 16h3M24 16h3', 2),
   steadyHand: ink('M12 28h9M13 28l1-14h5l1 14M13 14h7M14.5 14V9h4v5', 2) + ink('M22 11l6-2M22 8l5-4M11 11L5 9M11 8L6 4', 1.75),
+  byEye: ink('M3 16C8.4 8 23.6 8 29 16C23.6 24 8.4 24 3 16Z', 2) + ring(16, 16, 4.4, 2) + '<circle cx="16" cy="16" r="1.6" fill="currentColor"/>',
+  trueEye: ink('M3 21C8.4 13 23.6 13 29 21C23.6 29 8.4 29 3 21Z', 2) + '<circle cx="16" cy="21" r="5" fill="currentColor"/>' + `<path d="M16 17.6L17 20L19.4 21L17 22L16 24.4L15 22L12.6 21L15 20Z" fill="${P}"/>` + solid('M14.4 11L16 1L17.6 11ZM7.2 12.6L5 3.4L10.4 11.2ZM24.8 12.6L27 3.4L21.6 11.2Z'),
   bearings: flare('M1 2L29 23L25 29ZM31 2L3 23L7 29Z') + clear('M7 21H25L21.6 27H10.4Z') + clear('M15 7V19H8Z', 'currentColor') + clear('M18 10L23.4 19H18Z'),
   pair: flare('M7 10L0 5V15ZM25 10L32 5V15Z') + tower(10.5, 10, 17) + tower(21.5, 10, 17),
   counter: ink('M27.4 21A12.4 12.4 0 1 0 4.6 11.4', 2) + ink('M3 5.4L4.4 12L11 10.6', 2) + flare('M18 13L27 9.4V16.6Z') + tower(16, 13, 14),

@@ -50,7 +50,8 @@ export const equinox: MapDef = {
     { text: 'Longacre', x: 140, y: 240, kind: 'land', size: 20 },
   ],
   hints: [
-    { night: 0, when: 'day', text: 'The current sets south tonight. On this coast it will turn.', at: { x: 866, y: 280 } },
+    { night: 0, when: 'day', text: 'South About opens tomorrow, past the other side of the Anvil.', at: { x: 1100, y: 712 } },
+    { night: 0, when: 'today', text: 'The current sets south tonight. On this coast it will turn.', at: { x: 866, y: 280 } },
     { night: 1, when: 'day', text: 'South About opens tonight.', at: { x: 1100, y: 712 } },
     { night: 1, when: 'placed', text: 'The tide turns tomorrow. Danger moves to the other side of every lane.' },
     { night: 2, when: 'day', text: 'You may aim every lamp and mirror afresh each day, free.' },

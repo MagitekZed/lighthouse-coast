@@ -69,6 +69,6 @@ export const steppingStones: MapDef = {
     { night: 1, when: 'day', text: 'This stone is too steep for a lighthouse, and no light passes it.', at: { x: 842, y: 570 } },
     { night: 3, when: 'day', text: 'The Stride opens tomorrow, along the low shore. See which of your lamps reach it.', at: { x: 1238, y: 760 } },
     { night: 3, when: 'day', text: 'The current is stronger tonight, and most of the ships take Back Sound.', at: { x: 700, y: 788 } },
-    { night: 4, when: 'day', text: 'The current sets hard onto the low shore tonight, all along the Stride.', at: { x: 1342, y: 645 } },
+    { night: 4, when: 'day', text: 'The Stride is open tonight, and the current is the strongest yet.', at: { x: 1342, y: 645 } },
   ],
 };

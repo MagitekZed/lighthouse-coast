@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Emitter, MapDef, NightDef, ShipKind } from './types';
-import { BUOY_RADIUS, DT, FIX_TIME, GIFT, LENS, OMEGA, PERIOD, RUN, SHIP, TAU } from './tuning';
+import { BUOY_RADIUS, DT, FIX_TIME, GIFT, LENS, MIRROR, OMEGA, PERIOD, RUN, SHIP, TAU } from './tuning';
 import { angleDiff } from './geometry';
 import { forecastNight } from './forecast';
 import { GIFT_IDS, GIFTS, offersOf, withGift, type GiftId } from './gifts';
@@ -10,7 +10,7 @@ import { rng } from './rng';
 import { payOf, RULES, type Rules } from './rules';
 import { accountOf, answerStop, chartOf, chooseCoast, choicesOf, giftsOf, leaveCoast, newRun, resumeRun, saveRun, stepRun, tradeOf } from './run';
 import {
-  beginDay, canFeed, canUse, handSeconds, hold, lash, lightLamps, newSession, nightUpkeep, place, quoteAt, reachedByLamp, rehearse, release, remove,
+  beginDay, canFeed, canUse, handSeconds, hold, lash, lightLamps, newSession, nightUpkeep, place, quoteAt, reachedByLamp, refundFor, rehearse, release, remove,
   resumeSession, saveSession, setCounter, setFacing, setLens, step, takeBoon, type Session,
 } from './session';
 import { makeShip, sail } from './ships';
@@ -692,6 +692,21 @@ describe('mirrors', () => {
     expect(ship.refloatT).toBeLessThan(was);
   });
 
+  it('give back what was paid for them, whatever a gift has made of the price since', () => {
+    const refunds = ([[], ['hall']] as GiftId[][]).map((gifts) => {
+      const s = newSession(aboard([], { startOil: 300 }));
+      const far = place(s, 'mirror', at(20, 5))!;
+      place(s, 'lamp', at(20, 3));
+      lightLamps(s);
+      until(s, 'dawn');
+      s.boons = [...gifts];
+      if (gifts[0]) takeBoon(s, gifts[0]);
+      beginDay(s);
+      return refundFor(s, far);
+    });
+    expect(refunds[1]).toBe(refunds[0]);
+  });
+
   it('are worth placing wherever light can come, down a row of them too', () => {
     const s = newSession(aboard(['hall'], { ridges: [[{ x: 560, y: 270 }, { x: 600, y: 270 }, { x: 600, y: 295 }, { x: 560, y: 295 }]] }));
     s.buildings.push(lamp, ...row.slice(0, 2));
@@ -733,16 +748,17 @@ describe('Blind chart', () => {
   it('reaches further and says nothing of what will happen, by day, in the hand or on trial', () => {
     const map = aboard(['blind'], { reefs: reefAt(10) });
     const s = newSession(map);
-    expect(s.forecast).toEqual({ lanes: [], trouble: 0, ships: 4, blind: true });
+    const silent = { lanes: [], trouble: 0, ships: 0, uncharted: [0], unknown: 4 };
+    expect(s.forecast).toEqual(silent);
     const lamp = place(s, 'lamp', at(34, 5))!;
-    expect(s.forecast.blind).toBe(true);
-    expect(rehearse(s, 'lamp', at(20, 5), 1).blind).toBe(true);
+    expect(s.forecast).toEqual(silent);
+    expect(rehearse(s, 'lamp', at(20, 5), 1)).toEqual(silent);
     expect(makeEmitters([lamp], calm(), s.rules)[0]!.range).toBeCloseTo(LENS.standard.range * 4 / 3);
     lightLamps(s);
     until(s, 'night');
-    expect(resumeSession(map, json(saveSession(s))).forecast.blind).toBe(true);
+    expect(resumeSession(map, json(saveSession(s))).forecast).toEqual(silent);
     // Mirrors are no lamps.
-    expect(makeEmitters([building('mirror', at(9, 5))], calm(), s.rules)[0]!.range).toBe(270);
+    expect(makeEmitters([building('mirror', at(9, 5))], calm(), s.rules)[0]!.range).toBe(MIRROR.range);
   });
 });
 
@@ -916,9 +932,10 @@ describe('every gift', () => {
     expect(GIFTS.bearings.text).toContain(`${GIFT.crossWithin} seconds keeps its course ${GIFT.crossFix} times`);
     expect(GIFTS.two.text).toContain(`${GIFT.linger} seconds`);
     expect(GIFT.siren).toEqual({ pay: 2, current: 4 / 3 });
-    expect(GIFT.mirrorCost).toBe(RULES.cost.mirror / 2);
-    expect([GIFT.mirrorReach, GIFT.heldReach, GIFT.wokenReach, GIFT.scraped]).toEqual([2, 2, 2, 2]);
-    expect([GIFT.pairReach, GIFT.blindReach]).toEqual([4 / 3, 4 / 3]);
+    for (const id of ['hall', 'afterglow'] as const) expect(GIFTS[id].text).toContain(`Mirrors cost ${GIFT.mirrorCost}, reach a third further`);
+    expect(GIFT.mirrorCost).toBeLessThan(RULES.cost.mirror);
+    expect([GIFT.heldReach, GIFT.wokenReach, GIFT.scraped]).toEqual([2, 2, 2]);
+    expect([GIFT.pairReach, GIFT.blindReach, GIFT.mirrorReach]).toEqual([4 / 3, 4 / 3, 4 / 3]);
     expect(GIFT.greatReach).toBeGreaterThan(Math.hypot(1600, 1000));
     expect(PERIOD).toBe(8);
   });

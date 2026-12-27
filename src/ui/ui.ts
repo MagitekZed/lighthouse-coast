@@ -2,7 +2,7 @@
 // never changes either. Lettered, ruled and placed like the furniture on a sea chart.
 import './ui.css';
 import { runInPlay, type Actions, type IUi, type Panel, type ScreenPoint } from '../app/view';
-import type { Vec2 } from '../game/types';
+import type { MapDef, Vec2 } from '../game/types';
 import { attr, differ, h, show } from './dom';
 import { wear } from './dress';
 import { createHud } from './hud';
@@ -11,6 +11,7 @@ import { createFloats } from './floats';
 import { createReport } from './report';
 import { createLandfall, createWatch } from './watch';
 import { createLetters, createPaper } from './story';
+import { createBriefing } from './challenge';
 import { createCharts, createPause, createSettings, createTitle } from './screens';
 
 export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2) => ScreenPoint): IUi {
@@ -24,7 +25,8 @@ export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2
   const closePrints = (): void => { printsOpen = false; };
   const openLetters = (): void => { lettersOpen = true; };
   const closeLetters = (): void => { lettersOpen = false; };
-  const covered = (): boolean => settingsOpen || printsOpen || lettersOpen;
+  let briefing: MapDef | null = null;
+  const covered = (): boolean => settingsOpen || printsOpen || lettersOpen || briefing !== null;
 
   const hud = createHud(actions);
   const floats = createFloats(root, hud, actions, toScreen);
@@ -32,17 +34,18 @@ export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2
   const landfall = createLandfall();
   const play = h('main', { class: 'play' }, hud.el, floats.el, landfall.el, report.el);
   const title = createTitle(actions, openPrints, openSettings);
-  const charts = createCharts(actions, openLetters);
+  const charts = createCharts(actions, openLetters, (map) => { briefing = map; });
   const watch = createWatch(actions);
   const paper = createPaper(actions);
   const letters = createLetters(closeLetters, () => lettersOpen);
+  const brief = createBriefing(actions, () => { briefing = null; }, () => briefing);
   let reading = false;
   const pause = createPause(actions, openSettings, () => covered() || reading);
   const settings = createSettings(actions, openPrints, closeSettings, () => settingsOpen);
   const prints = createPrints(actions, closePrints, () => printsOpen);
   root.classList.add('lc-ui');
   root.dataset['plate'] = 'night'; // the title opens at night: no pale flash while it loads
-  root.append(play, title.el, charts.el, watch.el, paper.el, letters.el, pause.el, settings.el, prints.el);
+  root.append(play, title.el, charts.el, watch.el, paper.el, letters.el, brief.el, pause.el, settings.el, prints.el);
 
   // While one of our own dialogs is open its keys must not reach the game as well.
   window.addEventListener('keydown', (e) => {
@@ -52,6 +55,7 @@ export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2
     e.preventDefault();
     if (printsOpen) closePrints();
     else if (lettersOpen) closeLetters();
+    else if (briefing) briefing = null;
     else closeSettings();
   }, true);
 
@@ -98,6 +102,7 @@ export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2
       if (!printsOpen) blockSettings(false);
       paper.update(session, view, progress);
       letters.update(session, view, progress);
+      brief.update(session, view, progress);
       pause.update(session, view, progress);
       settings.update(session, view, progress);
       prints.update(session, view, progress);

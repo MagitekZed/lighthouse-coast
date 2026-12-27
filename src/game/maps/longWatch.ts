@@ -1,5 +1,6 @@
 // Watch Island, the endless coast. Its id is older than its name.
 import type { MapDef } from '../types';
+import { COST, LASTING_FIELD } from '../tuning';
 import { night, pts, sail } from './draw';
 
 export const longWatch: MapDef = {
@@ -56,5 +57,5 @@ export const longWatch: MapDef = {
     { night: 5, when: 'day', text: 'The crews are tiring. Each night from now, ships lose their course a little sooner.' },
   ],
   endless: true,
-  rules: { pay: 0.45 },
+  rules: { pay: 0.45, cost: { ...COST, field: LASTING_FIELD } },
 };

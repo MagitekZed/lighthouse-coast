@@ -15,7 +15,11 @@ export const haar: MapDef = {
     pts(1610, 1010, 1100, 1010, 1180, 920, 1320, 900, 1430, 850, 1520, 860, 1610, 810),
   ],
   ridges: [pts(760, 340, 860, 300, 960, 310, 980, 360, 880, 390, 790, 410)],
-  meadows: [pts(40, 90, 460, 90, 420, 180, 330, 240, 60, 330)],
+  meadows: [
+    pts(40, 90, 460, 90, 420, 180, 330, 240, 60, 330),
+    // Every field over there needs a jetty of its own; these are by the harbour.
+    pts(850, 415, 890, 402, 1000, 352, 1050, 362, 1062, 395, 1030, 425, 960, 432, 880, 445),
+  ],
   reefs: [
     { x: 410, y: 686, r: 24 }, { x: 449, y: 677, r: 14 }, { x: 541, y: 697, r: 20 }, { x: 660, y: 687, r: 20 },
     { x: 693, y: 680, r: 12 }, { x: 1346, y: 455, r: 18 }, { x: 1247, y: 511, r: 18 }, { x: 1277, y: 504, r: 12 },
@@ -51,11 +55,11 @@ export const haar: MapDef = {
   ],
   hints: [
     { night: 0, when: 'day', text: 'Ships within earshot of a bell buoy keep their course without any light.', at: { x: 660, y: 620 } },
-    { night: 1, when: 'day', text: 'Fog tonight. It shortens every beam, but a bell carries just as far.' },
-    { night: 1, when: 'placed', text: 'The Haaf opens tomorrow. No lamp on this side will reach all of it.', at: { x: 1220, y: 470 } },
+    { night: 1, when: 'today', text: 'Fog tonight. It shortens every beam, but a bell carries just as far.' },
+    { night: 1, when: 'day', text: 'The Haaf opens tomorrow. No lamp on this side will reach all of it.', at: { x: 1220, y: 470 } },
     { night: 2, when: 'day', text: 'Packets sail fast, so they need light at different moments.' },
-    { night: 3, when: 'day', text: 'Freighters are slow and pay double. They take longer to float free.' },
-    { night: 3, when: 'placed', text: 'Selkie Gut opens tomorrow, east of the harbour.', at: { x: 1154, y: 340 } },
+    { night: 3, when: 'today', text: 'Freighters are slow and pay double. They take longer to float free.' },
+    { night: 3, when: 'day', text: 'Selkie Gut opens tomorrow, east of the harbour.', at: { x: 1154, y: 340 } },
     { night: 4, when: 'day', text: 'Selkie Gut opens tonight.', at: { x: 1154, y: 340 } },
   ],
 };

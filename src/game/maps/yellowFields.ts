@@ -48,7 +48,7 @@ export const yellowFields: MapDef = {
     { night: 0, when: 'day', text: 'Colza gives oil every dawn. It grows only on meadow, like this.', at: { x: 460, y: 300 } },
     { night: 0, when: 'placed', text: 'Fields side by side give more.', at: { x: 460, y: 300 } },
     { night: 1, when: 'day', text: 'Herring Road opens tomorrow. Keep something back for it.', at: { x: 1000, y: 110 } },
-    { night: 2, when: 'day', text: 'A field takes three dawns or more to earn back its cost. Count the nights left.', at: { x: 460, y: 300 } },
+    { night: 2, when: 'day', text: 'A field takes two or three dawns to earn back its cost, and it cannot be sold again.', at: { x: 460, y: 300 } },
     { night: 3, when: 'day', text: 'Sleeper Road opens tomorrow, south of the Sickle. It will need a light of its own.', at: { x: 580, y: 688 } },
   ],
 };

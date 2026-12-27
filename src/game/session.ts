@@ -3,8 +3,8 @@
 import type { BuildKind, Building, Cell, Emitter, HintDef, LensKind, MapDef, NightDef, Shoal, Unlock, Vec2 } from './types';
 import { DAWN_TIME, DUSK_TIME, LENS, PERIOD, TAU } from './tuning';
 import { buildWorld, cellIndex, worksAt, type World } from './world';
-import { burnOf, harvest, quote, trackPrice, upkeep, type Quote } from './build';
-import { forecastNight, unseen, type Forecast } from './forecast';
+import { basePrice, burnOf, harvest, quote, trackPrice, upkeep, type Quote } from './build';
+import { forecastNight, unchartedLanes, type Forecast } from './forecast';
 import { lineOfSight } from './geometry';
 import { inBeam, makeEmitters } from './light';
 import {
@@ -50,6 +50,8 @@ export interface Snapshot {
   readonly shoals: readonly Shoal[];
   readonly gifts: readonly Taken[];
   readonly nextId: number;
+  /** Some night on this coast has been begun more than once. */
+  readonly twice: boolean;
   /** Set when saved at the dawn report: the gifts still on offer, if any. */
   readonly dawn?: readonly (BoonId | GiftId)[];
 }
@@ -74,6 +76,14 @@ export interface Marks {
   readonly clockwork: boolean;
   /** Finished with few lighthouses. */
   readonly steadyHand: boolean;
+}
+
+/** What a challenge earns. */
+export interface Badges {
+  /** Finished the coast. */
+  readonly kept: boolean;
+  /** No ship lost, and no night begun twice. */
+  readonly clean: boolean;
 }
 
 export interface Session {
@@ -108,6 +118,8 @@ export interface Session {
   /** Gifts on offer. Nothing else can be done until one is taken. */
   boons: (BoonId | GiftId)[];
   nextId: number;
+  /** Some night on this coast has been begun more than once. */
+  twice: boolean;
   dayStart: Snapshot;
   marks: Marks | null;
 }
@@ -129,7 +141,7 @@ const runOffers = (map: MapDef, taken: readonly Taken[]): GiftId[] =>
 function snapshotOf(s: Omit<Session, 'dayStart'>): Snapshot {
   return structuredClone({
     mapId: s.map.id, seed: s.seed, nightIndex: s.nightIndex, oil: s.oil, lives: s.lives,
-    buildings: s.buildings, reports: s.reports, wrecks: s.wrecks, shoals: s.shoals, gifts: s.gifts, nextId: s.nextId,
+    buildings: s.buildings, reports: s.reports, wrecks: s.wrecks, shoals: s.shoals, gifts: s.gifts, nextId: s.nextId, twice: s.twice,
   });
 }
 
@@ -155,16 +167,16 @@ function setOut(map: MapDef, seed: number, from?: Snapshot): Session {
     def: nightDef(map, from?.seed ?? seed, from?.nightIndex ?? 0),
     oil: from?.oil ?? map.startOil, lives: from?.lives ?? map.lives,
     buildings: from ? structuredClone(from.buildings) as Building[] : buildings,
-    night: null, forecast: { lanes: [], trouble: 0, ships: 0 },
+    night: null, forecast: { lanes: [], trouble: 0, ships: 0, uncharted: [], unknown: 0 },
     reports: [...(from?.reports ?? [])], wrecks: [...(from?.wrecks ?? [])],
     shoals, notice: shoalNotice(shoals, from?.nightIndex ?? 0),
     rules: rulesFor(map, from?.gifts ?? [], from?.nightIndex ?? 0), gifts: [...(from?.gifts ?? [])],
-    boons: from ? [...(from.dawn ?? [])] : map.run?.leg === 0 ? runOffers(map, []) : [], nextId: from?.nextId ?? nextId, marks: null,
+    boons: from ? [...(from.dawn ?? [])] : map.run?.leg === 0 ? runOffers(map, []) : [], nextId: from?.nextId ?? nextId, twice: from?.twice ?? false, marks: null,
   };
   return { ...base, dayStart: snapshotOf(base) };
 }
 
-export function newSession(map: MapDef, seed = hash(map.id), from?: Snapshot): Session {
+export function newSession(map: MapDef, seed = map.dealt?.seed ?? hash(map.id), from?: Snapshot): Session {
   const s = setOut(map, seed, from);
   refresh(s);
   if (map.opensAtNight && s.nightIndex === 0 && s.phase === 'day') lightLamps(s);
@@ -203,7 +215,7 @@ function fuel(s: Session, buildings: readonly Building[], oil: number): number {
 }
 
 const foretell = (s: Session, buildings: readonly Building[]): Forecast =>
-  (s.rules.blind ? unseen(s.def) : forecastNight(s.world, buildings, s.def, s.rules));
+  forecastNight(s.world, buildings, s.def, s.rules, undefined, unchartedLanes(s.map, s.nightIndex, s.def, s.rules));
 
 function refresh(s: Session): void {
   fuel(s, s.buildings, s.oil);
@@ -240,7 +252,7 @@ const turned = (facing: number): number => (Number.isFinite(facing) ? ((facing %
 function draft(s: Session, kind: BuildKind, cell: Cell, facing: number, q?: Quote): Building {
   return {
     id: s.nextId, kind, cell, ...worksAt(kind, cell), facing: turned(facing), lens: 'standard',
-    path: q?.path ?? [], jetty: q?.jetty ?? false, paid: q?.cost ?? 0, builtOn: s.nightIndex, fuelled: true,
+    path: q?.path ?? [], jetty: q?.jetty ?? false, paid: q?.cost ?? 0, base: basePrice(s.buildings, kind, s.rules), builtOn: s.nightIndex, fuelled: true,
   };
 }
 
@@ -277,7 +289,7 @@ function salvage(s: Session, b: Building): { refund: number; debts: Map<Building
   const users = (k: number): Building[] => s.buildings.filter((x) => x.path.some((c) => cellIndex(c) === k));
   const own = b.path.map(cellIndex).filter((k) => k !== harbour).map(users).filter((u) => u[0] === b);
   const heirs = own.flatMap((u) => u.slice(1, 2));
-  const track = b.paid - s.rules.cost[b.kind] - lensPaid(b);
+  const track = b.paid - (b.base ?? s.rules.cost[b.kind]) - lensPaid(b);
   const freed = trackPrice(own.length - heirs.length);
   const tied = heirs.length > 0 ? Math.max(0, track - freed) : 0;
   const owed = !sells ? Math.min(worth, tied) : old > 0 ? Math.floor(tied / 2) : tied;
@@ -470,8 +482,8 @@ function dawn(s: Session): void {
   s.oil = Math.round(s.oil) + r.earned + r.harvest + r.stipend + r.sent + r.quay;
   if (!s.map.endless && s.nightIndex >= s.map.nights.length - 1) {
     const lamps = s.buildings.filter((b) => b.kind === 'lamp').length;
-    // A coast on a run is only a leg of it: the campaign's marks are won in the campaign.
-    s.marks = s.map.run ? null : {
+    // The campaign's marks are won in the campaign: a coast on a run is only a leg of it, and a challenge has badges of its own.
+    s.marks = s.map.run || s.map.dealt ? null : {
       kept: true,
       allHome: s.reports.every((x) => x.lost === 0),
       clockwork: r.held === 0 && r.lost === 0,
@@ -530,5 +542,12 @@ export function canLight(s: Session, x: number, y: number): boolean {
   return false;
 }
 
-/** Replay from the start of the current day. */
-export const retryNight = (s: Session): Session => newSession(s.map, s.seed, s.dayStart);
+/** Replay from the start of the current day. A night counts as begun from the moment its lamps are lit. */
+export const retryNight = (s: Session): Session => newSession(s.map, s.seed, { ...s.dayStart, twice: s.twice || s.phase !== 'day' });
+
+/** Whether no ship has been lost so far, tonight's among them, and no night begun twice. */
+export const isClean = (s: Pick<Session, 'night' | 'reports' | 'twice'>): boolean =>
+  !s.twice && !s.night?.lost && s.reports.every((r) => r.lost === 0);
+/** What a challenge has earned, once its last dawn has come. Null at any other time, and on any other coast. */
+export const badgesOf = (s: Pick<Session, 'map' | 'phase' | 'night' | 'reports' | 'twice'>): Badges | null =>
+  (s.map.dealt && s.phase === 'won' ? { kept: true, clean: isClean(s) } : null);

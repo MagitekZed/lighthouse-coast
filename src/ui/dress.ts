@@ -9,7 +9,7 @@ import { svg } from './dom';
 export type IconName =
   | 'lamp' | 'mirror' | 'buoy' | 'field' | 'oil' | 'sloop' | 'packet' | 'freighter' | 'derelict'
   | 'tide' | 'clear' | 'fog' | 'gale' | 'pause' | 'close' | 'turnBack' | 'turnOn'
-  | 'allHome' | 'clockwork' | 'steadyHand'
+  | 'allHome' | 'clockwork' | 'steadyHand' | 'byEye' | 'trueEye'
   | GiftId | StopId | TradeId | 'crew';
 
 export interface Art { readonly box: string; readonly art: string }

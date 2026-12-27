@@ -15,7 +15,7 @@ import { cellCentre, cellsOf } from '../game/world';
 import { attr, button, differ, h, show, svg, text, type Part } from './dom';
 import { icon } from './dress';
 import type { Hud } from './hud';
-import { READING, runNote, type RunNote } from './notes';
+import { builtToday, noteOf, READING, type Note } from './notes';
 import { BUILD_NAME, buoyText, compass, feedText, fieldText, lampText, LENS_NAME, LENS_TEXT, mirrorText, pairText, quoteText, rehearsalText, shareText, sparesText, unlitText } from './words';
 
 type ToScreen = (p: Vec2) => ScreenPoint;
@@ -313,7 +313,7 @@ function createTag(toScreen: ToScreen, area: () => Box): Boxed {
 /** Which kind of moment this is, most pressing first. */
 function moments(s: Readonly<Session>, steered: boolean): HintWhen[] {
   if (s.phase === 'day') {
-    return s.buildings.some((b) => b.builtOn === s.nightIndex) ? ['placed'] : ['day'];
+    return [builtToday(s) ? 'placed' : 'day', 'today'];
   }
   if (s.phase !== 'night' || !s.night) return [];
   const n = s.night;
@@ -327,8 +327,8 @@ function moments(s: Readonly<Session>, steered: boolean): HintWhen[] {
 
 function createHint(actions: Actions, toScreen: ToScreen, layout: () => Layout, card: Boxed, tag: Boxed): Part {
   const gone = new Set<HintDef>();
-  /** The note about the run on show, and how long it has been in sight. It is given once it has been closed, or read and its moment has passed. */
-  let telling: RunNote | null = null;
+  /** The first-time note on show, and how long it has been in sight. It is given once it has been closed, or read and its moment has passed. */
+  let telling: Note | null = null;
   let read = 0;
   let clock = 0;
   let now: HintDef | null = null;
@@ -420,7 +420,7 @@ function createHint(actions: Actions, toScreen: ToScreen, layout: () => Layout, 
       // A shoal rises every morning and is drawn on the chart; the coast says its piece once.
       now = when.flatMap((m) => [...s.map.hints, ...(s.notice ? [s.notice] : [])].filter((x) => x.night === s.nightIndex && x.when === m && !gone.has(x)))[0] ?? null;
       if (telling && gone.has(telling)) actions.tell(telling.id);
-      const due = runNote(s, view, progress);
+      const due = noteOf(s, view, progress);
       if (telling !== due) {
         if (telling && read >= READING) actions.tell(telling.id);
         read = 0;
@@ -429,11 +429,12 @@ function createHint(actions: Actions, toScreen: ToScreen, layout: () => Layout, 
       if (due?.when === 'night' && read >= READING * 2 && !s.night?.hold) actions.tell(due.id);
       clock = s.clock;
       telling = due;
+      if (due?.first) now = due;
       now ??= due;
       // Whatever a run asks, it is the harbour that asks it, unless it is about the lamp in hand or its card.
       // But the meadow lies beside that, and whoever takes up a field is on the way there. All these are
       // said from the top of the chart, or from beside the card.
-      const point = now !== due ? now?.at : view.tool === 'field' || due?.pin === false ? undefined : cellCentre(s.map.harbour);
+      const point = now !== due ? now?.at : due?.first ? due.first(s) : view.tool === 'field' || due?.pin === false ? undefined : cellCentre(s.map.harbour);
       visible(now !== null);
       if (!now) return;
       setWords(now.text);

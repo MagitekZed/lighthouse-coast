@@ -6,14 +6,17 @@ import { at, building, coast, until } from '../game/testkit';
 import { RUN, SHIP } from '../game/tuning';
 import type { NightDef } from '../game/types';
 import { newRun, sentBy, tradeOf, type Account } from '../game/run';
+import { challengeOf } from '../game/deal';
+import { CAMPAIGN } from '../game/maps';
 import { settle, type Pledge } from '../game/stops';
 import { TRADE_IDS, withTrade } from '../game/crew';
 import {
-  behindText, buoyText, burnText, DERELICT, compass, convoy, crewText, dawnText, fedLamps, feedText, fieldText, lampText, nightsText, oathText, pledgeText, tradeText, endText, farewellText, forecastText, handText, mirrorText, nightText, pairText, priceText, quoteText, rehearsalText, sparesText, takingsOf, tideText,
+  BADGES, badgeLines, cleanAtStake, goneText, isWarning, spoiledText, verdictText,
+  behindText, isSafe, buoyText, burnText, DERELICT, compass, convoy, crewText, dawnText, fedLamps, feedText, fieldText, lampText, nightsText, oathText, pledgeText, tradeText, endText, farewellText, forecastText, handText, mirrorText, nightText, pairText, priceText, quoteText, rehearsalText, sparesText, takingsOf, tideText,
   tomorrowText, weatherText,
 } from './words';
 
-const forecast = (trouble: number, ships = 8): Forecast => ({ lanes: [], trouble, ships });
+const forecast = (trouble: number, ships = 8, unknown = 0): Forecast => ({ lanes: [], trouble, ships, uncharted: unknown > 0 ? [1] : [], unknown });
 const report = (r: Partial<NightReport>): NightReport => ({
   night: 0, home: 5, scraped: 0, lost: 0, earned: 25, harvest: 0, stipend: 10, sent: 0, quay: 0, held: 0, wrecks: [], ...r,
 });
@@ -38,6 +41,19 @@ describe('words', () => {
     expect(rehearsalText(forecast(0.2), forecast(0))).toBe('One ship may need your hand');
     expect(rehearsalText(forecast(2), forecast(3))).toBe('Leaves 2 in trouble');
     expect(rehearsalText(forecast(3), forecast(2))).toBe('Puts 3 in trouble, up from 2');
+  });
+
+  it('answers only for charted water, and says how many ships sail the rest', () => {
+    const some = (trouble: number, unknown = 4): Forecast => forecast(trouble, 6, unknown);
+    expect(forecastText(some(0))).toBe('No trouble on charted water. 4 more sail uncharted water.');
+    expect(forecastText(some(0.1, 1))).toBe('One ship may need your hand. 1 more sails uncharted water.');
+    expect(forecastText(some(2))).toBe('2 of 6 ships in trouble without you. 4 more sail uncharted water.');
+    expect([some(0), some(2), forecast(2), forecast(0)].map(isSafe)).toEqual([false, false, false, true]);
+    // Only trouble that the chart can name is printed as a warning.
+    expect([some(0), some(2), forecast(2), forecast(0), forecast(0, 0, 4)].map(isWarning)).toEqual([false, true, true, false, false]);
+    expect(rehearsalText(some(0), some(3))).toBe('Leaves no ship in trouble on charted water');
+    expect(rehearsalText(some(0.2), some(0))).toBe('One ship may need your hand on charted water');
+    expect(rehearsalText(some(3), some(2))).toBe('Puts 3 in trouble on charted water, up from 2');
   });
 
   it('says when the casks cannot feed every lamp', () => {
@@ -66,11 +82,70 @@ describe('words', () => {
   });
 });
 
+describe('words of a challenge', () => {
+  const map = CAMPAIGN[1]!;
+  const dealt = challengeOf(map, 1);
+  const none = { challenges: {} };
+  type Dared = Parameters<typeof badgeLines>[0];
+  const at = (phase: Dared['phase'], lost: number[], more: Partial<Dared> = {}): Dared =>
+    ({ map: dealt, phase, night: null, nightIndex: Math.max(0, lost.length - 1), reports: lost.map((n) => report({ lost: n })), twice: false, ...more });
+  const lines = (s: Dared, had?: { kept: boolean; clean: boolean }): string[] => badgeLines(s, had).map((b) => `${b.owned ? '+' : '-'} ${b.so}: ${b.means}`);
+
+  it('stands beside the night, and only there', () => {
+    expect(nightText(newSession(dealt))).toBe(`Challenge, night 1 of ${map.nights.length}`);
+    expect(nightText(newSession(map))).toBe(`Night 1 of ${map.nights.length}`);
+  });
+
+  it('gives each badge as earned, or says why it was not', () => {
+    const [plain, clean] = BADGES.map((b) => b.means);
+    expect(lines(at('won', [0, 0]))).toEqual([`+ Earned: ${plain}`, `+ Earned: ${clean}`]);
+    expect(lines(at('won', [1, 0]))[1]).toBe('- Not this time: One ship was lost.');
+    expect(lines(at('won', [1, 2]))[1]).toBe('- Not this time: 3 ships were lost.');
+    expect(lines(at('won', [0, 0], { twice: true }))[1]).toBe('- Not this time: A night was played twice.');
+    expect(lines(at('won', [1, 0], { twice: true }))[1]).toBe('- Not this time: One ship was lost, and a night was played twice.');
+    // One that was earned before is still theirs.
+    expect(lines(at('won', [1, 0]), { kept: true, clean: true })).toEqual([`+ Earned: ${plain}`, '+ Earned before: One ship was lost.']);
+  });
+
+  it('tells whoever has lost the coast what trying again can still bring', () => {
+    expect(lines(at('lost', [0, 5]))).toEqual(['- Not yet: You can still keep the coast from here.', '- Not this time: 5 ships were lost. Only a new deal can earn it.']);
+    expect(lines(at('lost', [5]), { kept: true, clean: false })[0]).toContain('+ Earned before');
+  });
+
+  it('warns that a night played twice costs the better badge only while that can still be had', () => {
+    expect(cleanAtStake(at('night', [0]), none)).toBe(true);
+    expect(cleanAtStake(at('night', [1]), none)).toBe(false);
+    expect(cleanAtStake(at('night', [0], { twice: true }), none)).toBe(false);
+    expect(cleanAtStake(at('night', [0], { night: { lost: 1 } as Dared['night'] }), none)).toBe(false);
+    expect(cleanAtStake(at('night', [0]), { challenges: { [map.id]: { kept: true, clean: true } } })).toBe(false);
+    expect(cleanAtStake({ ...at('night', [0]), map }, none)).toBe(false);
+  });
+
+  it('says on the way back to the morning that a ship lost tonight has cost it already', () => {
+    const lost = at('night', [0], { night: { lost: 1 } as Dared['night'] });
+    for (const s of [lost, at('day', [0], { twice: true }), at('lost', [5])]) expect(goneText(s, none)).toContain('True Eye is out of reach');
+    for (const s of [at('night', [0]), { ...lost, map }]) expect(goneText(s, none)).toBe('');
+    expect(goneText(lost, { challenges: { [map.id]: { kept: true, clean: true } } })).toBe('');
+  });
+
+  it('tells how many ships take each channel, where there is more than one, and never on another coast', () => {
+    const said = (m: typeof map, ...ships: NightDef['ships']): string => verdictText({ map: m, def: { ...night, ships }, forecast: forecast(0, 0, 6) });
+    expect(said(dealt, ...night.ships)).toBe('All uncharted: 3 ships in the Orrin Gate and 3 in Orrin Sound.');
+    expect([said(dealt, night.ships[2]!), said(map, ...night.ships)]).toEqual(Array(2).fill('The chart says nothing of tonight'));
+  });
+
+  it('says at the dawn that costs it, and never again, that the better badge is gone', () => {
+    expect(spoiledText(at('dawn', [0, 2], { night: { lost: 2 } as Dared['night'] }), none)).toContain('True Eye is out of reach');
+    for (const s of [at('dawn', [0, 0]), at('dawn', [2, 0]), at('dawn', [2, 1]), at('dawn', [0, 2], { twice: true }), { ...at('dawn', [0, 2]), map }]) expect(spoiledText(s, none)).toBeNull();
+  });
+});
+
 describe('words that gifts change', () => {
   const having = (...ids: GiftId[]): Rules => ids.reduce<Rules>((r, id) => ({ ...r, ...GIFTS[id].rules }), RULES);
 
   it('never calls a blind chart safe', () => {
-    const blind: Forecast = { lanes: [], trouble: 0, ships: 6, blind: true };
+    const blind = forecast(0, 0, 6);
+    expect(isSafe(blind)).toBe(false);
     expect(forecastText(blind)).toBe('The chart says nothing of tonight');
     expect(rehearsalText(blind, blind)).toBe('');
   });
@@ -192,7 +267,7 @@ describe('words for a run', () => {
     const { rules } = newRun(1).session;
     const all = TRADE_IDS.reduce(withTrade, rules);
     expect([priceText('buoy', all), priceText('buoy', all, [building('buoy', at(20, 12))])]).toEqual(['free', String(RUN.cost.buoy)]);
-    expect(priceText('mirror', all)).toBe('12');
+    expect(priceText('mirror', all)).toBe(String(RULES.cost.mirror));
     expect(quoteText({ cost: 0, path: [], jetty: false, newTrack: 0, refusal: null })).toBe('Free');
   });
 
@@ -237,8 +312,10 @@ describe('words for a run', () => {
     expect(tomorrowText({ map, nightIndex: 0 })).toBe('Tomorrow: 6 ships, tide west, fog. The Sound opens.');
     expect(tomorrowText({ map, nightIndex: 1 })).toBe('Tomorrow: 3 ships, tide south.');
     expect(tomorrowText({ map, nightIndex: 2 })).toBeNull();
-    // The campaign has its own notes for this.
+    // The campaign has its own notes for this, but a challenge has none.
     expect(tomorrowText({ map: coast(), nightIndex: 0 })).toBeNull();
+    const { run: _run, ...here } = map;
+    expect(tomorrowText({ map: { ...here, dealt: { from: 'test', seed: 1 } }, nightIndex: 0 })).toBe('Tomorrow: 6 ships, tide west, fog. The Sound opens.');
   });
 
   it('names a derelict among the ships, wherever they are told of', () => {
