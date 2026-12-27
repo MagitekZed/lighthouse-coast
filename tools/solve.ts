@@ -3,7 +3,7 @@
 //   npx vite-node tools/solve.ts run [runs] [seedSet] [keeper] [road]   whole runs of The Long Watch, see runs.ts
 //   npx vite-node tools/solve.ts gifts [runs] [seedSet] [keeper] [gift]   what each gift of a run is worth
 //   npx vite-node tools/solve.ts stops [runs] [seedSet] [keeper] [answer]   what each answer at a stop is worth
-//   npx vite-node tools/solve.ts coast-of-run <mapId> [years] [seedSet]   one coast of a run by itself, see lab.ts
+//   npx vite-node tools/solve.ts coast-of-run <mapId> <leg> [years] [seedSet] [flip]   one coast of a run by itself, see lab.ts
 // Seed sets are other years at sea: a number tuned on one set has to hold on the next.
 import type { Building, MapDef } from '../src/game/types';
 import { DT } from '../src/game/tuning';
@@ -136,7 +136,7 @@ function main(): void {
   };
   if (id === 'gifts') return weighGifts(Number(process.argv[3] ?? 12), seedSet, process.argv[5], process.argv[6]);
   if (id === 'stops') return weighStops(Number(process.argv[3] ?? 12), seedSet, process.argv[5], process.argv[6]);
-  if (id === 'coast-of-run') return tryCoast(process.argv[3] ?? '', Number(process.argv[4] ?? 4), Number(process.argv[5] ?? 0));
+  if (id === 'coast-of-run') return tryCoast(process.argv[3] ?? '', Number(process.argv[4]) - 1, Number(process.argv[5] ?? 4), Number(process.argv[6] ?? 0), process.argv[7]);
   if (id === 'run') return show('The Long Watch', () => solveRuns(Number(process.argv[3] ?? 12), seedSet, process.argv[5], process.argv[6]));
   for (const map of id ? [mapById(id)] : [...CAMPAIGN, LONG_WATCH]) {
     if (!map) throw new Error(`No coast called ${id}`);

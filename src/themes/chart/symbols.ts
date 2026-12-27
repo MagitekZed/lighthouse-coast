@@ -1,6 +1,6 @@
 // Chart symbols for everything the keeper builds, and for what the sea keeps.
 import { BUOY_RADIUS, CELL, TAU } from '../../game/tuning';
-import type { LensKind, ShipKind } from '../../game/types';
+import type { LensKind, ShipKind, Vec2 } from '../../game/types';
 import type { World } from '../../game/world';
 import type { Field } from '../../render/field';
 import type { Ink } from '../../render/ink';
@@ -131,6 +131,18 @@ export function colza(pen: Pen, x: number, y: number, alpha: number): void {
   pen.home();
 }
 
+/** A pipe laid from the field to the tower's foot, stopped at both ends. */
+export function feed(pen: Pen, f: Vec2, foot: Vec2, alpha: number): void {
+  const a = Math.atan2(foot.y - f.y, foot.x - f.x);
+  const l = Math.hypot(foot.x - f.x, foot.y - f.y);
+  pen.at(f.x, f.y, a);
+  pen.path([0, 0, l - 4, 0], 6.4, INK.main, alpha);
+  pen.path([0, 0, l - 4, 0], 3.6, INK.colza, alpha);
+  pen.disc(0, 0, 5, INK.main, alpha);
+  pen.disc(0, 0, 3.4, INK.colza, alpha);
+  pen.home();
+}
+
 /** Chart railway: a line with cross ties. */
 const GAUGE = { bed: 5.5, rail: 1.5, tie: 2.6, tieWidth: 1.2 };
 export const track = (pen: Pen, cells: TrackMap, fresh: boolean): void => (fresh
@@ -213,12 +225,13 @@ const curve = (l: number, w: number, bow: number, stern: number): number[] => {
   for (let i = top.length - 4; i >= 0; i -= 2) p.push(top[i]!, top[i + 1]!);
   return p;
 };
-export const HULL_LENGTH: HullLengths = { sloop: 28, packet: 37, freighter: 45 };
+export const HULL_LENGTH: HullLengths = { sloop: 28, packet: 37, freighter: 45, derelict: 45 };
 const HULL_SCALE = 1.2;
 const HULLS: Readonly<Record<ShipKind, number[]>> = {
   sloop: curve(23, 9.5, 0.62, 0.55),
   packet: curve(31, 8.8, 0.55, 0.5),
   freighter: curve(38, 13.5, 0.24, 0.82),
+  derelict: curve(38, 11.5, 0.5, 0.7),
 };
 
 /** Hull seen from above. Pale by night, inked by day; the deck tells the kinds apart. */
@@ -236,6 +249,11 @@ export function hull(pen: Pen, kind: ShipKind, x: number, y: number, heading: nu
   } else if (kind === 'packet') {
     for (const m of [-6, 4]) pen.path([m - 1.4, -7.6, m + 0.8, 0, m - 1.4, 7.6], 1.7, INK.main);
     pen.path([-10, 0, 9, 0], 1.2, deck, body);
+  } else if (kind === 'derelict') {
+    // Her ribs show, and what yards she has left lie across her anyhow.
+    for (const m of [-13, -8.5, -4, 0.5, 5, 9.5]) pen.path([m, -3.2, m, 3.2], 1.3, deck, body);
+    pen.path([-12, -10, -3, 8.5], 1.7, INK.main);
+    pen.path([9, -9, 4.4, 0.6], 1.7, INK.main);
   } else {
     for (const m of [-2.5, 6.5]) pen.path([m, -4, m + 6, -4, m + 6, 4, m, 4], 1.3, deck, body, body, true);
     pen.fill([-15, -4, -8, -4, -8, 4, -15, 4], deck, body);

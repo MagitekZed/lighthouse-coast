@@ -5,16 +5,16 @@ import { angleDiff } from './geometry';
 import { forecastNight } from './forecast';
 import { GIFT_IDS, GIFTS, offersOf, withGift, type GiftId } from './gifts';
 import { clockBearing, isFaint, isLive, makeEmitters, partnersOf, shineAmong, updateMirrors } from './light';
-import { holdLight, lashLight, looseLight, makeNight, pickLamp, releaseLight, type Night } from './night';
+import { holdLight, lashLight, looseLight, makeNight, pickLamp, releaseLight, seaOf, type Night } from './night';
 import { rng } from './rng';
-import { RULES, type Rules } from './rules';
-import { accountOf, answerStop, chartOf, chooseCoast, choicesOf, giftsOf, leaveCoast, newRun, resumeRun, saveRun, stepRun } from './run';
+import { payOf, RULES, type Rules } from './rules';
+import { accountOf, answerStop, chartOf, chooseCoast, choicesOf, giftsOf, leaveCoast, newRun, resumeRun, saveRun, stepRun, tradeOf } from './run';
 import {
-  beginDay, canFeed, canUse, handSeconds, hold, lash, lightLamps, newSession, place, quoteAt, reachedByLamp, rehearse, release, remove,
+  beginDay, canFeed, canUse, handSeconds, hold, lash, lightLamps, newSession, nightUpkeep, place, quoteAt, reachedByLamp, rehearse, release, remove,
   resumeSession, saveSession, setCounter, setFacing, setLens, step, takeBoon, type Session,
 } from './session';
 import { makeShip, sail } from './ships';
-import { bellsOf, signalsNow, tell } from './signals';
+import { bellsOf, hornSounds, signalsNow, tell } from './signals';
 import { at, building, calm, coast, json, reefAt, run as play, until } from './testkit';
 import { buildWorld } from './world';
 
@@ -30,6 +30,8 @@ const nightOf = (bs: ReturnType<typeof building>[], rules: Rules, oil = 100, def
 const turnTo = (e: Emitter, t: number): void => { e.bearing = clockBearing(0, t, e.spin); };
 
 describe('gifts on offer', () => {
+  /** What is never held together with the great light. */
+  const SPOILED: readonly GiftId[] = ['bearings', 'pair', 'glass', 'blind', 'lash', 'fields'];
   const taken = (seed: number): GiftId[] => {
     const r = rng(seed);
     const out: GiftId[] = [];
@@ -46,8 +48,8 @@ describe('gifts on offer', () => {
         const three = offersOf(seed, held);
         expect(new Set(three).size).toBe(3);
         for (const id of three) expect(held).not.toContain(id);
-        if (held.includes('great')) for (const id of ['bearings', 'pair', 'glass', 'blind', 'lash']) expect(three).not.toContain(id);
-        if (held.some((id) => ['bearings', 'pair', 'glass', 'blind', 'lash'].includes(id))) expect(three).not.toContain('great');
+        if (held.includes('great')) for (const id of SPOILED) expect(three).not.toContain(id);
+        if (held.some((id) => SPOILED.includes(id))) expect(three).not.toContain('great');
       }
     }
   });
@@ -360,6 +362,278 @@ describe('First hand free', () => {
   });
 });
 
+describe('Field lights', () => {
+  const rules = having('fields');
+  const lamp = building('lamp', at(12, 5), 0);
+  const field = (col: number, row: number) => building('field', at(col, row));
+  const fed = (...fields: ReturnType<typeof building>[]): boolean => makeEmitters([lamp, ...fields], calm(), rules)[0]!.fed;
+  const p = { x: 500, y: 480 };
+
+  it('spare a lamp all oil in the eight squares round its foot, and nowhere else', () => {
+    const near = [-1, 0, 1].flatMap((c) => [-1, 0, 1].map((r) => [c, r] as const)).filter(([c, r]) => c !== 0 || r !== 0);
+    for (const [c, r] of near) expect(fed(field(12 + c, 5 + r)), `${c},${r}`).toBe(true);
+    // Its lantern stands one square up, but it is the foot that counts.
+    for (const [c, r] of [[0, -2], [2, 0], [-2, 1], [1, 2]] as const) expect(fed(field(12 + c, 5 + r)), `${c},${r}`).toBe(false);
+    expect(makeEmitters([lamp, field(13, 5)], calm(), RULES)[0]!.fed).toBe(false);
+  });
+
+  it('take a lamp off the night\'s oil whatever its lens, and light it from empty casks', () => {
+    const s = newSession(aboard(['fields'], { startOil: 300 }));
+    const one = place(s, 'lamp', at(11, 4))!;
+    const two = place(s, 'lamp', at(30, 5))!;
+    setLens(s, one.id, 'twin');
+    expect(nightUpkeep(s)).toBe(LENS.twin.upkeep + LENS.standard.upkeep);
+    const f = place(s, 'field', at(12, 3))!;
+    expect(nightUpkeep(s)).toBe(LENS.standard.upkeep);
+    s.oil = 1;
+    setFacing(s, one.id, 1);
+    expect([one.fuelled, two.fuelled]).toEqual([true, false]);
+    s.oil = 50;
+    lightLamps(s);
+    expect(s.oil).toBe(50 - LENS.standard.upkeep);
+    // Take the field away and it burns again.
+    const t = newSession(aboard(['fields'], { startOil: 300 }), 1, s.dayStart);
+    t.buildings = [one, f];
+    remove(t, f.id);
+    expect(nightUpkeep(t)).toBe(LENS.twin.upkeep);
+  });
+
+  it('let that lamp be held for nothing, with nothing in the casks too, and no other', () => {
+    const bs = [lamp, field(13, 5), building('lamp', at(16, 5), 0)];
+    const n = nightOf(bs, having('fields', 'free'), 10);
+    holdLight(w, n, p, lamp.id);
+    play(w, n, bs, 9);
+    expect([n.oil, n.held > 8.9, n.emitters[0]!.free]).toEqual([10, true, GIFT.freeHold]);
+    releaseLight(n);
+    holdLight(w, n, p, bs[2]!.id);
+    play(w, n, bs, 5);
+    expect(n.oil).toBeCloseTo(10 - 2 * RULES.handOil);
+    const dry = nightOf(bs, rules, 0);
+    holdLight(w, dry, p, bs[2]!.id);
+    expect(dry.hold).toBeNull();
+    holdLight(w, dry, { x: 660, y: 480 });
+    play(w, dry, bs, 6);
+    expect(dry.hold!.emitter).toBe(lamp.id);
+    expect(dry.events.some((e) => e.type === 'dry')).toBe(false);
+  });
+
+  it('make that lamp the one to answer where another is only a little better placed, or has no oil to be held with', () => {
+    const other = building('lamp', at(16, 5), 0);
+    /** Which lamp answers when the other already points at the press and this one has so far to swing. */
+    const answers = (off: number, r: Rules, oil: number, q = { x: 580, y: 480 }): number => {
+      const n = nightOf([lamp, field(13, 5), other], r, oil);
+      for (const e of n.emitters) e.bearing = Math.atan2(q.y - e.y, q.x - e.x) + (e.id === lamp.id ? off : 0);
+      return pickLamp(w, n, q)!.emitter.id;
+    };
+    const little = GIFT.thrifty / 2;
+    expect([answers(little, RULES, 10), answers(little, rules, 10)]).toEqual([other.id, lamp.id]);
+    const far = GIFT.thrifty * 2;
+    expect([answers(far, rules, 10), answers(far, rules, 0)]).toEqual([other.id, lamp.id]);
+    // Empty casks do not make it reach any further.
+    expect(answers(far, rules, 0, { x: 960, y: 480 })).toBe(other.id);
+  });
+});
+
+describe('Two hands', () => {
+  const one = building('lamp', at(15, 4), 0);
+  const two = building('lamp', at(23, 4), 0);
+  const bs = [one, two];
+  const rules = having('two');
+  /** A night on still water, with ships that lie where they are put. */
+  const among = (r: Rules, ...at: [x: number, y: number][]): Night => {
+    const n = nightOf(bs, r, 100, calm({ ships: [], currentSpeed: 0 }));
+    n.ships = at.map(([x, y], i) => ({ ...makeShip(w, i + 1, 'sloop', 0), s: x, x, y, offY: y - 500 }));
+    return n;
+  };
+  const aims = (n: Night, id: number, q: { x: number; y: number }): number => {
+    const e = n.emitters.find((x) => x.id === id)!;
+    return Math.abs(angleDiff(e.bearing, Math.atan2(q.y - e.y, q.x - e.x)));
+  };
+  /** Take a lamp in hand, keep it on a ship for a while, and let it go. */
+  const touch = (n: Night, lamp: number, ship: Night['ships'][number], seconds = 2): void => {
+    holdLight(w, n, ship, lamp);
+    for (let t = 0; t < seconds; t += DT) {
+      holdLight(w, n, ship);
+      play(w, n, bs, DT);
+    }
+    releaseLight(n);
+  };
+
+  it('keep a lamp on the ship it was lighting for five seconds, for no oil, and then let it hurry back', () => {
+    const n = among(rules, [450, 480]);
+    const ship = n.ships[0]!;
+    touch(n, one.id, ship);
+    expect(n.minding).toMatchObject({ emitter: one.id, ship: ship.id, left: GIFT.linger });
+    expect(n.hold).toBeNull();
+    const { oil } = n;
+    const was = ship.x;
+    play(w, n, bs, GIFT.linger - 0.1);
+    expect(ship.x).toBeGreaterThan(was + 100);
+    expect(aims(n, one.id, ship)).toBeLessThan(0.02);
+    expect([n.oil, ship.lit]).toEqual([oil, true]);
+    play(w, n, bs, 0.2);
+    expect(n.minding).toBeNull();
+    play(w, n, bs, 4);
+    expect(Math.abs(angleDiff(n.emitters[0]!.bearing, OMEGA * n.t))).toBeLessThan(1e-6);
+    const plain = among(RULES, [450, 480]);
+    touch(plain, one.id, plain.ships[0]!);
+    expect(plain.minding).toBeNull();
+  });
+
+  it('pull a ship off the rocks alone', () => {
+    const n = among(rules, [620, 480]);
+    Object.assign(n.ships[0]!, { state: 'aground', scraped: true });
+    touch(n, one.id, n.ships[0]!, 1.2);
+    expect(n.ships[0]!.state).toBe('aground');
+    play(w, n, bs, 3);
+    expect(n.events.filter((e) => e.type === 'refloat')).toHaveLength(1);
+  });
+
+  it('follow nothing from open water, or before the light has found her', () => {
+    const n = among(rules, [1300, 480]);
+    touch(n, one.id, { ...n.ships[0]!, x: 600, y: 480 });
+    expect(n.minding).toBeNull();
+    const quick = among(rules, [600, 480]);
+    touch(quick, one.id, quick.ships[0]!, DT * 2);
+    expect(quick.minding).toBeNull();
+  });
+
+  it('go back to the clockwork as soon as she is home, gone or out of reach', () => {
+    for (const end of [{ state: 'home' }, { state: 'foundered' }, { x: 1300, s: 1300 }] as const) {
+      const n = among(rules, [600, 480]);
+      touch(n, one.id, n.ships[0]!);
+      Object.assign(n.ships[0]!, end);
+      play(w, n, bs, DT * 2);
+      expect(n.minding).toBeNull();
+    }
+  });
+
+  it('stay on nobody whom the lamp could reach only in the hand, and never say that they do', () => {
+    const n = among(having('two', 'glass'), [600, 480], [900, 480 + 300]);
+    const [near, far] = n.ships as [Night['ships'][number], Night['ships'][number]];
+    touch(n, one.id, near, 1);
+    expect(n.minding).toMatchObject({ emitter: one.id, ship: near.id });
+    n.events = [];
+    touch(n, two.id, far, 2);
+    expect(far.lit).toBe(true);
+    expect(n.events.some((e) => e.type === 'mind')).toBe(false);
+    // It is still another ship let go of, so the first gives way.
+    expect(n.minding).toBeNull();
+  });
+
+  it('are one at a time: another ship let go of, or that lamp taken again, ends it, and open water does not', () => {
+    const n = among(rules, [600, 480], [900, 480]);
+    const [a, b] = n.ships as [Night['ships'][number], Night['ships'][number]];
+    touch(n, one.id, a, 1);
+    // The lamp is left to its work while another can answer, unless the press falls where it is shining.
+    expect(pickLamp(w, n, { x: 760, y: 470 })!.emitter.id).toBe(two.id);
+    expect(pickLamp(w, n, a)!.emitter.id).toBe(one.id);
+    touch(n, two.id, { ...b, x: 1250, y: 480 }, 0.5);
+    expect(n.minding).toMatchObject({ emitter: one.id });
+    touch(n, two.id, b, 1);
+    expect(n.minding).toMatchObject({ emitter: two.id, ship: b.id });
+    play(w, n, bs, 2);
+    expect(aims(n, one.id, a)).toBeGreaterThan(0.05);
+    holdLight(w, n, b, two.id);
+    expect(n.minding).toBeNull();
+  });
+
+  it('live beside the rope: a lamp that is tied stays tied, and one on a ship stays on her', () => {
+    const n = among(having('two', 'lash'), [600, 480], [900, 480]);
+    const [a, b] = n.ships as [Night['ships'][number], Night['ships'][number]];
+    touch(n, one.id, a, 1);
+    holdLight(w, n, b, two.id);
+    play(w, n, bs, 1);
+    expect(lashLight(n)).toBe(true);
+    expect([n.lashed!.emitter, n.minding!.emitter]).toEqual([two.id, one.id]);
+    const { target } = n.lashed!;
+    play(w, n, bs, 1);
+    expect(aims(n, one.id, a)).toBeLessThan(0.02);
+    expect(aims(n, two.id, target)).toBeLessThan(1e-6);
+    // Untied by being taken in hand and let go on her, it follows her like any other.
+    touch(n, two.id, b, 1);
+    expect([n.lashed, n.minding!.emitter]).toEqual([null, two.id]);
+  });
+});
+
+describe('Harbour horn', () => {
+  const rules = having('horn');
+  /** A ship this far from the harbour, on a night with nothing else to steer by. */
+  const off = (far: number, weather: NightDef['weather'] = 'fog') => {
+    const n = nightOf([], rules, 0, calm({ ships: [], currentSpeed: 0, weather }));
+    const ship = { ...makeShip(w, 1, 'sloop', 0), s: 700, x: w.harbour.x - far, y: w.harbour.y, fix: 0, state: 'aground' as const };
+    n.ships = [ship];
+    return { n, ship };
+  };
+
+  it('sounds once in every turn, at its first moment, by any length of step', () => {
+    for (const dt of [DT, 1 / 20, 0.1]) {
+      const at: number[] = [];
+      let t = 0;
+      for (let i = 0; i < 40 / dt; i++) if (hornSounds((t += dt), dt)) at.push(Math.round(t * 1000) / 1000);
+      expect(at.map((x) => Math.round(x))).toEqual([8, 16, 24, 32, 40].slice(0, at.length));
+      expect(at.length).toBeGreaterThanOrEqual(4);
+    }
+    const { n } = off(100);
+    play(w, n, [], 33);
+    expect(n.events.filter((e) => e.type === 'horn')).toHaveLength(4);
+  });
+
+  it('gives every ship in earshot her course again, in fog too, and none beyond', () => {
+    for (const [far, told] of [[GIFT.horn - 1, true], [GIFT.horn + 1, false]] as const) {
+      const { n, ship } = off(far);
+      let heard = 0;
+      play(w, n, [], 8.5, () => { if (ship.called) heard++; });
+      expect(heard).toBe(told ? 1 : 0);
+    }
+    const ship = { ...makeShip(w, 1, 'sloop', 0), s: 700, fix: 0, called: true };
+    sail(w, { currentX: 0, currentY: 0, fixTime: rules.fixTime, crossFix: 1 }, ship, DT);
+    expect(ship.fix).toBe(FIX_TIME);
+  });
+
+  it('is in the forecast, which changes with nothing built at all', () => {
+    // Rock where a ship that is lost off the harbour's own headland ends up.
+    const near = buildWorld(coast({ harbour: at(15, 6), reefs: [{ x: 760, y: 690, r: 50 }] }));
+    const trouble = (r: Rules): number => forecastNight(near, [], calm(), r, 48).trouble;
+    expect(trouble({ ...rules, horn: 450 })).toBeLessThan(trouble(RULES) - 1);
+  });
+});
+
+describe('Siren coast', () => {
+  const rules = having('siren');
+
+  it('doubles what every ship pays, once that has been rounded', () => {
+    for (const kind of ['sloop', 'packet', 'freighter'] as const) {
+      for (const pay of [1, RUN.pay]) for (const bonus of [0, 1]) {
+        expect(payOf(kind, { ...rules, pay, bonus })).toBe(2 * payOf(kind, { ...RULES, pay, bonus }));
+      }
+    }
+    const leg = newRun(1).ways[2]![0]!;
+    expect(tradeOf(leg, rules).oil).toBe(2 * tradeOf(leg).oil);
+  });
+
+  it('runs the water a third harder, in a gale as well', () => {
+    for (const weather of ['clear', 'gale'] as const) {
+      const [was, is] = [RULES, rules].map((r) => seaOf(calm({ weather }), r));
+      expect(is!.currentY).toBeCloseTo(was!.currentY * 4 / 3);
+    }
+  });
+
+  it('carries a lost ship along the edge of the chart, not over it', () => {
+    const s = coast({ lanes: [{ name: 'Lane', points: [{ x: 0, y: 900 }, { x: 750, y: 900 }, { x: 1480, y: 500 }] }] });
+    const open = buildWorld(s);
+    const def = calm({ currentSpeed: 40 });
+    const southmost = (r: Rules): number => {
+      const ship = { ...makeShip(open, 1, 'freighter', 0), fix: 0 };
+      let y = 0;
+      for (let i = 0; i < 600; i++) { sail(open, seaOf(def, r), ship, 1 / 20); y = Math.max(y, ship.y); }
+      return y;
+    };
+    expect(southmost(RULES)).toBeGreaterThan(1000);
+    expect(southmost(rules)).toBe(1000);
+  });
+});
+
 describe('mirrors', () => {
   const lamp = building('lamp', at(5, 4), 0);
   // East along a row to the first, which throws it south to the second, which throws it east to the third.
@@ -440,7 +714,7 @@ describe('Woken bells', () => {
     const bs = [l, bell];
     const n = nightOf(bs, rules);
     const ship = { ...makeShip(w, 1, 'sloop', 0), x: bell.x + BUOY_RADIUS * 1.9, y: bell.y };
-    const hears = (): boolean => { tell({ beams: signalsNow(w, [], [], 0).beams, faint: null, bells: n.bells, dt: 0, lamps: null }, ship); return ship.heard; };
+    const hears = (): boolean => { tell({ beams: signalsNow(w, [], [], 0).beams, faint: null, bells: n.bells, dt: 0, lamps: null, horn: null }, ship); return ship.heard; };
     expect(hears()).toBe(false);
     play(w, n, bs, DT * 2);
     expect(hears()).toBe(true);
@@ -540,8 +814,8 @@ describe('One great light', () => {
 describe('every gift', () => {
   const ALONE = GIFT_IDS.map((id) => [id]);
   const TOGETHER: GiftId[][] = [
-    ['bearings', 'pair', 'counter', 'hall', 'afterglow', 'bells', 'glass', 'lash', 'free', 'blind', 'luck'],
-    ['great', 'counter', 'hall', 'afterglow', 'bells', 'free', 'luck'],
+    ['bearings', 'pair', 'counter', 'hall', 'afterglow', 'bells', 'glass', 'lash', 'free', 'blind', 'luck', 'fields', 'two', 'horn', 'siren'],
+    ['great', 'counter', 'hall', 'afterglow', 'bells', 'free', 'luck', 'two', 'horn', 'siren'],
   ];
   const { ways } = newRun(4);
   const legs = ways.flatMap((coasts, leg) => coasts.map((_, i) => chartOf({ ways, path: ways.map(() => i), leg, accounts: [], answers: [] })));
@@ -588,7 +862,7 @@ describe('every gift', () => {
     expect(Math.abs(said - done) / ships).toBeLessThan(0.06);
   }, 60_000);
 
-  it.each([...TOGETHER, ['afterglow', 'bells'] as GiftId[]].map((ids) => [ids.join(' '), ids] as const))('can be put down in the middle of a night and taken up again: %s', (_, gifts) => {
+  it.each([...TOGETHER, ['afterglow', 'bells'] as GiftId[], ['two', 'horn', 'fields', 'siren'] as GiftId[]].map((ids) => [ids.join(' '), ids] as const))('can be put down in the middle of a night and taken up again: %s', (_, gifts) => {
     for (const leg of [0, 2]) {
       const map = chart(gifts, leg);
       const s = newSession(map, 9);
@@ -611,6 +885,7 @@ describe('every gift', () => {
         steps.push(steps.length % 20 === 0 ? trace(s) : '');
       }
       expect(saved.length).toBeGreaterThan(8);
+      if (gifts.includes('two')) expect(saved.some(({ data }) => JSON.parse(data).night.minding), 'saved while a lamp stays on a ship').toBe(true);
       for (const { i: from, data } of saved.filter((_x, k) => k % 3 === 0)) {
         const t = resumeSession(map, JSON.parse(data));
         expect(JSON.stringify(saveSession(t))).toBe(data);
@@ -639,6 +914,8 @@ describe('every gift', () => {
     expect(GIFTS.afterglow.text).toContain(`${GIFT.afterglow} seconds`);
     expect(GIFTS.bells.text).toContain(`${GIFT.wakes} seconds`);
     expect(GIFTS.bearings.text).toContain(`${GIFT.crossWithin} seconds keeps its course ${GIFT.crossFix} times`);
+    expect(GIFTS.two.text).toContain(`${GIFT.linger} seconds`);
+    expect(GIFT.siren).toEqual({ pay: 2, current: 4 / 3 });
     expect(GIFT.mirrorCost).toBe(RULES.cost.mirror / 2);
     expect([GIFT.mirrorReach, GIFT.heldReach, GIFT.wokenReach, GIFT.scraped]).toEqual([2, 2, 2, 2]);
     expect([GIFT.pairReach, GIFT.blindReach]).toEqual([4 / 3, 4 / 3]);

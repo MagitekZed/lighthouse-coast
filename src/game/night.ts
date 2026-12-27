@@ -1,12 +1,12 @@
 // One night: lamps turning, ships sailing, and the keeper's one pair of hands.
 import type { Bell, Building, Emitter, NightDef, Ship, ShipKind, SimEvent, Vec2 } from './types';
-import { GALE_CURRENT, OMEGA, SHIP, SLEW, TAU } from './tuning';
+import { GALE_CURRENT, GIFT, OMEGA, SLEW, TAU } from './tuning';
 import { angleDiff, lineOfSight } from './geometry';
 import { clockBearing, makeEmitters } from './light';
 import { makeShip, stepShip, type Sea } from './ships';
 import type { World } from './world';
 import { rng } from './rng';
-import { RULES, type Rules } from './rules';
+import { payOf, RULES, type Rules } from './rules';
 import { bellsOf, signalsNow, tell } from './signals';
 
 export interface Arrival {
@@ -14,6 +14,9 @@ export interface Arrival {
   readonly lane: number;
   readonly kind: ShipKind;
 }
+
+/** What became of a derelict. */
+export type Fate = 'home' | 'scraped' | 'lost';
 
 export interface Night {
   readonly def: NightDef;
@@ -31,11 +34,15 @@ export interface Night {
   hold: { readonly emitter: number; target: Vec2 } | null;
   /** The lamp tied in place, and the point it was left on. */
   lashed: { readonly emitter: number; readonly target: Vec2 } | null;
+  /** The lamp that stays on a ship though nobody holds it: where she is, and for how many seconds more. */
+  minding: { readonly emitter: number; readonly ship: number; target: Vec2; left: number } | null;
   held: number;
   home: number;
   scraped: number;
   lost: number;
   earned: number;
+  /** Set once a derelict is in, or gone. */
+  derelict?: Fate;
   wrecks: Vec2[];
   events: SimEvent[];
   nextShip: number;
@@ -44,8 +51,8 @@ export interface Night {
 }
 
 export function seaOf(def: NightDef, rules: Rules = RULES): Sea {
-  const v = def.currentSpeed * (def.weather === 'gale' ? GALE_CURRENT : 1);
-  return { currentX: Math.cos(def.currentDir) * v, currentY: Math.sin(def.currentDir) * v, fixTime: rules.fixTime, crossFix: rules.crossFix };
+  const v = def.currentSpeed * (def.weather === 'gale' ? GALE_CURRENT : 1) * rules.current;
+  return { currentX: Math.cos(def.currentDir) * v, currentY: Math.sin(def.currentDir) * v, fixTime: rules.fixTime, crossFix: rules.crossFix, edged: rules.current > 1 };
 }
 
 /**
@@ -76,7 +83,7 @@ export function makeNight(
     emitters: makeEmitters(buildings, def, rules),
     bells: bellsOf(buildings),
     arrivals: schedule(def, opts.seed),
-    entered: 0, ships: [], t: 0, oil: opts.oil, rules, hold: null, lashed: null, held: 0,
+    entered: 0, ships: [], t: 0, oil: opts.oil, rules, hold: null, lashed: null, minding: null, held: 0,
     home: 0, scraped: 0, lost: 0, earned: 0, wrecks: [], events: [], nextShip: 1, contact: new Set(),
   };
 }
@@ -109,18 +116,28 @@ export interface Reach {
   readonly clear: boolean;
 }
 
+/** Could this lamp light a point `far` off or nearer? */
+const sees = (w: World, e: Emitter, p: Vec2, far: number): boolean =>
+  Math.hypot(p.x - e.x, p.y - e.y) <= far && lineOfSight(e.x, e.y, p.x, p.y, w.occluders);
+
+/** Is this lamp at some work of its own that a press at `p` would take it from? */
+const busy = ({ lashed, minding }: Pick<Night, 'lashed' | 'minding'>, e: Emitter, p: Vec2): boolean =>
+  e.id === lashed?.emitter || (e.id === minding?.emitter && Math.abs(turnTo(e, p)) > e.halfArc);
+/** There is no oil to hold it with. */
+const spent = (oil: number, e: Emitter): boolean => oil <= 0 && e.free <= 0 && !e.fed;
+
 /**
  * The lamp that would answer a press at `p`: in reach, then quickest to swing round. One that is tied
- * in place is left to its work while any other can answer.
+ * in place, or still on a ship, is left to its work while any other can answer.
  */
-export function pickLamp(w: World, { emitters, lashed }: Pick<Night, 'emitters' | 'lashed'>, p: Vec2): Reach | null {
+export function pickLamp(w: World, n: Pick<Night, 'emitters' | 'lashed' | 'minding' | 'oil'>, p: Vec2): Reach | null {
   let best: Reach | null = null;
   let bestScore = Infinity;
-  for (const e of emitters) {
+  for (const e of n.emitters) {
     if (e.kind !== 'lamp' || !e.on) continue;
     const d = Math.hypot(p.x - e.x, p.y - e.y);
-    const clear = d <= e.grasp && lineOfSight(e.x, e.y, p.x, p.y, w.occluders);
-    const score = (clear ? 0 : 1e6 + d) + (e.id === lashed?.emitter ? 1e5 : 0) + Math.abs(turnTo(e, p)) + d * 0.0004;
+    const clear = sees(w, e, p, e.grasp);
+    const score = (clear ? 0 : 1e6 + d) + (spent(n.oil, e) ? 2e5 : 0) + (busy(n, e, p) ? 1e5 : 0) - (e.fed ? GIFT.thrifty : 0) + Math.abs(turnTo(e, p)) + d * 0.0004;
     if (score < bestScore) {
       bestScore = score;
       best = { emitter: e, clear };
@@ -140,15 +157,17 @@ export function holdLight(w: World, n: Night, { x, y }: Vec2, force?: number): v
   }
   const id = force ?? pickLamp(w, n, target)?.emitter.id;
   const e = n.emitters.find((l) => l.id === id && l.kind === 'lamp' && l.on);
-  if (!e || (n.oil <= 0 && e.free <= 0)) return;
+  if (!e || spent(n.oil, e)) return;
   e.held = true;
   e.range = e.grasp;
   if (n.lashed?.emitter === e.id) n.lashed = null;
+  if (n.minding?.emitter === e.id) n.minding = null;
   n.hold = { emitter: e.id, target };
   n.events.push({ type: 'hold', emitter: e.id });
 }
 
-export function releaseLight(n: Night): void {
+/** The hand comes off the lamp, and nothing more. */
+function letGo(n: Night): void {
   if (!n.hold) return;
   const id = n.hold.emitter;
   const e = n.emitters.find((x) => x.id === id);
@@ -160,11 +179,43 @@ export function releaseLight(n: Night): void {
   n.events.push({ type: 'release', emitter: id });
 }
 
+/** Of the ships that the lamp in hand is lighting, the one nearest to where it is pointed. */
+export function shipInHand({ hold, emitters, ships, contact }: Pick<Night, 'hold' | 'emitters' | 'ships' | 'contact'>): Ship | undefined {
+  if (!hold) return undefined;
+  const i = emitters.findIndex((e) => e.id === hold.emitter);
+  const off = (s: Ship): number => Math.hypot(s.x - hold.target.x, s.y - hold.target.y);
+  return ships.filter((s) => (s.state === 'sailing' || s.state === 'aground') && contact.has(pairOf(s, i))).sort((a, b) => off(a) - off(b))[0];
+}
+
+/** Let go of the lamp in hand. Where the rules have it so it stays for a while on the ship it was lighting. */
+export function releaseLight(n: Night): void {
+  const ship = n.rules.linger > 0 ? shipInHand(n) : undefined;
+  const e = n.emitters.find((x) => x.id === n.hold?.emitter);
+  if (e && ship) {
+    // Whichever ship was looked after before gives way, but nothing stays on one that only the hand could reach.
+    const stays = Math.hypot(ship.x - e.x, ship.y - e.y) <= e.reach;
+    n.minding = stays ? { emitter: e.id, ship: ship.id, target: { x: ship.x, y: ship.y }, left: n.rules.linger } : null;
+    if (stays) n.events.push({ type: 'mind', emitter: e.id, ship: ship.id });
+  }
+  letGo(n);
+}
+
+/** Keep the lamp that nobody holds on its ship, until its time is up or there is no ship for it to light. */
+function mind(w: World, n: Night, dt: number): void {
+  const m = n.minding;
+  if (!m) return;
+  m.left -= dt;
+  const e = n.emitters.find((x) => x.id === m.emitter);
+  const ship = n.ships.find((s) => s.id === m.ship && (s.state === 'sailing' || s.state === 'aground'));
+  if (m.left <= 0 || !e || !ship || !sees(w, e, ship, e.reach)) n.minding = null;
+  else m.target = { x: ship.x, y: ship.y };
+}
+
 /** Let go of the lamp in hand, but tie it where it was being pointed. Any other that was tied is let loose. */
 export function lashLight(n: Night): boolean {
   if (!n.rules.lash || !n.hold) return false;
   const { emitter, target } = n.hold;
-  releaseLight(n);
+  letGo(n);
   n.lashed = { emitter, target };
   n.events.push({ type: 'lash', emitter });
   return true;
@@ -174,11 +225,11 @@ export function looseLight(n: Night): void {
   n.lashed = null;
 }
 
-/** Turn a lamp for one step: to where the hand or the rope points it, or on with the clockwork. */
-export function turnLamp(n: Pick<Night, 't' | 'hold' | 'lashed' | 'rules'>, e: Emitter, facing: number, dt: number): void {
+/** Turn a lamp for one step: to where the hand, the rope or its ship has it point, or on with the clockwork. */
+export function turnLamp(n: Pick<Night, 't' | 'hold' | 'lashed' | 'minding' | 'rules'>, e: Emitter, facing: number, dt: number): void {
   const most = SLEW * dt;
   const swing = (by: number): number => Math.max(-most, Math.min(most, by));
-  const target = e.held ? n.hold?.target : n.lashed?.emitter === e.id ? n.lashed.target : undefined;
+  const target = e.held ? n.hold?.target : [n.lashed, n.minding].find((x) => x?.emitter === e.id)?.target;
   e.prevBearing = e.bearing;
   if (target) {
     e.bearing += swing(turnTo(e, target));
@@ -191,6 +242,9 @@ export function turnLamp(n: Pick<Night, 't' | 'hold' | 'lashed' | 'rules'>, e: E
   e.bearing += step + swing(lag);
   if (Math.abs(lag) <= most) e.free = n.rules.freeHold;
 }
+
+/** A ship and one of the emitters, as they are written in `contact`. */
+const pairOf = (ship: Ship, emitter: number): number => ship.id * 1024 + emitter;
 
 export const nightOver = (n: Night): boolean => n.entered >= n.arrivals.length && n.ships.length === 0;
 
@@ -206,21 +260,23 @@ export function stepNight(w: World, n: Night, buildings: readonly Building[], dt
 
   if (n.hold) {
     const e = n.emitters.find((x) => x.held);
-    const free = Math.min(e?.free ?? 0, dt);
-    if (e) e.free -= free;
+    const free = e?.fed ? dt : Math.min(e?.free ?? 0, dt);
+    if (e && !e.fed) e.free -= free;
     n.oil = Math.max(0, n.oil - n.rules.handOil * (dt - free));
     n.held += dt;
-    if (n.oil === 0 && !(e && e.free > 0)) {
+    if (n.oil === 0 && !(e && (e.fed || e.free > 0))) {
       releaseLight(n);
       n.events.push({ type: 'dry' });
     }
   }
 
+  mind(w, n, dt);
   for (const e of n.emitters) {
     if (e.kind === 'lamp') turnLamp(n, e, buildings.find((b) => b.id === e.id)?.facing ?? 0, dt);
   }
   const asleep = n.bells.filter((b) => b.awake === 0);
-  const now = signalsNow(w, n.emitters, n.bells, dt, n.rules);
+  const now = signalsNow(w, n.emitters, n.bells, dt, n.rules, undefined, n.t);
+  if (now.horn) n.events.push({ type: 'horn' });
   for (const b of asleep) if (b.awake > 0) n.events.push({ type: 'woken', x: b.x, y: b.y });
 
   for (const ship of n.ships) {
@@ -236,7 +292,7 @@ export function stepNight(w: World, n: Night, buildings: readonly Building[], dt
     const by: number[] = [];
     tell(now, ship, by);
     n.emitters.forEach((e, i) => {
-      const pair = ship.id * 1024 + i;
+      const pair = pairOf(ship, i);
       if (!by.includes(i)) {
         n.contact.delete(pair);
         return;
@@ -259,14 +315,16 @@ export function stepNight(w: World, n: Night, buildings: readonly Building[], dt
     } else if (ship.state === 'sailing') {
       n.events.push({ type: 'refloat', ...at });
     } else if (ship.state === 'home') {
-      const clean = Math.ceil(SHIP[ship.kind].pay * n.rules.pay) + n.rules.bonus;
+      const clean = payOf(ship.kind, n.rules);
       const pay = ship.scraped ? Math.ceil(clean * n.rules.scraped) : clean;
       n.home++;
       if (ship.scraped) n.scraped++;
+      if (ship.kind === 'derelict') n.derelict = ship.scraped ? 'scraped' : 'home';
       n.earned += pay;
       n.events.push({ type: 'home', ...at, pay });
     } else {
       n.lost++;
+      if (ship.kind === 'derelict') n.derelict = 'lost';
       n.wrecks.push({ x: ship.x, y: ship.y });
       n.events.push({ type: 'foundered', ...at });
     }

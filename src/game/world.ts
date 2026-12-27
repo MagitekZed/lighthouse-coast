@@ -1,5 +1,6 @@
 import type { BuildKind, Cell, Edge, MapDef, Polygon, Reef, Vec2 } from './types';
 import { CELL, COLS, LANTERN_UP, ROWS, WORLD_H, WORLD_W } from './tuning';
+import { flipPoints } from './flip';
 import { edgesOf, inAny, naturalise, smoothPath, stampDistance } from './geometry';
 
 /** A lane resampled at even spacing, with tangents. */
@@ -93,11 +94,16 @@ export function hazardDistance(w: World, x: number, y: number): number {
   );
 }
 
+/** The outlines of a map, naturalised. They are roughened as they were drawn and turned over afterwards, so a turned chart is an exact mirror image. */
+export function outlinesOf({ land, ridges, meadows, flip = 'plain' }: Pick<MapDef, 'land' | 'ridges' | 'meadows' | 'flip'>): Pick<World, 'land' | 'ridges' | 'meadows'> {
+  const rough = (ps: readonly Polygon[], k: number): Polygon[] =>
+    ps.map((p) => flipPoints(flip, naturalise(flipPoints(flip, p), k, WORLD_W, WORLD_H)));
+  return { land: rough(land, 0.42), ridges: rough(ridges, 0.3), meadows: rough(meadows, 0.3) };
+}
+
 export function buildWorld(map: MapDef, shoals: readonly Reef[] = []): World {
   const reefs = [...map.reefs, ...shoals];
-  const land = map.land.map((p) => naturalise(p, 0.42, WORLD_W, WORLD_H));
-  const ridges = map.ridges.map((p) => naturalise(p, 0.3, WORLD_W, WORLD_H));
-  const meadows = map.meadows.map((p) => naturalise(p, 0.3, WORLD_W, WORLD_H));
+  const { land, ridges, meadows } = outlinesOf(map);
 
   const hazard = new Float32Array(FIELD_W * FIELD_H).fill(WORLD_W + WORLD_H);
   for (const p of land) stampDistance(hazard, FIELD_W, FIELD_STEP, p);

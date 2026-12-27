@@ -13,6 +13,7 @@ import { allowedPrint, FIRST_PRINT, type PrintId } from '../themes/prints';
 import { attractSession } from './attract';
 import type { Dresser } from './dresser';
 import { beatsOf, type Beat, type Part } from './leaving';
+import { letterFor, pageFor, type Paper } from './story';
 import { dropOldRun, load, loadRun, openSlots, restore, saveDay, type SaveFile, type Saved } from './save';
 import {
   grabRadius, handleReach, nextUp, offBuilding, offering, runInPlay, type Actions, type IAudio, type IRenderer, type IUi, type Screen, type UiSound, type View,
@@ -81,6 +82,8 @@ export class Controller {
   /** What is told on leaving a coast; empty at any other time. Then seconds since the last of it, or since a day began. */
   private beats: readonly Beat[] = [];
   private settled = SETTLE;
+  /** What was asked for when a page or a letter came first. */
+  private after: (() => void) | null = null;
 
   constructor() {
     dropOldRun();
@@ -90,18 +93,18 @@ export class Controller {
       screen: 'title', tool: null, ghost: null, selected: null, hover: null, aiming: false,
       pointer: null, reach: null, paused: false, speed: 1, settings: this.save.settings,
       print: allowedPrint(this.save.settings.print, this.save.progress),
-      run: loadRun(this.slots.run), count: Infinity, choice: null, aside: false, fork: null, choosing: false, answer: null, unsaved: false,
+      run: loadRun(this.slots.run), count: Infinity, choice: null, aside: false, fork: null, choosing: false, answer: null, reading: null, unsaved: false,
     };
   }
 
   readonly actions: Actions = {
     openTitle: () => this.leave('title'),
-    openCharts: () => this.leave('charts'),
-    openWatch: () => {
+    openCharts: () => this.moveOn(() => this.leave('charts')),
+    openWatch: () => this.moveOn(() => {
       this.leave('watch');
       this.layOut();
-    },
-    playMap: (map) => this.open(map),
+    }),
+    playMap: (map) => this.moveOn(() => this.open(map)),
     resume: () => {
       if (nextUp(this.save.progress, this.view.run) === 'run') return this.actions.playRun();
       const map = mapById(this.save.progress.resume?.mapId ?? '');
@@ -242,6 +245,15 @@ export class Controller {
       this.saveRun();
       this.audio.play('press');
     },
+    putAway: () => {
+      const { reading } = this.view;
+      if (!reading || this.settled < SETTLE) return;
+      const { after } = this;
+      this.stopReading();
+      this.actions.tell(reading.id);
+      this.audio.play('press');
+      after?.();
+    },
     tell: (note) => {
       if (this.save.progress.told.includes(note)) return;
       this.record(({ progress }) => { progress.told = [...new Set([...progress.told, note])]; });
@@ -320,6 +332,7 @@ export class Controller {
     const { view } = this;
     if (!view.paused) {
       this.accumulator += dt * (this.session.phase === 'night' && view.screen === 'play' ? view.speed : 1);
+      if (view.reading) this.accumulator = 0;
       while (this.accumulator >= DT) {
         this.accumulator -= DT;
         this.tick();
@@ -478,6 +491,29 @@ export class Controller {
     const session = saved && restore(map, saved);
     if (saved && !session) this.forget(map);
     this.begin(session ?? game.newSession(map, this.seedFor(map)));
+    if (this.session.nightIndex > 0) return;
+    // The page left on the coast before this one, if the game was closed before it could be read.
+    const before = CAMPAIGN[CAMPAIGN.indexOf(map) - 1];
+    const missed = before && this.save.progress.marks[before.id]?.kept ? pageFor(before.id) : null;
+    this.read(missed, () => this.read(letterFor(map.id)));
+  }
+
+  /** From a campaign coast that is kept, its page of the log comes before anything else. */
+  private moveOn(go: () => void): void {
+    const { session: s, view } = this;
+    this.read(view.screen === 'play' && !this.run && s.phase === 'won' ? pageFor(s.map.id) : null, go);
+  }
+
+  /** Hold out something to read, unless it has been read before, and go on once it is put away. */
+  private read(paper: Paper | null, after: (() => void) | null = null): void {
+    if (!paper || this.save.progress.told.includes(paper.id)) return after?.();
+    this.view.reading = paper;
+    this.after = after;
+    this.settled = 0;
+  }
+  private stopReading(): void {
+    this.view.reading = null;
+    this.after = null;
   }
 
   /** See that there is a way to look at: the run in progress, or a new one that has not set out. It is saved at once, so it stays as it was drawn. */
@@ -536,6 +572,7 @@ export class Controller {
   }
 
   private begin(session: game.Session): void {
+    this.stopReading();
     this.session = session;
     this.lastPhase = session.phase;
     this.accumulator = 0;
@@ -547,6 +584,7 @@ export class Controller {
   }
 
   private leave(screen: Exclude<Screen, 'play'>): void {
+    this.stopReading();
     if (this.view.screen === 'play') {
       const { run, session: s } = this;
       this.letGo();
@@ -825,6 +863,8 @@ export class Controller {
     this.press = null;
     this.grabbed = null;
     game.release(this.session);
+    // Her lamp stays on her by itself, so the keyboard goes on to whoever needs a hand next.
+    if (this.following !== null && this.session.night?.minding?.ship === this.following) this.followNext();
   }
 
   private afloat(): Ship[] {
@@ -833,10 +873,12 @@ export class Controller {
 
   /** Keyboard: go to the ship in most trouble; if already there, step to the next. */
   private followNext(): void {
-    const ships = this.afloat().sort((a, b) => worry(b) - worry(a));
+    const minded = this.session.night?.minding?.ship;
+    const need = (x: Ship): number => (x.id === minded ? -Infinity : worry(x));
+    const ships = this.afloat().sort((a, b) => need(b) - need(a));
     const i = ships.findIndex((x) => x.id === this.following);
     const worst = ships[0];
-    this.following = (worst && i > 0 && worry(worst) >= LOST ? worst : ships[(i + 1) % ships.length])?.id ?? null;
+    this.following = (worst && i > 0 && need(worst) >= LOST ? worst : ships[(i + 1) % ships.length])?.id ?? null;
   }
 
   /** Space bar: put a light on the ship in most trouble and keep it there. */
@@ -858,7 +900,7 @@ export class Controller {
       const r = mount.getBoundingClientRect();
       return this.renderer.toWorld(e.clientX - r.left, e.clientY - r.top);
     };
-    const playing = (): boolean => this.view.screen === 'play' && !this.view.paused;
+    const playing = (): boolean => this.view.screen === 'play' && !this.view.paused && !this.view.reading;
 
     mount.addEventListener('pointerdown', (e) => {
       this.audio.unlock();
@@ -911,7 +953,7 @@ export class Controller {
     window.addEventListener('blur', () => this.letGo());
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) return;
-      if (this.view.screen === 'play' && this.session.phase === 'night') this.actions.setPaused(true);
+      if (this.view.screen === 'play' && this.session.phase === 'night' && !this.view.reading) this.actions.setPaused(true);
       if (this.run) this.saveRun();
     });
     window.addEventListener('pagehide', () => { if (this.run) this.saveRun(); });
@@ -928,6 +970,10 @@ export class Controller {
       return;
     }
     const onButton = e.target instanceof HTMLButtonElement;
+    if (view.reading) {
+      if (e.key === 'Escape' || (e.key === 'Enter' && !e.repeat && !onButton)) actions.putAway();
+      return;
+    }
     if (this.beats.length > 0 && !view.paused && (e.key === 'Escape' || (!onButton && (e.key === 'Enter' || e.code === 'Space')))) {
       e.preventDefault();
       return actions.skipCount();

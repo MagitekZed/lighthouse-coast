@@ -1,8 +1,8 @@
 // How a ship sails. Darkness never hurts a ship: rock does. A lit ship knows its
 // course for a few seconds; when that runs out, the current carries it off.
-import type { Ship, ShipKind } from './types';
+import type { Ship, ShipKind, Vec2 } from './types';
 import {
-  DRIFT_RAMP, ENTRY_FIX, FOUNDER, GIFT, HULL, LOST_SPEED, PILOT, RECOVER, REFLOAT_FADE, SHIP,
+  DRIFT_RAMP, ENTRY_FIX, FOUNDER, GIFT, HULL, LOST_SPEED, PILOT, RECOVER, REFLOAT_FADE, SHIP, WORLD_H, WORLD_W,
 } from './tuning';
 import { angleDiff } from './geometry';
 import { hazardDistance, laneAt, laneHeading, type World } from './world';
@@ -13,7 +13,12 @@ export interface Sea {
   readonly fixTime: number;
   /** How much longer than that a ship keeps its course after cross bearings. */
   readonly crossFix: number;
+  /** The water runs harder than the chart was drawn for, and slackens at its edge: no light could follow a ship beyond. */
+  readonly edged?: boolean;
 }
+
+/** Where water that slackens at the edge of the chart leaves whatever it carries. */
+export const onChart = ({ x, y }: Vec2): Vec2 => ({ x: Math.max(0, Math.min(WORLD_W, x)), y: Math.max(0, Math.min(WORLD_H, y)) });
 
 export function makeShip(w: World, id: number, kind: ShipKind, lane: number): Ship {
   const p = laneAt(w.lanes[lane]!, 0);
@@ -21,7 +26,7 @@ export function makeShip(w: World, id: number, kind: ShipKind, lane: number): Sh
   return {
     id, kind, lane, state: 'sailing', s: 0, offX: 0, offY: 0,
     x: p.x, y: p.y, heading: h, px: p.x, py: p.y, pHeading: h,
-    fix: ENTRY_FIX, lostFor: 0, lit: false, heard: false,
+    fix: ENTRY_FIX, lostFor: 0, lit: false, heard: false, called: false,
     // No building has the id 0, and nothing was ever so long ago as to matter.
     faint: false, lamps: [0, 0], since: [99, 99], crossed: false,
     groundT: 0, refloatT: 0, scraped: false, returning: false, goneFor: 0,
@@ -30,7 +35,7 @@ export function makeShip(w: World, id: number, kind: ShipKind, lane: number): Sh
 
 export const isPiloted = (w: World, ship: Ship): boolean => ship.s >= w.lanes[ship.lane]!.length - PILOT;
 
-/** Advance one ship. `ship.lit` and `ship.heard` must already be set for this step. */
+/** Advance one ship. What `tell` in signals.ts writes on it must already be set for this step. */
 export function stepShip(w: World, sea: Sea, ship: Ship, dt: number): void {
   ship.px = ship.x;
   ship.py = ship.y;
@@ -59,7 +64,7 @@ export function takeBearings(ship: Ship, ids: readonly number[], dt: number): vo
   ship.crossed = ids.length > 0 && Math.max(since[0], since[1]) <= GIFT.crossWithin;
 }
 
-/** How long a ship will still know its course. `told` means light, a bell or the pilot reaches it now. */
+/** How long a ship will still know its course. `told` means light, a bell, the harbour's horn or the pilot reaches it now. */
 export const nextFix = (fix: number, told: boolean, returning: boolean, fixTime: number, dt: number): number =>
   (told ? Math.max(fix, fixTime) : returning ? fix : Math.max(0, fix - dt));
 
@@ -74,7 +79,7 @@ export function sail(w: World, sea: Sea, ship: Ship, dt: number): void {
     if (ship.refloatT >= spec.refloat) {
       ship.state = 'sailing';
       ship.returning = true;
-      ship.fix = sea.fixTime;
+      ship.fix = sea.fixTime * spec.keeps;
       ship.lostFor = 0;
     } else if (ship.groundT >= FOUNDER) {
       ship.state = 'foundered';
@@ -84,7 +89,7 @@ export function sail(w: World, sea: Sea, ship: Ship, dt: number): void {
   if (ship.state !== 'sailing') return;
 
   const piloted = isPiloted(w, ship);
-  ship.fix = nextFix(ship.fix, ship.lit || ship.heard || piloted, ship.returning, ship.crossed ? sea.fixTime * sea.crossFix : sea.fixTime, dt);
+  ship.fix = nextFix(ship.fix, ship.lit || ship.heard || ship.called || piloted, ship.returning, sea.fixTime * spec.keeps * (ship.crossed ? sea.crossFix : 1), dt);
 
   ship.lostFor = ship.fix > 0 ? 0 : ship.lostFor + dt;
   const hold = Math.min(1, ship.lostFor / DRIFT_RAMP);
@@ -106,6 +111,11 @@ export function sail(w: World, sea: Sea, ship: Ship, dt: number): void {
   const way = spec.speed * (1 - (1 - LOST_SPEED) * hold) * (ship.returning ? 0.4 : 1);
   ship.s = Math.min(lane.length, ship.s + way * dt);
   const p = laneAt(lane, ship.s);
+  if (sea.edged && hold > 0) {
+    const kept = onChart({ x: p.x + ship.offX, y: p.y + ship.offY });
+    ship.offX = kept.x - p.x;
+    ship.offY = kept.y - p.y;
+  }
   ship.x = p.x + ship.offX;
   ship.y = p.y + ship.offY;
 

@@ -1,10 +1,13 @@
-// One coast of a run by itself, for tuning it quickly: the same years kept on it and on the other coast
-// of its leg, with oil and gifts such as a run would bring.
-//   npx vite-node tools/solve.ts coast-of-run <mapId> [years] [seedSet]
-// Each year is six stays (three where there is no fork): two coasts, by three sets of gifts.
+// One coast of a run by itself, for tuning it quickly on a leg it may stand on, with oil and gifts such as
+// a run would bring there.
+//   npx vite-node tools/solve.ts coast-of-run <mapId> <leg> [years] [seedSet] [flip]
+// Name `every` in place of a coast to set all those of the leg side by side. A flip is `plain`, `across`,
+// `down` or `round`; with none, the years take them in turn. Each year is three stays, by three sets of gifts.
 import type { GiftId } from '../src/game/gifts';
-import { runCoast, RUN_LEGS } from '../src/game/maps/run';
-import { newRun, totalOf } from '../src/game/run';
+import { drawLeg, runCoast, RUN_LEGS, type RunCoast } from '../src/game/maps/run';
+import { totalOf } from '../src/game/run';
+import { FLIPS } from '../src/game/flip';
+import type { Flip } from '../src/game/types';
 import { rng } from '../src/game/rng';
 import { beginDay, newSession, step, takeBoon, type Session } from '../src/game/session';
 import { DT, RUN } from '../src/game/tuning';
@@ -13,7 +16,7 @@ import { GOOD, keepNight, THRIFT, type Good, type Watch } from './keepers';
 import { runSeed } from './runs';
 
 /** Oil a run usually has as it wakes on each leg's first morning: the middle of what `solve run` reports. */
-const PURSE = [RUN.startOil, 105, 135, 150] as const;
+const PURSE = [RUN.startOil, 105, 145, 160] as const;
 /** What the usual run holds by its last coast, in the order taken: one for each keeper of clockwork and of the hand, and none. */
 const SETS: Readonly<Record<string, readonly GiftId[]>> = {
   none: [],
@@ -35,13 +38,12 @@ function give(s: Session, gift: GiftId | undefined): void {
   if (gift) takeBoon(s, gift);
 }
 
-function stay(leg: number, side: number, seed: number, gifts: readonly GiftId[], keeper: Good, thrift: number): Trial {
-  const { ways } = newRun(seed);
-  const at = ways[leg]![side]!;
+function stay(coast: RunCoast, leg: number, flip: Flip, seed: number, gifts: readonly GiftId[], keeper: Good, thrift: number): Trial {
+  const at = drawLeg(coast, leg, null, rng(seed), flip);
   // One is taken before setting out and one at the first dawn of each coast.
   const held = leg === 0 ? 0 : leg + 1;
-  const s = newSession(runCoast(at, leg, PURSE[leg]!, at.nights.map(() => 0), {
-    seed: ways[0]![0]!.seed, gifts: gifts.slice(0, held), crew: [], pledge: null,
+  const s = newSession(runCoast(at, PURSE[leg]!, at.nights.map(() => 0), {
+    seed, gifts: gifts.slice(0, held), crew: [], pledge: null,
   }), at.seed);
   const r = rng(seed);
   const nights: Watch[] = [];
@@ -72,17 +74,25 @@ function row(name: string, ts: readonly Trial[]): string[] {
   ];
 }
 
-export function tryCoast(coast: string, years: number, seedSet: number): void {
+/** Years on one coast of a leg: by each set of gifts, the good keepers and their thrifts taking turns. */
+const stays = (coast: RunCoast, leg: number, years: readonly number[], seedSet: number, flip?: Flip): { set: string; trials: Trial[] }[] =>
+  Object.entries(SETS).map(([set, gifts]) => ({
+    // Four flips against three keepers: every pairing of them comes round.
+    set, trials: years.map((i) => stay(coast, leg, flip ?? FLIPS[i % FLIPS.length]!, runSeed(seedSet, i), gifts, GOOD[i % GOOD.length]!, THRIFT[i % THRIFT.length]!)),
+  }));
+
+export function tryCoast(name: string, leg: number, years: number, seedSet: number, lie?: string): void {
   const t = performance.now();
-  const leg = RUN_LEGS.findIndex((cs) => cs.some((c) => c.chart.id === coast));
-  if (leg < 0) throw new Error(`No run calls at ${coast}. Those that it may: ${RUN_LEGS.flat().map((c) => c.chart.id).join(', ')}`);
-  const sides = RUN_LEGS[leg]!.map((c, side) => ({ side, name: c.chart.name, id: c.chart.id })).sort((a, b) => Number(b.id === coast) - Number(a.id === coast));
-  const rows = sides.flatMap(({ side, name }) => {
-    const sets = Object.entries(SETS).map(([set, gifts]) => ({
-      set, trials: Array.from({ length: years }, (_, i) => stay(leg, side, runSeed(seedSet, i), gifts, GOOD[i % GOOD.length]!, THRIFT[i % THRIFT.length]!)),
-    }));
-    return [...sets.map(({ set, trials }) => row(`${name}, ${set}`, trials)), row(`${name}, all`, sets.flatMap((x) => x.trials))];
+  const here = RUN_LEGS[leg] ?? [];
+  const coasts = here.filter((c) => name === 'every' || c.chart.id === name);
+  if (here.length === 0) throw new Error(`Say which leg, 1 to ${RUN_LEGS.length}: coast-of-run <mapId> <leg> [years] [seedSet] [flip]`);
+  if (coasts.length === 0) throw new Error(`No run calls at ${name} on leg ${leg + 1}. Those that may stand there: ${here.map((c) => c.chart.id).join(', ')}`);
+  const flip = FLIPS.find((f) => f === lie);
+  if (lie && !flip) throw new Error(`No chart lies ${lie}. It may lie ${FLIPS.join(', ')}`);
+  const rows = coasts.flatMap((c) => {
+    const sets = stays(c, leg, Array.from({ length: years }, (_, i) => i), seedSet, flip);
+    return [...sets.map(({ set, trials }) => row(`${c.chart.name}, ${set}`, trials)), row(`${c.chart.name}, all`, sets.flatMap((x) => x.trials))];
   });
-  console.log([`coast ${leg + 1} of a run, ${years} years of set ${seedSet}, arriving with ${PURSE[leg]} oil; the good keepers take turns`, ...aligned([HEADS, ...rows])].join('\n'));
+  console.log([`coast ${leg + 1} of a run, ${flip ?? 'every way up'}, ${years} years of set ${seedSet}, arriving with ${PURSE[leg]} oil; the good keepers take turns`, ...aligned([HEADS, ...rows])].join('\n'));
   console.log(`${((performance.now() - t) / 1000).toFixed(0)} s`);
 }

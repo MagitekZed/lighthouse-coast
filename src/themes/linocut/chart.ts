@@ -213,7 +213,10 @@ export function drawLettering(canvas: HTMLCanvasElement, w: World, f: Field, { f
   const k = fit.s * dpr;
   ctx.setTransform(k, 0, 0, k, fit.x * dpr, fit.y * dpr);
   let all = strokes.get(w.map.id);
-  if (!all) strokes.set(w.map.id, (all = gouges(w, f)));
+  if (!all) {
+    if (strokes.size > 7) strokes.delete(strokes.keys().next().value!);
+    strokes.set(w.map.id, (all = gouges(w, f)));
+  }
   const cuts = around(all, names);
   ctx.globalCompositeOperation = 'lighten';
   // Widest and shallowest first: each light opens the cut a step further.

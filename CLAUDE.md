@@ -28,7 +28,8 @@ Linocut's poster face is cut in code at start-up (`src/themes/linocut/gouge.ts`)
 src/
   main.ts             composition root
   app/                controller (input, clock, commands), save, attract, view (module contracts),
-                      dresser (changes the print), leaving (the count on the way out), watches (best runs)
+                      dresser (changes the print), leaving (the count on the way out), watches (best runs),
+                      story (the campaign's letters and pages of the log)
   game/               the simulation
     tuning.ts         every number            types.ts     shared types
     rules.ts          what a coast plays by: read by night, forecast, prices, fields, pay and bots
@@ -39,9 +40,10 @@ src/
     build.ts          placement and prices    session.ts   day, dusk, night, dawn; economy
     endless.ts        Watch Island            maps/        one file per coast; run.ts, the run's coasts
     run.ts            The Long Watch: a run up four coasts, a layer above the session
-    gifts.ts          the run's twelve gifts: words, the rules each changes, which are held out
+    gifts.ts          the run's sixteen gifts: words, the rules each changes, which are held out
     stops.ts          the stops between a run's coasts: what is asked, and what each answer does
     crew.ts           the trades a run's crew learns from what is left standing
+    flip.ts           a chart turned over: points, cells, bearings and names
   render/             the chart, whatever the print: canvas, passes, order of marks
     print.ts          what a print must supply       PixiRenderer.ts  what is drawn, and when
     plan.ts           day: lanes, reach, spots       sailing.ts       night: wakes, courses, the hand
@@ -55,6 +57,7 @@ src/
     prints.ts         the chooser; it hangs whatever `themes/prints.ts` lists
     watch.ts, leaving.ts, route.ts, sketch.ts       a run's opening page, farewell, map of the way, small pictures
     stop.ts           choosing the way on, and what is asked at a stop
+    story.ts          a letter or a page to read, and all of them to read again
     notes.ts          the first-time notes, and when each counts as read
     gifts.ts          the gifts held out, and the shelf of those taken
   themes/             prints.ts (which exist, how each is earned, loading), theme.ts (the interface)
@@ -77,7 +80,7 @@ spikes/               the original prototypes, kept for history; not built
 | `npm run solve run [runs] [seedSet] [keeper] [road]` | Bots sail whole runs of The Long Watch. A run takes about 8 s, and the gates need all keepers and 50 runs or more; name one keeper (`builder`, `hands`, `grower`) for a quick look, and a road (`first`, `second`, `chance`) to force the forks |
 | `npm run solve gifts [runs] [seedSet] [keeper] [gift]` | What each gift is worth: the same runs with it alone and with none. All of it takes the better part of an hour on one core, so name a keeper and a gift and run several side by side |
 | `npm run solve stops [runs] [seedSet] [keeper] [answer]` | The same for each answer at a stop |
-| `npm run solve coast-of-run <coast> [years] [seedSet]` | One coast of a run by itself, beside the other of its leg: the quick way to tune one |
+| `npm run solve coast-of-run <coast> <leg> [years] [seedSet] [flip]` | One coast of a run by itself on one leg, or `every` coast that may stand there: the quick way to tune one. A flip is `plain`, `across`, `down` or `round` |
 | `npx vite-node tools/preview.ts <dir> [coast]` | PNG previews of the maps |
 
 ## Rules of thumb
@@ -93,10 +96,14 @@ spikes/               the original prototypes, kept for history; not built
   are kept apart in `gifts.ts`.
 - `saveSession` and `saveRun` write a sitting or a run at any step, mid-night too, and it must then play
   on step for step the same (`resume.test.ts`). New state on `Session` or `Night` has to be saved there.
-- A run's coasts are in `RUN_LEGS` (`maps/run.ts`), each made for one leg. The two at a fork must stay about as hard
-  and as rich as each other. An answer at a stop is kept as what it does, in oil; everything else a run brings to a
-  coast is worked out again from its books (`chartOf`).
-- Step a run with `stepRun`, never `step`. Its coasts have ids of their own (`run-two-clocks`), so they
+- A run's coasts are in `RUN_LEGS` (`maps/run.ts`), with nights, tides and lanes of their own for each leg they may stand
+  on. All those of one leg must stay about as hard and as rich as each other, on ordinary water and on a siren
+  coast's. An answer at a stop is kept as what it does, in oil; everything else a run brings to a coast is worked out
+  again from its books (`chartOf`).
+- Read a run's legs through `waysOf` or `legOf` (`run.ts`), never `run.ways`: a ship that was let go is only on the former.
+- A run's charts may be turned over (`flip.ts`). Outlines are roughened first and turned after, so a turned coast is
+  the exact mirror. Anything new on a chart, or with a bearing or a compass point in its name, must turn with it.
+- Step a run with `stepRun`, never `step`. Its coasts have ids of their own (`run-two-clocks-1-across`), so they
   never share a save or a cached picture with the campaign.
 - `long-watch` is the id of Watch Island, the endless coast. The Long Watch is the run.
 - World space is 1600 x 1000, y down. Buildings snap to 40u cells; everything else is continuous.
@@ -115,4 +122,6 @@ spikes/               the original prototypes, kept for history; not built
 - Slow machines: `src/render/quality.ts`. Try it with `lc.renderer.quality.hold(0..4)` in the harness.
 - In a theme's `panel.css`, `.lc-ui` already means "while this theme is worn". Avoid shorthands
   such as `font:` on the root: they undo what `ui.css` sets.
+- The story's words are in `app/story.ts`. They must name places that are on the chart, be true however the coast before went,
+  and read like somebody's letter or logbook. Nothing in the game may depend on having read them.
 - Comments explain a non-obvious *why*, briefly.

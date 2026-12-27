@@ -3,6 +3,7 @@
 // window.frame(n) renders on demand. With ?still nothing moves unless told to, for taking pictures.
 import { nextUp, type Actions, type Progress, type View } from '../src/app/view';
 import { watchOf, withWatch } from '../src/app/watches';
+import { letterFor, pageFor, PAPERS } from '../src/app/story';
 import type { HintDef, MapDef } from '../src/game/types';
 import { CAMPAIGN } from '../src/game/maps';
 import {
@@ -130,6 +131,22 @@ function calling(stop: string): void {
     return;
   }
 }
+/** A run that let the Rich Ship go on its first road, at the last dawn of its `leg`th coast. */
+function letGo(leg: number): void {
+  let seed = 1;
+  while (newRun(seed).ways[1]![0]!.stop !== 'rich') seed++;
+  sail(leg, seed, 'still');
+}
+/** On the last coast, with all that a run can have on its shelf: the ship it let go, a wager, a crew and five gifts. */
+function laden(): void {
+  let seed = 1;
+  while (newRun(seed).ways[1]![0]!.stop !== 'rich' || newRun(seed).ways[3]![0]!.stop !== 'quay') seed++;
+  sail(2, seed, 'still');
+  leaveCoast(view.run!);
+  onward(view.run!, 'back');
+  session.clock = 4;
+  hand('siren');
+}
 /** Give a gift whether or not it was on offer. */
 function hand(id: GiftId): void {
   session.boons = [id];
@@ -139,6 +156,20 @@ function hand(id: GiftId): void {
 function lampAnywhere(facing: number, from = 0): number {
   for (let k = from; k < COLS * ROWS; k++) if (place(session, 'lamp', { col: k % COLS, row: Math.floor(k / COLS) }, facing)) return k;
   throw new Error('no ground');
+}
+/** A field, and a lamp beside it, with these gifts. */
+function besideField(...ids: GiftId[]): { col: number; row: number } {
+  morning(...ids);
+  session.oil = 90;
+  for (const k of session.world.meadowCells) {
+    const cell = { col: k % COLS, row: Math.floor(k / COLS) };
+    const next = { col: cell.col - 1, row: cell.row };
+    if (quoteAt(session, 'field', cell).refusal || quoteAt(session, 'lamp', next).refusal) continue;
+    place(session, 'field', cell);
+    must(place(session, 'lamp', next, 1));
+    return next;
+  }
+  throw new Error('no meadow');
 }
 const FIVE: readonly GiftId[] = ['counter', 'pair', 'lash', 'free', 'hall'];
 /** One night on a coast of a run, in which the hand holds a lamp. */
@@ -173,7 +204,7 @@ const STATES: Record<string, () => void> = {
   'title-new': () => { view.screen = 'title'; },
   'title-earned': () => { finished(); view.screen = 'title'; },
   'title-night': () => { veteran(); view.screen = 'title'; lightLamps(session); run(9); },
-  charts: () => { veteran(); view.screen = 'charts'; },
+  charts: () => { veteran(); progress.told = PAPERS.slice(0, 5).map((p) => p.id); view.screen = 'charts'; },
   'charts-new': () => { view.screen = 'charts'; },
   'day-empty': () => {},
   'day-first': () => { session = newSession({ ...rich, name: 'First Light', unlocks: ['lamp'], startOil: 12 }); },
@@ -210,6 +241,8 @@ const STATES: Record<string, () => void> = {
   'offer-dawn': () => { sail(1); leaveCoast(view.run!); onward(view.run!); session.lives = 40; lightLamps(session); until('dawn', 5.5); session.lives = 4; },
   // The most there is ever to say.
   'offer-dawn-long': () => { STATES['offer-dawn']!(); session.boons = ['great', 'blind', 'lash']; },
+  'offer-new': () => { STATES['offer-dawn']!(); session.boons = ['fields', 'two', 'horn']; },
+  'offer-new-2': () => { STATES['offer-dawn']!(); session.boons = ['siren', 'horn', 'luck']; },
   'offer-dawn-aside': () => { STATES['offer-dawn']!(); view.aside = true; },
   'shelf-1': () => { morning('glass'); },
   'shelf-5': () => { morning(...FIVE); },
@@ -217,9 +250,20 @@ const STATES: Record<string, () => void> = {
   'card-pair': () => { morning('pair', 'counter'); session.oil = 90; lampAnywhere(4, lampAnywhere(4 - Math.PI) + 3); pick('lamp'); },
   'card-pair-none': () => { morning('pair'); lampAnywhere(1); pick('lamp'); },
   'card-mirror-hall': () => { morning('hall', 'afterglow'); session.oil = 90; const k = lampAnywhere(1); must(place(session, 'mirror', { col: (k % COLS) + 1, row: Math.floor(k / COLS) + 1 }, 2)); pick('mirror'); },
+  'card-fields': () => { besideField('fields'); pick('lamp'); },
+  'card-fields-none': () => { morning('fields', 'counter', 'pair'); lampAnywhere(1); pick('lamp'); },
+  'card-field-feeds': () => { besideField('fields'); pick('field'); },
+  'day-fields': () => { besideField('fields'); lampAnywhere(2); },
+  'ghost-beside': () => { const { col, row } = besideField('fields'); remove(session, session.buildings.find((b) => b.kind === 'lamp')!.id); ghost(col, row); },
+  'day-siren': () => { morning('siren'); },
+  'day-horn': () => { morning('horn'); progress.told = ['behind']; },
+  'shelf-new': () => { morning('fields', 'two', 'horn', 'siren', 'free'); },
   blind: () => { morning('blind'); lampAnywhere(1); },
   'great-day': () => { morning('great'); },
   'night-tie': () => { holding('lash', 'free'); },
+  'night-two': () => { holding('two'); },
+  'night-fields': () => { besideField('fields'); session.oil = 9; lightLamps(session); until('night', 5); },
+  'night-fields-held': () => { STATES['night-fields']!(); hold(session, { x: 700, y: 500 }); run(1); },
   'night-free-dry': () => { holding('lash', 'free'); session.night!.oil = session.oil = 0; },
   'run-dawn': () => { STATES['offer-dawn']!(); session.boons = []; },
   'run-last-dawn': () => { sail(0); },
@@ -228,11 +272,18 @@ const STATES: Record<string, () => void> = {
   'stop-slack': () => { calling('slack'); },
   'stop-quay': () => { calling('quay'); view.answer = 'back'; },
   'stop-seed': () => { calling('seed'); },
+  'stop-rich': () => { calling('rich'); },
+  'stop-rich-again': () => { calling('rich'); view.run!.answers[0] = { stop: 'rich', choice: 'still', oil: 24, sends: 0 }; },
+  'fork-derelict': () => { letGo(1); leaveCoast(view.run!); view.choosing = true; },
+  'watch-derelict': () => { letGo(1); leaveCoast(view.run!); view.screen = 'watch'; },
+  'eve-derelict': () => { letGo(2); leaveCoast(view.run!); onward(view.run!); session.lives = 40; for (let i = 0; i < 2; i++) { lightLamps(session); until('dawn'); session.boons = []; beginDay(session); } session.lives = 4; },
+  'dawn-derelict': () => { letGo(3); },
   'dawn-dream': () => { calling('slack'); answerStop(view.run!, 'sleep'); session = view.run!.session; session.lives = 40; lightLamps(session); until('dawn', 5.5); session.lives = 4; },
   'dawn-dream-2': () => { STATES['dawn-dream']!(); session.boons = []; },
   'lost-dream': () => { calling('slack'); answerStop(view.run!, 'sleep'); session = view.run!.session; session.lives = 1; lightLamps(session); until('lost', 4); },
   'dawn-quay': () => { calling('quay'); answerStop(view.run!, 'advance'); session = view.run!.session; session.lives = 40; lightLamps(session); until('dawn', 5.5); session.lives = 3; session.boons = []; },
   'shelf-7': () => { calling('quay'); answerStop(view.run!, 'back'); session = view.run!.session; session.clock = 4; for (const id of ['glass', 'lash'] as const) hand(id); },
+  'shelf-all': () => { laden(); },
   'left-last': () => { sail(2); leaveCoast(view.run!); },
   leaving: () => { sail(1); leaveCoast(view.run!); view.count = 0; },
   left: () => { sail(1); leaveCoast(view.run!); },
@@ -240,6 +291,10 @@ const STATES: Record<string, () => void> = {
   'run-won': () => { sail(3); leaveCoast(view.run!); progress.watches = withWatch([{ coasts: 2, home: 30, lost: 9 }], watchOf(view.run!)); },
   'run-lost': () => { sail(1); leaveCoast(view.run!); onward(view.run!); session.lives = 1; lightLamps(session); until('lost', 4); progress.watches = [{ coasts: 4, home: 71, lost: 3 }]; },
   'run-paused': () => { STATES['run-day']!(); view.paused = true; },
+  letter: () => { view.reading = letterFor('first-light'); },
+  'letter-long': () => { view.reading = letterFor('haar'); },
+  page: () => { STATES['won']!(); view.reading = pageFor('haar'); },
+  letters: () => { STATES['charts']!(); setTimeout(() => { (document.querySelector('.ways-out button') as HTMLButtonElement).click(); frame(); }); },
   won: () => { session = newSession({ ...rich, nights: rich.nights.slice(0, 1), id: CAMPAIGN[0]!.id, name: 'First Light' }); furnish(); lightLamps(session); until('won', 4.5); },
   'won-last': () => { finished(); STATES['won']!(); },
   lost: () => { session.lives = 2; lightLamps(session); until('lost', 4); },
@@ -293,6 +348,7 @@ const actions: Actions = {
   },
   wake: () => { if (view.run && wake(view.run)) session = view.run.session; },
   giveIn: () => { if (view.run) giveIn(view.run); },
+  putAway: () => { view.reading = null; },
   tell: (note) => { progress.told = [...progress.told, note]; },
   chooseTool: (kind) => { view.tool = kind; view.selected = null; view.ghost = null; },
   select: (id) => { view.selected = id; },

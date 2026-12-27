@@ -9,11 +9,11 @@ import {
 import { lineOfSight } from '../src/game/geometry';
 import { shineAmong, spinOf } from '../src/game/light';
 import type { Rules } from '../src/game/rules';
-import { makeShip, nextFix, takeBearings } from '../src/game/ships';
+import { makeShip, nextFix, onChart, takeBearings } from '../src/game/ships';
 import { earshotOf } from '../src/game/signals';
 import { makeNight, nightOver, seaOf, stepNight } from '../src/game/night';
 import { forecastNight, type Forecast } from '../src/game/forecast';
-import { basePrice, needsTrack, quote, siteRefusal, trackCells, trackPrice } from '../src/game/build';
+import { basePrice, burnOf, feeders, needsTrack, quote, siteRefusal, trackCells, trackPrice } from '../src/game/build';
 import { canUse, place, reachedByLamp, setCounter, setFacing, setLens, type Session } from '../src/game/session';
 import { cellCentre, cellIndex, cellsOf, hazardDistance, laneAt, worksAt, type World } from '../src/game/world';
 
@@ -34,7 +34,11 @@ const STEP = 0.16;
 const TURN = Math.round(PERIOD / STEP);
 const S_STEP = 12;
 const O_STEP = 6;
-const O_MAX = 40;
+/**
+ * How many steps off its lane a ship is followed. On a run the water may be strong enough to carry one that was
+ * lit past the first rocks right across the chart, and onto others that a shorter table would never show.
+ */
+const FAR = { usual: 40, run: 100 };
 
 interface LaneTable {
   readonly length: number;
@@ -42,16 +46,19 @@ interface LaneTable {
   readonly x: Float32Array;
   readonly y: Float32Array;
   readonly rock: Float32Array;
-  readonly convoys: readonly { speed: number; count: number }[];
+  readonly convoys: readonly { speed: number; keeps: number; count: number }[];
 }
 
 /** One night's danger, tabulated by distance along the lane and drift off it. */
 export class Chart {
   private readonly lanes: LaneTable[];
+  /** Steps off the lane in the table. */
+  private readonly far: number;
   private readonly drift: number;
   private readonly sight = new Map<number, Uint8Array[]>();
 
   constructor(private readonly w: World, private readonly def: NightDef, private readonly rules: Rules, private readonly berth: number, private readonly runs = 8) {
+    const far = this.far = w.map.run ? FAR.run : FAR.usual;
     const sea = seaOf(def, rules);
     this.drift = Math.hypot(sea.currentX, sea.currentY);
     const ux = sea.currentX / this.drift;
@@ -60,19 +67,21 @@ export class Chart {
       const convoys = def.ships.filter((c) => c.lane === li && c.count > 0);
       if (convoys.length === 0) return [];
       const cols = Math.ceil(lane.length / S_STEP) + 1;
-      const x = new Float32Array(cols * O_MAX);
-      const y = new Float32Array(cols * O_MAX);
-      const rock = new Float32Array(cols * O_MAX);
+      const x = new Float32Array(cols * far);
+      const y = new Float32Array(cols * far);
+      const rock = new Float32Array(cols * far);
       for (let i = 0; i < cols; i++) {
         const p = laneAt(lane, i * S_STEP);
-        for (let o = 0; o < O_MAX; o++) {
-          const k = i * O_MAX + o;
-          x[k] = p.x + ux * o * O_STEP;
-          y[k] = p.y + uy * o * O_STEP;
+        for (let o = 0; o < far; o++) {
+          const k = i * far + o;
+          const to = { x: p.x + ux * o * O_STEP, y: p.y + uy * o * O_STEP };
+          const at = sea.edged ? onChart(to) : to;
+          x[k] = at.x;
+          y[k] = at.y;
           rock[k] = hazardDistance(w, x[k]!, y[k]!);
         }
       }
-      return [{ length: lane.length, cols, x, y, rock, convoys: convoys.map((c) => ({ speed: SHIP[c.kind].speed, count: c.count })) }];
+      return [{ length: lane.length, cols, x, y, rock, convoys: convoys.map((c) => ({ speed: SHIP[c.kind].speed, keeps: SHIP[c.kind].keeps, count: c.count })) }];
     });
   }
 
@@ -103,7 +112,7 @@ export class Chart {
     return {
       ...worksAt(b.kind, b.cell), site: cellIndex(cellsOf(b.kind, b.cell).at(-1)!), cos, sin, twin: shine.beams === 2,
       edge: Math.cos(shine.halfArc) ** 2, reach: shine.range ** 2,
-      grasp: (rules.greatLight ? shine.range : shine.range * rules.heldReach) ** 2, on: null,
+      grasp: (rules.greatLight ? shine.range : shine.range * rules.heldReach) ** 2, on: null, fed: feeders(among, b, rules).length > 0,
     };
   }
 
@@ -146,9 +155,13 @@ export class Chart {
     });
   }
 
-  /** Expected groundings, and a smoother score that also dislikes being lost near rock. */
-  judge(items: readonly Item[]): { trouble: number; score: number; hidden: number } {
-    const { drift, runs, rules: { fixTime, crossFix, afterglow } } = this;
+  /**
+   * Expected groundings, and a smoother score that also dislikes being lost near rock; and of those
+   * groundings, the ones no hand could reach and the ones a hand could reach for nothing.
+   */
+  judge(items: readonly Item[]): { trouble: number; score: number; hidden: number; eased: number } {
+    const { drift, runs, far, rules: { fixTime, crossFix, afterglow }, w: { harbour } } = this;
+    const horn = Math.max(0, this.rules.horn - this.berth / 2) ** 2;
     const lamps = items.filter((b) => b.kind === 'lamp').map((b) => this.light(b, items));
     const mirrors = this.struck(items, lamps);
     const buoys = this.bells(items, [...lamps, ...mirrors]);
@@ -160,6 +173,7 @@ export class Chart {
     let trouble = 0;
     let score = 0;
     let hidden = 0;
+    let eased = 0;
     for (let li = 0; li < this.lanes.length; li++) {
       const lane = this.lanes[li]!;
       const end = lane.length - PILOT;
@@ -171,11 +185,12 @@ export class Chart {
           // Only cross bearings ask which lamps they are that light a ship.
           const crew = crossFix > 1 ? makeShip(this.w, 0, 'sloop', 0) : null;
           for (let k = from; s < end && k < from + 600; k++) {
-            const i = Math.round(s / S_STEP) * O_MAX + Math.min(O_MAX - 1, Math.round(off / O_STEP));
+            const i = Math.round(s / S_STEP) * far + Math.min(far - 1, Math.round(off / O_STEP));
             const x = lane.x[i]!;
             const y = lane.y[i]!;
             let lit = false;
             for (const b of buoys) if ((b.x - x) ** 2 + (b.y - y) ** 2 <= (b.awake?.[k % TURN] === 1 ? further : earshot)) lit = true;
+            if (horn > 0 && k % TURN === 0 && (harbour.x - x) ** 2 + (harbour.y - y) ** 2 <= horn) lit = true;
             const by: number[] | null = crew && [];
             for (let n = 0; n < beams.length && (!lit || (by && n < lamps.length)); n++) {
               if (!falls(beams[n]!, x, y, k % TURN) || !this.seen(beams[n]!.site, li, i, x, y)) continue;
@@ -183,21 +198,23 @@ export class Chart {
               if (n < lamps.length) by?.push(n + 1);
             }
             if (crew) takeBearings(crew, by!, STEP);
-            fix = nextFix(fix, lit, back, crew?.crossed ? fixTime * crossFix : fixTime, STEP);
+            fix = nextFix(fix, lit, back, fixTime * convoy.keeps * (crew?.crossed ? crossFix : 1), STEP);
             lost = fix > 0 ? 0 : lost + STEP;
             const hold = Math.min(1, lost / ramp);
             if (hold > 0) off += drift * hold * STEP;
             else off = Math.max(0, off - home * (back ? 1.6 : 1) * STEP);
             s += convoy.speed * (1 - slow * hold) * (back ? 0.4 : 1) * STEP;
-            const rock = lane.rock[Math.min(lane.cols - 1, Math.round(s / S_STEP)) * O_MAX + Math.min(O_MAX - 1, Math.round(off / O_STEP))]!;
+            const rock = lane.rock[Math.min(lane.cols - 1, Math.round(s / S_STEP)) * far + Math.min(far - 1, Math.round(off / O_STEP))]!;
             if (hold > 0 && rock < 60) fear += STEP;
             if (back) back = off >= 4 || rock < hull;
             else if (rock < hull && s < end) {
               grounded++;
               // Could any lamp be swung onto this spot by hand?
-              if (!lamps.some((l) => (x - l.x) ** 2 + (y - l.y) ** 2 <= l.grasp && this.seen(l.site, li, i, x, y))) hidden += weight;
+              const near = lamps.filter((l) => (x - l.x) ** 2 + (y - l.y) ** 2 <= l.grasp && this.seen(l.site, li, i, x, y));
+              if (near.length === 0) hidden += weight;
+              else if (near.some((l) => l.fed)) eased += weight;
               back = true;
-              fix = fixTime;
+              fix = fixTime * convoy.keeps;
               lost = 0;
             }
           }
@@ -206,7 +223,7 @@ export class Chart {
         }
       }
     }
-    return { trouble, score, hidden };
+    return { trouble, score, hidden, eased };
   }
 }
 
@@ -224,6 +241,8 @@ interface Beam {
   readonly grasp: number;
   /** Mirrors: the moments of the turn at which a lamp strikes them. */
   readonly on: Uint8Array | null;
+  /** Lamps: beside a field that spares it all oil. */
+  readonly fed: boolean;
 }
 interface Bell {
   readonly x: number;
@@ -265,6 +284,8 @@ export interface Style {
   /** Weight of trouble the lamps leave, against trouble no hand could reach. */
   readonly clockwork: number;
   readonly tries: number;
+  /** What each further field planted today would bring in by the end, for a keeper who may plant them beside lamps. */
+  readonly crops?: readonly number[];
 }
 
 const near = (a: Cell, b: Cell): number => Math.max(Math.abs(a.col - b.col), Math.abs(a.row - b.row));
@@ -308,7 +329,7 @@ const WARY = 8;
 /** How far out a keeper with a blind chart may be in judging how long crews hold a course, either way. */
 const MISREAD = 0.15;
 
-const standingNow = (s: Session): Item[] => s.buildings.filter((b) => b.kind !== 'field')
+export const standingNow = (s: Session): Item[] => s.buildings.filter((b) => b.kind !== 'field' || s.rules.fieldLights)
   .map((b) => ({ kind: b.kind, cell: b.cell, facing: b.facing, lens: b.lens, counter: b.counter ?? false, id: b.id }));
 
 /** What tonight really holds, for the books: a blind chart hides it from the keeper, not from us. */
@@ -440,6 +461,8 @@ function tricksOf({ pairReach, counterTurn, crossFix, chain, wakes, lash }: Rule
     ...(lash ? [tie] : []),
   ];
 }
+/** What a grounding still counts for where the hand that would mend it burns nothing. */
+const EASED = 0.85;
 /** How often the search tries one of those. */
 const TRICK = 0.15;
 
@@ -453,10 +476,11 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
   const { greatLight, lampReach, pairReach } = s.rules;
   const reach = greatLight ? Infinity : 420 * lampReach * pairReach;
-  const pool = { lamp: sites(s, 'lamp', reach), mirror: sites(s, 'mirror', 420), buoy: sites(s, 'buoy', 70), field: [] };
+  const crops = s.rules.fieldLights ? style.crops ?? [] : [];
+  const pool = { lamp: sites(s, 'lamp', reach), mirror: sites(s, 'mirror', 420), buoy: sites(s, 'buoy', 70), field: crops.length > 0 ? sites(s, 'field', Infinity) : [] };
   // One that only passes light on may stand well back.
   const shore = s.rules.chain ? pool.mirror : sites(s, 'mirror', 240);
-  const kinds = style.kinds.filter((k) => canUse(s, k) && (k === 'mirror' ? shore : pool[k]).length > 0);
+  const kinds = [...style.kinds, ...(crops.length > 0 ? ['field' as const] : [])].filter((k) => canUse(s, k) && (k === 'mirror' ? shore : pool[k]).length > 0);
   const lenses = (['standard', 'twin', 'long'] as const).filter((l) => l === 'standard' || canUse(s, l));
   const lanes = s.def.ships.map((c) => w.lanes[c.lane]!);
   const track = trackDistance(w, s.buildings);
@@ -480,13 +504,16 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
     }, 0);
   };
   const burn = (items: readonly Item[]): number =>
-    Math.max(0, items.reduce((n, b) => n + (b.kind === 'lamp' ? LENS[b.lens].upkeep : 0), 0) - s.rules.upkeepOff);
+    Math.max(0, items.reduce((n, b) => n + burnOf(items, b, s.rules), 0) - s.rules.upkeepOff);
+  // A field pays its price back in time at best: what it earns over that is for the grower to think of.
+  const crop = (items: readonly Item[]): number => items.filter((b) => b.kind === 'field' && b.id === null)
+    .reduce((sum, b, i) => sum + Math.min(crops[i] ?? 0, cost([b])), 0);
   const legal = (items: readonly Item[], b: Item): boolean => items.every((o) => o === b
     || (!cellsOf(o.kind, o.cell).some((c) => cellsOf(b.kind, b.cell).some((d) => near(c, d) === 0)) && (o.kind !== 'lamp' || b.kind !== 'lamp' || near(o.cell, b.cell) >= 2)));
   const energy = (items: readonly Item[]): number => {
     const j = chart.judge(items);
-    return style.clockwork * j.score + (style.clockwork < 1 ? 1.5 * j.hidden : 0)
-      + style.thrift * (cost(items) + 2 * burn(items));
+    return style.clockwork * (j.score - (1 - EASED) * j.eased) + (style.clockwork < 1 ? 1.5 * j.hidden : 0)
+      + style.thrift * (cost(items) + 2 * burn(items) - crop(items));
   };
   const fresh = (): Item => {
     const kind = pick(kinds);
@@ -500,8 +527,18 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
     return Math.atan2(p.y - at.y, p.x - at.x);
   };
   const aim = (kind: Item['kind'], cell: Cell): number => (kind === 'mirror' ? toLane({ kind, cell }) : r() * TAU);
-  const tricks = tricksOf(s.rules, r, toLane);
+  /** Move one of today's lamps next to a field, or a field next to a lamp. */
+  const beside = (items: readonly Item[]): void => {
+    const mine = items.filter((b) => b.id === null && (b.kind === 'lamp' || b.kind === 'field'));
+    const b = mine[Math.floor(r() * mine.length)];
+    const to = items.filter((o) => o !== b && o.kind === (b?.kind === 'lamp' ? 'field' : 'lamp'));
+    const by = to[Math.floor(r() * to.length)];
+    const cells = b && by ? pool[b.kind].filter((c) => near(c, by.cell) === 1) : [];
+    if (b && cells.length > 0) b.cell = pick(cells);
+  };
+  const tricks = [...tricksOf(s.rules, r, toLane), ...(s.rules.fieldLights ? [beside] : [])];
   const mostLamps = Math.min(greatLight ? 1 : MAX_LAMPS, style.maxLamps);
+  const most = crops.length + s.buildings.filter((b) => b.kind === 'field').length;
 
   const standing = standingNow(s);
   let best = standing;
@@ -545,6 +582,7 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
     }
     const lampCount = next.filter((b) => b.kind === 'lamp').length;
     if (lampCount > mostLamps && lampCount > now.filter((b) => b.kind === 'lamp').length) continue;
+    if (next.filter((b) => b.kind === 'field').length > most) continue;
     if (!next.every((b) => b.id !== null || legal(next, b))) continue;
     // Whatever else the game says about buoys (it costs nothing to ask).
     const bells = next.filter((b) => b.kind === 'buoy').map(asBuilt);

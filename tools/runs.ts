@@ -5,16 +5,16 @@
 // One coast of a run by itself is in lab.ts.
 // Name one keeper to play only that one; with none, all of them play and the gates are checked. A road
 // is `first` or `second`, to take that side of every fork, or `chance`.
-import type { Building, Cell, LensKind } from '../src/game/types';
+import type { Building, Cell, Flip, LensKind } from '../src/game/types';
 import { DT, LENS, RUN, TAU } from '../src/game/tuning';
 import { hash, rng } from '../src/game/rng';
 import { TRADE_IDS, TRADES, type TradeId } from '../src/game/crew';
 import { GIFT_IDS, GIFTS, type GiftId } from '../src/game/gifts';
-import { planOf, RUN_LEGS } from '../src/game/maps/run';
+import { drawLeg, RUN_LEGS, runCoast } from '../src/game/maps/run';
 import { STOP_IDS, STOPS, type ChoiceId, type StopId } from '../src/game/stops';
 import { beginDay, newSession, quoteAt, takeBoon, type Session } from '../src/game/session';
 import {
-  aheadOf, answerStop, canWake, chartOf, chooseCoast, choicesOf, crewOf, giftsOf, giveIn, leaveCoast, newRun, stepRun, stopOf, summaryOf, wake,
+  aheadOf, answerStop, canWake, chartOf, chooseCoast, choicesOf, crewOf, giftsOf, giveIn, leaveCoast, legOf, newRun, stepRun, stopOf, summaryOf, wake,
   type Account, type Run,
 } from '../src/game/run';
 import { aligned, mean, nightly, pct, rank, share, spread, sum } from './figures';
@@ -30,6 +30,7 @@ const NIGHTS = 3;
 
 interface Stay {
   readonly coast: string;
+  readonly flip: Flip;
   readonly arrived: number;
   /** Nights as they were kept in the end; one that turned out to be a dream is left out. */
   readonly nights: readonly Watch[];
@@ -57,9 +58,12 @@ export interface Voyage {
   readonly gifts: readonly GiftId[];
 }
 
-/** For each coast of a leg and each day: what the first field there earns over its cost, on the track it would really need. */
-export function harvestTable(seed: number): number[][][] {
-  return everyChart(seed).map((charts) => charts.map((map) => {
+/** Every coast on every leg it may stand on, as one year finds it, for a run that brings nothing to it. */
+export const everyStand = (flip: Flip = 'plain'): ReturnType<typeof runCoast>[][] => RUN_LEGS.map((coasts, leg) => coasts.map((c) =>
+  runCoast(drawLeg(c, leg, null, rng(1), flip), RUN.startOil, [], { seed: 1, gifts: [], crew: [], pledge: null })));
+/** For each coast that may stand on a leg and each day: what the first field there earns over its cost, on the track it would really need. */
+export function harvestTable(): number[][][] {
+  return everyStand().map((charts) => charts.map((map) => {
     const s = newSession(map);
     return map.nights.map((_, day) => brings(s, 0, day) - cheapestField(s));
   }));
@@ -114,6 +118,9 @@ export function voyage(keeper: Keeper, seed: number, opts: Options = {}): Voyage
     const said = answer(run, keeper, opts.say, r);
     calls.push({ stop, open: choicesOf(run).filter((c) => c.refusal === null).map((c) => c.choice), said });
     answerStop(run, said);
+    if (opts.say === undefined || opts.say === said || said !== 'guide') return;
+    Object.assign(run.answers.at(-1)!, { oil: 0 });
+    run.session = newSession(chartOf(run), run.session.seed);
   };
 
   while (run.stage !== 'over') {
@@ -137,7 +144,7 @@ export function voyage(keeper: Keeper, seed: number, opts: Options = {}): Voyage
     const { buildings } = run.session;
     sown += sum(fieldsOf(buildings).map((b) => b.paid));
     const books = run.accounts.at(-1)!;
-    stays.push({ coast: books.coast, arrived, nights, buildings, books });
+    stays.push({ coast: books.coast, flip: legOf(run, run.leg).flip, arrived, nights, buildings, books });
   }
   const { won, income } = summaryOf(run);
   return {
@@ -148,6 +155,7 @@ export function voyage(keeper: Keeper, seed: number, opts: Options = {}): Voyage
 
 // ── What the year alone makes of a coast ─────────────────────────────────────
 export interface Look {
+  readonly coast: string;
   /** The best place for a first lighthouse, plain lens, and what it leaves in trouble that night. */
   readonly first: { readonly cell: Cell; readonly trouble: number };
   /** Lights that could keep the coast alone on all three nights, aimed afresh each day: site and lens. */
@@ -157,7 +165,7 @@ const AIMS = Array.from({ length: 12 }, (_, k) => (k / 12) * TAU);
 /** Trouble below which nobody would build another. */
 const SOLVED = 0.4;
 
-/** Coast by coast on each leg. */
+/** Coast by coast on each leg of that year. */
 export const look = (seed: number): Look[][] => everyChart(seed).map((charts) => charts.map(lookAt));
 
 function lookAt(map: Session['map']): Look {
@@ -178,7 +186,7 @@ function lookAt(map: Session['map']): Look {
     const lights = left ?? (Object.keys(LENS) as LensKind[]).flatMap((lens) => ground.map((cell) => ({ cell, lens })));
     left = lights.filter((l) => least(l.cell, l.lens) < SOLVED);
   });
-  return { first: first!, alone: left!.map((l) => `${l.lens}@${l.cell.col},${l.cell.row}`) };
+  return { coast: map.run!.from, first: first!, alone: left!.map((l) => `${l.lens}@${l.cell.col},${l.cell.row}`) };
 }
 
 // ── Report ───────────────────────────────────────────────────────────────────
@@ -189,17 +197,16 @@ const kept = (s: Stay): boolean => s.books.lanterns > 0;
 const fared = (vs: readonly Voyage[]): string[] => (vs.length > 0 ? [pct(share(vs, (v) => v.won)), mean(vs.map(lostIn)).toFixed(2)] : ['-', '-']);
 const stood = (stays: readonly Stay[], kind: Building['kind']): string =>
   mean(stays.map((s) => s.buildings.filter((b) => b.kind === kind).length)).toFixed(1);
-const nameOf = (coast: string): string => planOf(coast).chart.name;
-const staysOn = (vs: readonly Voyage[], coast: string): Stay[] => vs.flatMap((v) => v.stays.filter((s) => s.coast === coast));
+const staysOn = (vs: readonly Voyage[], leg: number, coast: string): Stay[] => vs.flatMap((v) => (v.stays[leg]?.coast === coast ? [v.stays[leg]!] : []));
 
-function reportCoast(vs: readonly Voyage[], leg: number, coast: string): string[] {
+function reportCoast(vs: readonly Voyage[], leg: number, { id: coast, name }: Session['map']): string[] {
   const by = vs.filter((v) => v.stays[leg]?.coast === coast);
   const stays = by.map((v) => v.stays[leg]!);
   if (stays.length === 0) return [];
   const last = stays.filter((s) => s.nights.length === NIGHTS);
   const paid = stays.filter((s) => s.books.income.commission > 0).map((s) => s.books.income.commission);
   return [
-    `  coast ${leg + 1}, ${nameOf(coast)}, ${stays.length} runs: ${pct(share(stays, kept))} keep it and ${pct(share(by, (v) => v.won))} finish; ${
+    `  coast ${leg + 1}, ${name}, ${stays.length} runs: ${pct(share(stays, kept))} keep it and ${pct(share(by, (v) => v.won))} finish; ${
       mean(stays.map(lostOn)).toFixed(2)} lanterns lost. Oil on arrival ${spread(stays.map((s) => s.arrived))}. Last night: ${
       stood(last, 'lamp')} lamps, ${stood(last, 'mirror')} mirrors, ${stood(last, 'buoy')} buoys, ${stood(last, 'field')} fields, ${
       mean(stays.map((s) => s.books.lanterns)).toFixed(1)} lanterns.${paid.length > 0 ? ` Commission ${spread(paid)}.` : ''}`,
@@ -211,7 +218,7 @@ function reportCoast(vs: readonly Voyage[], leg: number, coast: string): string[
 }
 
 /** What may be answered at each stop, besides nothing. */
-const ANSWERS: Readonly<Record<StopId, readonly ChoiceId[]>> = { slack: ['sleep', 'watch'], quay: ['back', 'advance'], seed: ['dress', 'sell', 'row'] };
+const ANSWERS: Readonly<Record<StopId, readonly ChoiceId[]>> = { slack: ['sleep', 'watch'], quay: ['back', 'advance'], seed: ['dress', 'sell', 'row'], rich: ['guide', 'still'] };
 
 /** Every answer: at how many calls it was open, at how many it was given, and how the runs that gave it fared. */
 function reportStops(vs: readonly Voyage[]): string[] {
@@ -224,17 +231,20 @@ function reportStops(vs: readonly Voyage[]): string[] {
       ...fared(vs.filter((v) => v.calls.some((c) => c.stop === stop && c.said === id)))]);
   });
   const woken = vs.flatMap((v) => v.dream ?? []);
+  const derelicts = vs.flatMap((v) => v.stays.flatMap((s) => s.nights.flatMap((w) => w.derelict ?? [])));
   return [
     '  answers, how often each was offered and given, and the runs that gave it:', ...aligned([['', 'offered', 'given', 'finish', 'lost'], ...rows]),
     ...(woken.length > 0 ? [`    ${woken.length} woke from a bad night, on coast 2 to ${LEGS}: ${
       Array.from({ length: LEGS - 1 }, (_, i) => woken.filter((d) => d.leg === i + 1).length).join(' ')}; ${pct(share(woken, (d) => d.kept))} then kept that coast`] : []),
+    ...(derelicts.length > 0 ? [`    ${derelicts.length} met the derelict on the last night: ${
+      (['home', 'scraped', 'lost'] as const).map((f) => `${f} ${derelicts.filter((d) => d === f).length}`).join(', ')}`] : []),
   ];
 }
 
 export function report(keeper: Keeper, vs: readonly Voyage[]): string[] {
   const out = [`${keeper}: ${pct(share(vs, (v) => v.won))} of ${vs.length} finish; the rest end on coast 1 to ${LEGS}: ${
     RUN_LEGS.map((_, i) => vs.filter((v) => !v.won && v.stays.length === i + 1).length).join(' ')}`];
-  out.push(...RUN_LEGS.flatMap((coasts, leg) => coasts.flatMap((c) => reportCoast(vs, leg, c.chart.id))));
+  out.push(...RUN_LEGS.flatMap((coasts, leg) => coasts.flatMap((c) => reportCoast(vs, leg, c.chart))));
   out.push(`  lanterns lost a coast: ${RUN_LEGS.map((_, leg) => mean(vs.flatMap((v) => (v.stays[leg] ? [lostOn(v.stays[leg]!)] : []))).toFixed(2)).join(' ')}; a run: ${
     mean(vs.map(lostIn)).toFixed(2)}`);
   out.push(...reportStops(vs));
@@ -253,7 +263,7 @@ export function report(keeper: Keeper, vs: readonly Voyage[]): string[] {
   return out;
 }
 
-/** How far the two sides of a fork may part: in coasts kept out of all, and in lanterns lost. */
+/** How far one coast may part from the others of its leg: in coasts kept out of all, and in lanterns lost. */
 const FORK = { kept: 0.15, lost: 0.75 };
 /** The most often that good keepers may agree on one answer where there is a choice. */
 const AGREED = 0.7;
@@ -269,35 +279,34 @@ export function judgeRuns(by: ReadonlyMap<Keeper, readonly Voyage[]>, looks: rea
   const beaten = good.filter((v) => !v.won);
   /** One figure for every night of a leg, coast by coast. */
   const nightsOf = (ss: readonly Stay[]): Watch[][] => Array.from({ length: NIGHTS }, (_, n) => ss.flatMap((s) => s.nights[n] ?? []));
-  const coasts = RUN_LEGS.flatMap((cs, leg) => cs.map((c, side) => {
-    const here = staysOn(good, c.chart.id);
-    return { leg, side, name: c.chart.name, stays: here, woke: nightsOf(here).map((ws) => ws.map((w) => w.woke)) };
+  const coasts = RUN_LEGS.flatMap((cs, leg) => cs.map((c, k) => {
+    const here = staysOn(good, leg, c.chart.id);
+    return { leg, k, id: c.chart.id, name: `${c.chart.name} ${leg + 1}`, looks: looks.flatMap((l) => l[leg]!.filter((x) => x.coast === c.chart.id)), stays: here, woke: nightsOf(here).map((ws) => ws.map((w) => w.woke)) };
   }));
   const lost = RUN_LEGS.flatMap((_, leg) => nightsOf(good.flatMap((v) => v.stays[leg] ?? []))).map((ws) => mean(ws.map((w) => w.lost)));
-  const long = coasts.map((c) => ({ name: c.name, seconds: c.stays.filter(kept).flatMap((s) => s.nights.map((w) => w.seconds)) })).filter((c) => c.seconds.length > 0);
+  const long = coasts.map((c) => ({ name: c.name, seconds: c.stays.filter(kept).flatMap((s) => s.nights.filter((w) => !w.derelict).map((w) => w.seconds)) })).filter((c) => c.seconds.length > 0);
   const purse = good.flatMap((v) => v.stays[LEGS - 1]?.arrived ?? []);
   const pairs = good.flatMap((v) => v.stays.slice(1).map((next, i) => ({ before: v.stays[i]!, next })));
   const poor = pairs.filter((p) => p.before.books.lanterns <= 2);
   const fine = pairs.filter((p) => p.before.books.lanterns === RUN.lanterns);
   const onward = (ps: typeof pairs): number => share(ps, (p) => kept(p.next));
   const arrive = (ps: typeof pairs): number => mean(ps.map((p) => p.next.arrived));
-  const table = harvestTable(1);
-  const alone = coasts.map((c) => share(looks, (l) => l[c.leg]![c.side]!.alone.length > 0));
+  const table = harvestTable();
+  const alone = coasts.map((c) => share(c.looks, (l) => l.alone.length > 0));
   const same = coasts.map((c) => {
-    const cells = looks.map((l) => l[c.leg]![c.side]!.first.cell);
-    return Math.max(...cells.map((a) => share(cells, (b) => Math.max(Math.abs(a.col - b.col), Math.abs(a.row - b.row)) <= 2)));
+    const cells = c.looks.map((l) => l.first.cell);
+    return Math.max(0, ...cells.map((a) => share(cells, (b) => Math.max(Math.abs(a.col - b.col), Math.abs(a.row - b.row)) <= 2)));
   });
-  const varied = same.filter((x) => x <= 0.5 + 0.5 / Math.sqrt(looks.length)).length;
+  const varied = same.filter((x, i) => x <= 0.5 + 0.5 / Math.sqrt(Math.max(1, coasts[i]!.looks.length))).length;
   // Keeper by keeper, for each has a liking for some coasts, and some keepers lose more than others.
-  const forks = RUN_LEGS.flatMap((cs, leg) => (cs.length < 2 ? [] : [{
-    names: cs.map((c) => c.chart.name),
-    sides: GOOD.map((k) => cs.map((c) => staysOn(of(k), c.chart.id))).filter((s) => s.every((x) => x.length > 0)), leg,
-  }])).map(({ names, sides }) => {
+  const against = coasts.map(({ leg, id, name }) => {
+    const sides = GOOD.map((k) => [staysOn(of(k), leg, id), of(k).flatMap((v) => (v.stays[leg] && v.stays[leg]!.coast !== id ? [v.stays[leg]!] : []))] as const)
+      .filter((s) => s.every((x) => x.length > 0));
     const weights = sides.map((s) => 1 / sum(s.map((x) => 1 / x.length)));
-    const apart = (figure: (s: Stay) => number): number =>
-      sum(sides.map(([a, b], i) => (mean(a!.map(figure)) - mean(b!.map(figure))) * weights[i]!)) / (sum(weights) || 1);
     const least = sum(weights);
-    return { names, enough: least >= FEW, kept: apart((s) => (kept(s) ? 1 : 0)), lost: apart(lostOn), slack: least > 0 ? 0.4 / Math.sqrt(least) : 1 };
+    const apart = (figure: (s: Stay) => number): number =>
+      sum(sides.map(([a, b], i) => (mean(a.map(figure)) - mean(b.map(figure))) * weights[i]!)) / (least || 1);
+    return { name, enough: least >= FEW, kept: apart((s) => (kept(s) ? 1 : 0)), lost: apart(lostOn), slack: least > 0 ? 0.4 / Math.sqrt(least) : 1 };
   });
   const calls = good.flatMap((v) => v.calls).filter((c) => c.open.length > 1);
   const agreed = STOP_IDS.map((stop) => {
@@ -316,12 +325,12 @@ export function judgeRuns(by: ReadonlyMap<Keeper, readonly Voyage[]>, looks: rea
     { gate: 'a poor stay costs something, and can be survived', pass: poor.length < 5 || (arrive(fine) - arrive(poor) >= 10 && onward(poor) >= 0.5), detail: `${arrive(poor).toFixed(0)} oil against ${arrive(fine).toFixed(0)}; the next coast kept ${pct(onward(poor))} against ${pct(onward(fine))}, after ${poor.length} poor stays` },
     { gate: 'every night of every coast has something at stake', pass: coasts.every((c) => c.stays.length < FEW || c.woke.every((xs) => xs.length === 0 || mean(xs) >= 1)), detail: `in trouble on waking: ${coasts.map((c) => `${c.name} ${nightly(c.woke, 1)}`).join(', ')}` },
     { gate: 'the last night is the hardest', pass: Math.max(...lost) === lost.at(-1), detail: `lost a night: ${lost.map((x) => x.toFixed(2)).join(' ')}` },
-    { gate: 'nights last 50 to 110 seconds on every coast', pass: long.every(({ seconds }) => rank(seconds, 0.05) >= 50 && rank(seconds, 0.95) <= 110), detail: `nine in ten: ${long.map(({ name, seconds }) => `${name} ${rank(seconds, 0.05).toFixed(0)}-${rank(seconds, 0.95).toFixed(0)}`).join(', ')}` },
-    { gate: 'fields pay up to the first day of coast 3', pass: table.every((leg, i) => leg.every((days) => (i < 3 ? days[0]! > 0 : days[0]! < 0) && (i !== 2 || days[1]! < 0))), detail: coasts.map((c) => `${c.name} ${table[c.leg]![c.side]!.join('/')}`).join(', ') },
+    { gate: 'nights last 50 to 110 seconds on every coast, but for the one a derelict sails on', pass: long.every(({ seconds }) => rank(seconds, 0.05) >= 50 && rank(seconds, 0.95) <= 110), detail: `nine in ten: ${long.map(({ name, seconds }) => `${name} ${rank(seconds, 0.05).toFixed(0)}-${rank(seconds, 0.95).toFixed(0)}`).join(', ')}` },
+    { gate: 'fields pay up to the first day of coast 3', pass: table.every((leg, i) => leg.every((days) => (i < 3 ? days[0]! > 0 : days[0]! < 0) && (i !== 2 || days[1]! < 0))), detail: coasts.map((c) => `${c.name} ${table[c.leg]![c.k]!.join('/')}`).join(', ') },
     { gate: 'no one light keeps a coast for all three nights', pass: alone.every((x) => x <= 0.1), detail: `of ${looks.length} years: ${coasts.map((c, i) => `${c.name} ${pct(alone[i]!)}`).join(', ')}` },
     // The strait has one bend and one place that sees round it, so a coast in four is let off.
     { gate: 'on three coasts of four, the first lighthouse stands somewhere else most years', pass: varied >= Math.ceil(coasts.length * 0.75), detail: `the commonest spot and two squares round it, of ${looks.length} years: ${coasts.map((c, i) => `${c.name} ${pct(same[i]!)}`).join(', ')}` },
-    { gate: 'neither coast at a fork is far harder than the other', pass: forks.every((f) => !f.enough || (Math.abs(f.kept) <= FORK.kept + f.slack && Math.abs(f.lost) <= FORK.lost + f.slack)), detail: forks.map((f) => `${f.names[0]} kept ${f.kept < 0 ? '' : '+'}${pct(f.kept)} and lanterns lost ${f.lost < 0 ? '' : '+'}${f.lost.toFixed(2)} against ${f.names[1]}`).join('; ') },
+    { gate: 'no coast is far harder or easier than the others that may stand on its leg', pass: against.every((f) => !f.enough || (Math.abs(f.kept) <= FORK.kept + f.slack && Math.abs(f.lost) <= FORK.lost + f.slack)), detail: against.map((f) => `${f.name} kept ${f.kept < 0 ? '' : '+'}${pct(f.kept)}, lanterns lost ${f.lost < 0 ? '' : '+'}${f.lost.toFixed(2)}`).join('; ') },
     { gate: `no answer is what good keepers give more than ${pct(AGREED)} of the time`, pass: agreed.every((a) => a.calls < FEW || a.first!.part <= AGREED), detail: agreed.map((a) => `${STOPS[a.stop].name}, ${a.calls} calls: ${a.said.map((x) => `${x.id} ${pct(x.part)}`).join(' ')}`).join('; ') },
   ];
 }

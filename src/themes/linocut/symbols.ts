@@ -1,7 +1,7 @@
 // Stamps for everything the keeper builds, and for what the sea keeps. Towers, houses and
 // ships stand upright, as on an old picture map: a lamp's light leaves from its lantern.
 import { CELL, TAU } from '../../game/tuning';
-import type { LensKind, ShipKind } from '../../game/types';
+import type { LensKind, ShipKind, Vec2 } from '../../game/types';
 import type { World } from '../../game/world';
 import type { Field } from '../../render/field';
 import type { Ink } from '../../render/ink';
@@ -36,20 +36,28 @@ const DOME = [-9.5, -6, -5, -13.5, 0, -17, 5, -13.5, 9.5, -6];
 const PAST = 34;
 const RAYS: Readonly<Record<LensKind, readonly [number, number]>> = { standard: [60, 8], twin: [50, 7], long: [84, 6.5] };
 
+/** How far an enlarged tower lifts its lantern, in world units. */
+const lifted = (pen: Pen, base: number): number => Math.min(RISE, base * (pen.stature - 1));
+
+/** Hot cuts bursting from the lantern. */
+export function glow(pen: Pen, { x, y, drop, alpha, lit, time }: Tower): void {
+  if (lit <= 0.02) return;
+  const b = boil(time);
+  pen.stand(x, y - lifted(pen, drop + FOOTING), 0, TALL).alpha(alpha);
+  pen.burst(0, 0, 13, 48, 26, 5.4, INK.yellow, (i) => lit * (0.25 + 0.75 * chance(i * 3 + b)), 1, 0.1);
+  pen.alpha(1).home();
+}
+
 /** By day the hot cuts show where it will point. */
-export function lighthouse(pen: Pen, { x, y, drop, bearing, lens, live, alpha, lit, time }: Tower): void {
+export function lighthouse(pen: Pen, { x, y, drop, bearing, lens, live, alpha, lit }: Tower): void {
   const beams = lens === 'twin' ? 2 : 1;
   const k = TALL * pen.stature;
   const base = drop + FOOTING;
-  const rise = Math.min(RISE, base * (pen.stature - 1));
+  const rise = lifted(pen, base);
   const top = y - rise;
   const foot = (base + rise) / k;
   const tower = [-8, 11, 8, 11, 12.5, foot, -12.5, foot];
   pen.stand(x, top, 0, TALL).alpha(alpha);
-  if (lit > 0.02) {
-    const b = boil(time);
-    pen.burst(0, 0, 13, 48, 26, 5.4, INK.yellow, (i) => lit * (0.25 + 0.75 * chance(i * 3 + b)), 1, 0.1);
-  }
   if (live && lit <= 0.02) {
     const [length, width] = RAYS[lens];
     for (let i = 0; i < beams; i++) {
@@ -114,7 +122,7 @@ export function lighthouse(pen: Pen, { x, y, drop, bearing, lens, live, alpha, l
 /** Rope wound round the tower, and from its lantern a taut line, knotted, that keeps the light from turning. */
 export function lashing(pen: Pen, { x, y, drop, bearing }: Pick<Tower, 'x' | 'y' | 'drop' | 'bearing'>): void {
   const base = drop + FOOTING;
-  const rise = Math.min(RISE, base * (pen.stature - 1));
+  const rise = lifted(pen, base);
   const foot = (base + rise) / (TALL * pen.stature);
   pen.stand(x, y - rise, 0, TALL);
   const rope = (p: readonly number[]): void => {
@@ -198,6 +206,17 @@ export function colza(pen: Pen, x: number, y: number, alpha: number): void {
     for (let k = 0; k < 4; k++) pen.gouge(t + 1, -14 + k * 9.6, t + 6.4, -17.5 + k * 9.6, 2.5, INK.key);
   }
   pen.path([-h, -h + 0.8, h - 0.6, -h, h, h - 0.7, -h + 0.9, h], 2.6, INK.key, 1, 1, true);
+  pen.alpha(1).home();
+}
+
+/** A furrow carried on from the field to the tower's foot, with an ear of the crop at the end of it. */
+export function feed(pen: Pen, f: Vec2, foot: Vec2, alpha: number): void {
+  const a = Math.atan2(foot.y - f.y, foot.x - f.x);
+  const l = Math.hypot(foot.x - f.x, foot.y - f.y);
+  pen.at(f.x, f.y, a).alpha(alpha);
+  pen.path([2, 0, l - 6, 0], 15, INK.key);
+  pen.path([2, 0, l - 6, 0], 8, INK.yellow);
+  for (let t = 5; t < l - 8; t += 9) for (const s of [-1, 1]) pen.gouge(t, 0, t + 7, s * 4.4, 2.6, INK.key);
   pen.alpha(1).home();
 }
 
@@ -286,7 +305,7 @@ export function wreck(pen: Pen, x: number, y: number, scale: number, alpha: numb
   pen.alpha(1).home();
 }
 
-export const HULL_LENGTH: HullLengths = { sloop: 52, packet: 64, freighter: 74 };
+export const HULL_LENGTH: HullLengths = { sloop: 52, packet: 64, freighter: 74, derelict: 74 };
 const SIZE = 1.3;
 
 interface Rig { readonly hull: number[]; readonly sails: readonly number[][]; readonly masts: readonly (readonly [number, number, number])[] }
@@ -306,6 +325,12 @@ const RIGS: Readonly<Record<ShipKind, Rig>> = {
     hull: [-30, -4, -21, 2, 14, 2, 32, -5, 26, 12, -25, 12],
     sails: [[-20, -17, -4, -17, -4, 0, -20, 0], [14, -9, 22, -9, 22, 0, 14, 0]],
     masts: [[9, 1, -24]],
+  },
+  // Bare masts, one of them snapped, and a rag of sail left on a yard that hangs askew.
+  derelict: {
+    hull: [-25, 12, -32, -10, -24, -9, -21, 1, 13, 2.4, 31, -3, 24, 12],
+    sails: [[-19, -26, -6, -23, -8, -13, -10, -16, -13, -7, -16, -16]],
+    masts: [[-10, 1, -36], [9, 2, -20]],
   },
 };
 
@@ -332,6 +357,10 @@ export function vessel(pen: Pen, kind: ShipKind, x: number, y: number, heading: 
       pen.disc(-13 - t * 22, -33 - t * 15 - i, 2.4 + 4.2 * Math.sin(t * Math.PI), INK.main);
     }
   }
+  if (kind === 'derelict') for (const spar of [[-23, -28, 3, -22], [9, -20, 20, -6]]) {
+    pen.path(spar, 7, INK.clear);
+    pen.path(spar, 2.8, lost ? INK.red : INK.main);
+  }
   for (const [mx, a, b] of rig.masts) pen.path([mx, a, mx, b], 2.8, lost ? INK.red : INK.main);
   pen.fill(rig.hull, lost ? INK.red : INK.main);
   for (const p of rig.sails) pen.fill(p, lost ? INK.key : INK.sail);
@@ -346,6 +375,7 @@ export function vessel(pen: Pen, kind: ShipKind, x: number, y: number, heading: 
     const bx = (p[4]! + p[6]!) / 2;
     if (kind !== 'freighter') pen.gouge(bx * 0.7 + p[0]! * 0.3, -5, p[0]! * 0.9 + bx * 0.1, p[1]! * 0.62, 2.2, INK.key);
   }
+  if (kind === 'derelict') for (const rib of [-15, -8, -1, 6, 13]) pen.gouge(rib, 10.5, rib + 1, 2.6, 3.4, INK.key);
   if (kind === 'freighter') for (const wx of [-17, -12, -7]) pen.fill([wx - 1.4, -13, wx + 1.4, -13, wx + 1.4, -9, wx - 1.4, -9], INK.key);
   pen.home();
 }

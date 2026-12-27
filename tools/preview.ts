@@ -1,6 +1,7 @@
 // Draw a chart as a PNG, and print how close danger lies down-current of each lane.
 //   npx vite-node tools/preview.ts <outDir> [mapId ...]
-// Every coast a run may call at is drawn, on both sides of each fork, as one year finds it, under ids such as run-equinox.
+// Every coast a run may call at is drawn on every leg it may stand on, under ids such as run-equinox-4. Turned
+// over it is drawn only when asked for by name: run-equinox-4-across, -down or -round.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
@@ -9,7 +10,8 @@ import { CAMPAIGN, LONG_WATCH } from '../src/game/maps';
 import { inAny } from '../src/game/geometry';
 import { CELL, HULL, PILOT, WORLD_H, WORLD_W } from '../src/game/tuning';
 import { buildWorld, cellCentre, hazardDistance, laneAt, LANE_STEP, worksAt, type World } from '../src/game/world';
-import { everyChart } from './runs';
+import { FLIPS } from '../src/game/flip';
+import { everyStand } from './runs';
 
 type Rgb = readonly [number, number, number];
 
@@ -118,8 +120,8 @@ function draw(w: World): Canvas {
 }
 
 function main(outDir: string, ids: readonly string[]): void {
-  for (const map of [...CAMPAIGN, LONG_WATCH, ...everyChart(1).flat()]) {
-    if (ids.length > 0 && !ids.includes(map.id)) continue;
+  for (const map of [...CAMPAIGN, LONG_WATCH, ...FLIPS.flatMap((flip) => everyStand(flip).flat())]) {
+    if (ids.length > 0 ? !ids.includes(map.id) : (map.flip ?? 'plain') !== 'plain') continue;
     const w = buildWorld(map);
     writeFileSync(join(outDir, `${map.id}.png`), draw(w).png());
     w.lanes.forEach((lane, li) => {

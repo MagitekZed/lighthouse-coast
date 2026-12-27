@@ -20,7 +20,7 @@ const gain = (n: number): string => (n < 0 ? `−${-n}` : `+${n}`);
 export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): LeavingSheet {
   const { session: s } = run;
   const legs = aheadOf(run);
-  const only = legs.length === 1 ? planOf(legs[0]!.coast).chart : null;
+  const only = legs.length === 1 ? planOf(legs[0]!).chart : null;
   const steps: ((told: Readonly<Record<Part, number>>) => void)[] = [];
   /** A line that waits, faint, until its part has been told so many times. */
   const line = <T extends HTMLElement>(el: T, part: Part, nth = 1): T => {
@@ -73,7 +73,7 @@ export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): 
     if (v) go.focus();
   });
   const ahead = line(h('div', { class: 'ahead' }, ...legs.map((leg) => h('div', {}, legSketch(leg), h('span', { class: 'words' },
-    h('strong', {}, planOf(leg.coast).chart.name), ...(only ? [h('span', {}, `By way of ${STOPS[leg.stop!].name}`)] : []))))), 'ahead');
+    h('strong', {}, planOf(leg).chart.name), ...(only ? [h('span', {}, `By way of ${STOPS[leg.stop!].name}`)] : []))))), 'ahead');
   return {
     parts: [
       h('h2', { tabindex: '-1' }, `Farewell to ${s.map.name}`), farewell, books,

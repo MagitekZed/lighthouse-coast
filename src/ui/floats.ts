@@ -10,13 +10,13 @@ import type { Session } from '../game/session';
 import { canFeed, canLight, canUse, lensPrice, refundFor, withOneMore } from '../game/session';
 import { partnersOf } from '../game/light';
 import { fieldYield } from '../game/build';
-import { LENS, TAU, WORLD_H } from '../game/tuning';
+import { TAU, WORLD_H } from '../game/tuning';
 import { cellCentre, cellsOf } from '../game/world';
 import { attr, button, differ, h, show, svg, text, type Part } from './dom';
 import { icon } from './dress';
 import type { Hud } from './hud';
 import { READING, runNote, type RunNote } from './notes';
-import { BUILD_NAME, buoyText, compass, LENS_NAME, LENS_TEXT, mirrorText, pairText, quoteText, rehearsalText, shareText, unlitText } from './words';
+import { BUILD_NAME, buoyText, compass, feedText, fieldText, lampText, LENS_NAME, LENS_TEXT, mirrorText, pairText, quoteText, rehearsalText, shareText, sparesText, unlitText } from './words';
 
 type ToScreen = (p: Vec2) => ScreenPoint;
 interface Boxed extends Part { box(): Box | null }
@@ -101,19 +101,20 @@ const mover = (el: HTMLElement): ((p: Vec2) => void) => {
 
 /** `left`: oil a dawn that a field will send once its coast is left; 0 if it never will be. */
 const what = (s: Readonly<Session>, b: Building, left: number): string => {
-  if (b.kind === 'lamp') return `Turns once every 8 seconds. Burns ${LENS[b.lens].upkeep} oil a night.`;
+  if (b.kind === 'lamp') return lampText(b, s.buildings, s.rules);
   if (b.kind === 'mirror') return mirrorText(s.rules, canFeed(s, b.x, b.y));
   if (b.kind === 'buoy') return buoyText(s.rules, canLight(s, b.x, b.y));
   const gives = `Gives ${fieldYield(s.buildings, b, s.rules)} oil every dawn`;
-  if (s.map.run) return left > 0 ? `${gives} while you are here, and ${left} once you have sailed on.` : `${gives}.`;
+  if (s.map.run) return `${left > 0 ? `${gives} while you are here, and ${left} once you have sailed on.` : `${gives}.`} ${sparesText(b, s.buildings, s.rules)}`;
   return `${gives}. ${s.rules.field.neighbour > 0 ? 'Better beside other fields.' : ''}`;
 };
 
-/** Would a lamp built here make a matched pair, with oil enough to light them all? */
-function matches(s: Readonly<Session>, g: Ghost): boolean {
-  if (s.rules.pairReach === 1 || g.kind !== 'lamp') return false;
+/** What else a gift makes of this one, built here: a matched pair, with oil enough to light them all, or a lamp fed by a field. */
+function besides(s: Readonly<Session>, g: Ghost): string {
+  if (g.quote.refusal || (s.rules.pairReach === 1 && !s.rules.fieldLights)) return '';
   const all = withOneMore(s, g.kind, g.cell, g.facing, g.quote);
-  return partnersOf(all.at(-1)!, all, s.rules).length > 0;
+  const paired = partnersOf(all.at(-1)!, all, s.rules).length > 0;
+  return [paired ? 'Makes a matched pair' : null, feedText(all, s.rules)].filter(Boolean).join('. ');
 }
 
 function leftBy(s: Readonly<Session>, view: Readonly<View>, b: Building): number {
@@ -188,9 +189,9 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
       setBearing(b.kind === 'lamp' ? `Points ${compass(b.facing)} at nightfall` : `Throws light ${compass(b.facing)}`);
       showWays(b.kind === 'lamp' && s.rules.counterTurn);
       for (const w of ways) w.pressed(String(w.counter === Boolean(b.counter)));
-      const match = pairText(b, s.buildings, s.rules);
-      showPair(match !== null);
-      setPair(match ?? '');
+      const more = [fieldText(b, s.buildings, s.rules), pairText(b, s.buildings, s.rules)].filter(Boolean).join(' ');
+      showPair(more !== '');
+      setPair(more);
       const choice = b.kind === 'lamp' && (canUse(s, 'twin') || canUse(s, 'long'));
       showLenses(choice);
       if (choice) {
@@ -278,7 +279,7 @@ function createTag(toScreen: ToScreen, area: () => Box): Boxed {
       refused(String(g.quote.refusal !== null));
       setAfter(!g.forecast || g.quote.refusal || g.kind === 'field' ? ''
         : g.kind === 'mirror' && !canFeed(s, g.x, g.y) ? unlitText(s.rules) : rehearsalText(g.forecast, s.forecast));
-      setMatch(!g.quote.refusal && matches(s, g) ? 'Makes a matched pair' : '');
+      setMatch(besides(s, g));
       const foot = footOf(g, toScreen);
       // A refusal is about the ground; anything else is about the light.
       const p = g.quote.refusal ? foot : toScreen(g);

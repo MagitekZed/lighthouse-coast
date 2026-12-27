@@ -62,11 +62,14 @@ export interface ShipSpec {
   readonly pay: number;
   /** Seconds of light to refloat. */
   readonly refloat: number;
+  /** How long it keeps a course with nothing to guide it, as a share of what is usual. */
+  readonly keeps: number;
 }
 export const SHIP: Readonly<Record<ShipKind, ShipSpec>> = {
-  sloop: { speed: 46, pay: 5, refloat: 2 },
-  packet: { speed: 68, pay: 6, refloat: 2 },
-  freighter: { speed: 34, pay: 10, refloat: 3 },
+  sloop: { speed: 46, pay: 5, refloat: 2, keeps: 1 },
+  packet: { speed: 68, pay: 6, refloat: 2, keeps: 1 },
+  freighter: { speed: 34, pay: 10, refloat: 3, keeps: 1 },
+  derelict: { speed: 34, pay: 0, refloat: 3, keeps: 0.5 },
 };
 
 export const COST: Readonly<Record<BuildKind, number>> = {
@@ -89,8 +92,7 @@ export const MAX_BUOYS = 6;
 export const TIRING_FROM = 5;
 export const TIRING = 0.3;
 /** Watch Island: first night index with a new shoal, and with two a night. */
-export const SHOALS_FROM = 3;
-export const SHOALS_DOUBLE = 9;
+export const SHOALS = { from: 3, twice: 9 };
 export const MAX_SHOALS = 28;
 
 /** The Long Watch, a run up four coasts. The coasts themselves are tuned in maps/run.ts. */
@@ -109,7 +111,7 @@ export const RUN = {
   /** What the last dawn brings all sails on. This is the most that does of the oil kept back before it. */
   carry: 20,
   /** Paid on leaving: for keeping the coast at all, for each ship home without a scrape, for each lantern lit. */
-  commission: { kept: 35, clean: 1, lantern: 5 },
+  commission: { kept: 30, clean: 1, lantern: 5 },
   /** Oil a dawn from the first `full` fields on a coast and from the rest: while there, and once left behind. `growers` is for the first of those left behind, once the crew know how. */
   field: { full: 3, here: { first: 4, rest: 3 }, left: { first: 2, rest: 1 }, growers: 3 },
   /** How far each night's tide may swing either side of what the coast asks for, degrees. */
@@ -128,6 +130,8 @@ export const STOP = {
   sell: 2 / 3,
   dress: { costs: 1 / 3, adds: 1 / 2 },
   row: { costs: 15, sends: 9, dawns: 2 },
+  /** The Rich Ship: what she pays to be lit in, and what is found where she was not. */
+  rich: { guide: 10, still: 24 },
 } as const;
 
 /** What a crew learns its trades from: how many must stand when a coast is left. */
@@ -145,6 +149,8 @@ export const GIFT = {
   heldReach: 2,
   /** First hand free, seconds. */
   freeHold: 3,
+  /** Field lights: how much further round a lamp that burns nothing may have to swing, and still be the better one to take. */
+  thrifty: 0.7,
   /** What both gifts of mirrors do for every mirror. */
   mirrorReach: 2,
   mirrorCost: 6,
@@ -158,6 +164,12 @@ export const GIFT = {
   scraped: 2,
   /** One great light: further than the chart is wide from corner to corner, in any weather. */
   greatReach: 1900,
+  /** Two hands: seconds a lamp stays on its ship once let go. */
+  linger: 5,
+  /** Harbour horn: how far from the harbour it is heard. */
+  horn: 250,
+  /** Siren coast: how many times over ships pay, and how much harder the water runs. */
+  siren: { pay: 2, current: 4 / 3 },
 } as const;
 
 /** Transition lengths, seconds. */

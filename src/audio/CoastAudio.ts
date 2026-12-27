@@ -14,7 +14,7 @@ import {
   BEAT, crossNotes, GRID, handPassed, holdNotes, homeNotes, lampNote, panAt, pentatonic, quantise,
 } from './theory';
 import {
-  buoyBell, click, glass, holdTone, horn, knell, knock, mellow, pulse, rope, wash, wokenBell, type HoldTone,
+  adrift, buoyBell, click, glass, harbourHorn, holdTone, horn, knell, knock, mellow, pulse, rope, wash, wokenBell, type HoldTone,
 } from './voices';
 
 const LOOKAHEAD = 0.25;
@@ -142,6 +142,9 @@ export class CoastAudio implements IAudio {
 
   private happen(g: Graph, now: number, t: number, e: SimEvent, session: Readonly<Session>): void {
     switch (e.type) {
+      case 'spawn':
+        if (session.night?.ships.find((s) => s.id === e.ship)?.kind === 'derelict') adrift(g, t, panAt(e.x), [...homeNotes(1)].reverse());
+        break;
       case 'aground':
         // Joins the call already repeating, unless there has been none for a while.
         this.hornAt = Math.min(Math.max(t, this.hornAt - HORN_EVERY + 1.5), this.hornAt || Infinity);
@@ -167,6 +170,17 @@ export class CoastAudio implements IAudio {
         break;
       case 'lash':
         rope(g, now, panAt(session.buildings.find((b) => b.id === e.emitter)?.x ?? 0));
+        break;
+      case 'mind': {
+        // The lamp says its own note again, and the one above it, as it is left to itself.
+        const ship = session.night?.ships.find((s) => s.id === e.ship);
+        const note = lampNote(orderOf(session.buildings, e.emitter), ship?.lane ?? 0);
+        glass(g, t, note, panAt(ship?.x ?? 0), 0.08);
+        glass(g, t + GRID * 3, note + 12, panAt(ship?.x ?? 0), 0.05);
+        break;
+      }
+      case 'horn':
+        harbourHorn(g, t, panAt(session.world.harbour.x));
         break;
       case 'crossed': {
         const lamps = session.night?.ships.find((s) => s.id === e.ship)?.lamps;

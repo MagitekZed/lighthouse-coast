@@ -5,12 +5,16 @@ import { json } from '../game/testkit';
 import { place, saveSession, setFacing, takeBoon, type Session } from '../game/session';
 import type { GiftId } from '../game/gifts';
 import { CELL, COLS, ROWS, TAU } from '../game/tuning';
-import type { Building } from '../game/types';
+import type { Building, Emitter } from '../game/types';
+import { lineOfSight } from '../game/geometry';
+import { makeShip } from '../game/ships';
 import { CAMPAIGN } from '../game/maps';
 import { Controller } from './controller';
 import type { Dresser } from './dresser';
 import { loadRun, openSlots } from './save';
+import { letterFor, pageFor } from './story';
 import { choicesOf, crewOf, legOf, newRun, saveRun } from '../game/run';
+import { rng } from '../game/rng';
 import type { ChoiceId } from '../game/stops';
 import type { IAudio, IRenderer, IUi } from './view';
 
@@ -28,6 +32,8 @@ const mount = {
 };
 
 beforeEach(() => {
+  // Runs draw their year from it, and a test should fail every time or never.
+  vi.spyOn(Math, 'random').mockImplementation(rng(7));
   disk.clear();
   heard.length = 0;
   page.clear();
@@ -48,7 +54,7 @@ beforeEach(() => {
   vi.stubGlobal('HTMLInputElement', class {});
   vi.stubGlobal('HTMLButtonElement', class {});
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 /** A fresh visit to the page. */
 function visit(): Controller {
@@ -99,7 +105,7 @@ function onward(c: Controller, i = 0, answer: ChoiceId | null = null): void {
   c.actions.sailOn();
   if (run(c).stage !== 'stop') return;
   wait(c);
-  c.actions.chooseAnswer(answer ?? choicesOf(run(c)).at(-1)!.choice);
+  c.actions.chooseAnswer(answer ?? choicesOf(run(c)).find((x) => ['watch', 'guide', 'pass'].includes(x.choice))!.choice);
   c.actions.answer();
 }
 /** On to the last dawn of the coast in hand, whatever becomes of its ships. */
@@ -130,7 +136,7 @@ describe('a run in the controller', () => {
     c.actions.lightLamps();
     c.advance(20);
     page.get('pagehide')!({});
-    const slot = 'lighthouse-coast:4:run:3';
+    const slot = 'lighthouse-coast:4:run:4';
     const good = disk.get(slot)!;
     expect(kept()).not.toBeNull();
     const damage = (harm: (d: ReturnType<typeof JSON.parse>) => void): void => {
@@ -151,6 +157,8 @@ describe('a run in the controller', () => {
     damage((d) => { delete d.woken; });
     damage((d) => { d.ways[2][1].stop = 'tavern'; });
     damage((d) => { d.ways[3][0].coast = 'atlantis'; });
+    damage((d) => { d.ways[2][0].flip = 'sideways'; });
+    damage((d) => { d.ways[3][0].leg = 0; });
     damage((d) => { delete d.ways[3][0].nights[2].ships[0].kind; });
     damage((d) => { d.ways[3][0].nights[2].ships[0].count = null; });
     // With a Dream in hand the morning has to be one that can be woken to.
@@ -175,13 +183,15 @@ describe('a run in the controller', () => {
     damage((d) => { d.session.gifts = [{ id: 'patron', night: 0 }]; });
     damage((d) => { d.session.boons = ['toString']; });
     damage((d) => { d.session.boons = ['lash', 'free', 'hall']; });
-    for (const field of ['reach', 'grasp', 'free', 'ember', 'spin']) damage((d) => { delete d.session.night.emitters[0][field]; });
+    for (const field of ['reach', 'grasp', 'free', 'fed', 'ember', 'spin']) damage((d) => { delete d.session.night.emitters[0][field]; });
     damage((d) => { d.session.night.emitters = []; });
     damage((d) => { delete d.session.night.bells; });
     damage((d) => { d.session.night.bells = [{ x: 1, y: 1, awake: 0 }]; });
     damage((d) => { d.session.night.lashed = { emitter: 999, target: { x: 1, y: 1 } }; });
     damage((d) => { d.session.night.lashed = { emitter: d.session.night.emitters[0].id, target: { x: null, y: 1 } }; });
     damage((d) => { delete d.session.night.lashed; });
+    damage((d) => { delete d.session.night.minding; });
+    damage((d) => { d.session.night.minding = { emitter: d.session.night.emitters[0].id, ship: 1, target: { x: 1, y: 1 }, left: null }; });
   });
 
   it('comes back to the very moment of the night it was closed on, paused', () => {
@@ -431,7 +441,7 @@ describe('a run in the controller', () => {
         const r = newRun(seed);
         const road = r.ways[1]!.findIndex((l) => l.stop === 'slack');
         if (road < 0) continue;
-        disk.set('lighthouse-coast:4:run:3', JSON.stringify(saveRun(r)));
+        disk.set('lighthouse-coast:4:run:4', JSON.stringify(saveRun(r)));
         const c = visit();
         setOut(c);
         keepCoast(c);
@@ -703,6 +713,78 @@ describe('a run in the controller', () => {
     });
   });
 
+  describe('with two hands', () => {
+    /** A night with that gift and two lamps, and a place that both can reach wherever they have been put. */
+    function night() {
+      const c = visit();
+      begin(c);
+      const s = c.current;
+      s.boons = ['two'];
+      choose(c);
+      s.oil = 500;
+      for (let k = 300, n = 0; k < COLS * ROWS && n < 2; k++) if (place(s, 'lamp', { col: k % COLS, row: Math.floor(k / COLS) }, 1)) n++;
+      s.lives = 99;
+      c.actions.lightLamps();
+      c.advance(5);
+      const n = s.night!;
+      const [one, two] = n.emitters as [Emitter, Emitter];
+      return { c, s, n, lit: { x: (one.x + two.x) / 2, y: one.y + 150 } };
+    }
+
+    it('leaves the lamp on the ship when the press ends, and the next press takes another', () => {
+      const { c, s, n, lit } = night();
+      Object.assign(n.ships[0] ?? n.ships[n.ships.push(makeShip(s.world, 900, 'sloop', 0)) - 1]!, { state: 'aground', groundT: 0, ...lit });
+      const ship = n.ships[0]!;
+      mouse('pointerdown', lit.x, lit.y);
+      c.advance(1.5);
+      const first = n.hold!.emitter;
+      mouse('pointerup', lit.x, lit.y);
+      c.advance(0.1);
+      expect(n.hold).toBeNull();
+      expect(n.minding).toMatchObject({ emitter: first, ship: ship.id });
+      // Open water off to one side that no ridge hides from the other lamp.
+      const other = n.emitters.find((e) => e.id !== first)!;
+      const aside = [-250, 250].flatMap((x) => [20, 80, -40].map((y) => ({ x: lit.x + x, y: lit.y + y })))
+        .find((p) => Math.hypot(p.x - other.x, p.y - other.y) < other.grasp && lineOfSight(other.x, other.y, p.x, p.y, s.world.occluders))!;
+      mouse('pointerdown', aside.x, aside.y);
+      expect(n.hold!.emitter).not.toBe(first);
+      expect(n.minding).not.toBeNull();
+    });
+
+    it('goes on to another ship with the next press of Space, and back to the first only where F leads or there is no other', () => {
+      const { c, s, n, lit } = night();
+      const aground = (id: number, dx: number) => ({
+        ...makeShip(s.world, id, 'sloop', 0), state: 'aground' as const, groundT: 902 - id, x: lit.x + dx, y: lit.y,
+      });
+      // Three ships, the first in the worst trouble.
+      n.ships = [aground(900, 0), aground(901, 60), aground(902, -60)];
+      const press = (seconds = 0.4): void => { key(' '); c.advance(seconds); page.get('keyup')!({ code: 'Space' }); };
+      const inHand = (): number => n.ships.find((x) => x.x === n.hold!.target.x)!.id;
+      press();
+      expect(n.minding!.ship).toBe(900);
+      key(' ');
+      expect([inHand(), n.minding!.ship]).toEqual([901, 900]);
+      page.get('keyup')!({ code: 'Space' });
+      // Whoever is looked after comes last, however bad her trouble.
+      key('f');
+      key(' ');
+      expect([inHand(), n.minding!.ship]).toEqual([902, 900]);
+      page.get('keyup')!({ code: 'Space' });
+      // With only two of them she is the next after the other.
+      n.ships.pop();
+      key('f');
+      key('f');
+      key(' ');
+      expect([inHand(), n.minding]).toEqual([900, null]);
+      page.get('keyup')!({ code: 'Space' });
+      // Alone, she is the only one to come back to.
+      n.ships.splice(1);
+      press();
+      key(' ');
+      expect(inHand()).toBe(900);
+    });
+  });
+
   it('finds the match for a pair, by the button and by the hand, and only with that gift', () => {
     const second = (...ids: GiftId[]): { c: Controller; s: Session; b: Building; match: number } => {
       disk.clear();
@@ -782,6 +864,7 @@ describe('a run in the controller', () => {
   it('clears away a run from an earlier make of the game', () => {
     disk.set('lighthouse-coast:4:run', '{"seed":1}');
     disk.set('lighthouse-coast:4:run:2', '{"seed":1}');
+    disk.set('lighthouse-coast:4:run:3', '{"seed":1}');
     expect(visit().view.run).toBeNull();
     expect([...disk.keys()]).toEqual([]);
   });
@@ -842,15 +925,112 @@ describe('a run in the controller', () => {
     });
   });
 
+  describe('along the campaign', () => {
+    const [first, second] = CAMPAIGN as unknown as [typeof CAMPAIGN[number], typeof CAMPAIGN[number]];
+    const last = CAMPAIGN.at(-1)!;
+    /** Put away what is being read, once it has been there long enough. */
+    const putAway = (c: Controller): void => { wait(c); c.actions.putAway(); };
+    function win(c: Controller): void {
+      for (let i = 0; i < c.current.map.nights.length; i++) {
+        c.current.lives = 50;
+        wait(c);
+        c.actions.lightLamps();
+        c.advance(400);
+        if (c.current.phase === 'dawn') c.actions.beginDay();
+        c.advance(0.02);
+      }
+      expect(c.current.phase).toBe('won');
+    }
+
+    it('holds a new coast still until its letter has been put away, and gives each letter once', () => {
+      const c = visit();
+      c.actions.playMap(first);
+      expect(c.view.reading).toBe(letterFor(first.id));
+      const { clock } = c.current;
+      const frame = (dt: number): void => (c as unknown as { frame(dt: number): void }).frame(dt);
+      for (let i = 0; i < 60; i++) frame(0.05);
+      expect(c.current.clock).toBe(clock);
+      putAway(c);
+      expect(c.view.reading).toBeNull();
+      expect(progress().told).toEqual([letterFor(first.id)!.id]);
+      frame(0.05);
+      expect(c.current.clock).toBeGreaterThan(clock);
+      c.actions.openCharts();
+      c.actions.playMap(first);
+      expect(c.view.reading).toBeNull();
+    });
+
+    it('gives the page of a coast that is kept, and then the letter for the next, and a double press skips neither', () => {
+      const c = visit();
+      c.actions.playMap(first);
+      putAway(c);
+      win(c);
+      expect(c.view.reading).toBeNull();
+      c.actions.playMap(second);
+      expect([c.view.reading, c.current.map.id]).toEqual([pageFor(first.id), first.id]);
+      c.actions.putAway();
+      expect(c.view.reading).toBe(pageFor(first.id));
+      putAway(c);
+      expect([c.view.reading, c.current.map.id]).toEqual([letterFor(second.id), second.id]);
+      c.actions.putAway();
+      expect(c.view.reading).toBe(letterFor(second.id));
+      putAway(c);
+      expect(c.view.reading).toBeNull();
+    });
+
+    it('gives the last page before The Long Watch, which has no letters of its own', () => {
+      const c = visit();
+      c.actions.playMap(last);
+      putAway(c);
+      win(c);
+      c.actions.openWatch();
+      expect([c.view.reading, c.view.screen]).toEqual([pageFor(last.id), 'play']);
+      putAway(c);
+      expect([c.view.reading, c.view.screen]).toEqual([null, 'watch']);
+      setOut(c);
+      expect(c.view.reading).toBeNull();
+      keepCoast(c);
+      c.actions.leaveCoast();
+      c.actions.openCharts();
+      expect(c.view.reading).toBeNull();
+    });
+
+    it('still gives a page that was never read when the next coast is opened', () => {
+      const c = visit();
+      c.actions.playMap(first);
+      putAway(c);
+      win(c);
+      const again = visit();
+      again.actions.playMap(second);
+      expect(again.view.reading).toBe(pageFor(first.id));
+      putAway(again);
+      expect(again.view.reading).toBe(letterFor(second.id));
+    });
+
+    it('puts a letter away with Enter or Escape, but not with a key held down', () => {
+      const c = visit();
+      c.actions.playMap(first);
+      wait(c);
+      key('Enter', { repeat: true });
+      expect(c.view.reading).not.toBeNull();
+      key('Enter');
+      expect(c.view.reading).toBeNull();
+      c.actions.playMap(second);
+      wait(c);
+      key('Escape');
+      expect([c.view.reading, c.view.paused]).toEqual([null, false]);
+    });
+  });
+
   it('starts clean from a damaged slot', () => {
     const c = visit();
     setOut(c);
-    const good = JSON.parse(disk.get('lighthouse-coast:4:run:3')!);
+    const good = JSON.parse(disk.get('lighthouse-coast:4:run:4')!);
     for (const bad of ['', '{', '5', '[]', '{}', 'null', JSON.stringify({ ...good, leg: 9 }), JSON.stringify({ ...good, accounts: 3 }),
       JSON.stringify({ ...good, session: { ...good.session, oil: null } }), JSON.stringify({ ...good, session: { ...good.session, phase: 'night', night: null } }),
       JSON.stringify({ ...good, ways: [] }), JSON.stringify({ ...good, session: null }),
       JSON.stringify({ ...good, ways: good.ways.map((ls: object[], i: number) => (i === 2 ? ls.map((l) => ({ ...l, lanes: 'x' })) : ls)) })]) {
-      disk.set('lighthouse-coast:4:run:3', bad);
+      disk.set('lighthouse-coast:4:run:4', bad);
       const d = visit();
       expect(d.view.run).toBeNull();
       setOut(d);

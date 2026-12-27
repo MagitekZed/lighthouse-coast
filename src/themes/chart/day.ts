@@ -5,6 +5,7 @@ import { BUOY_RADIUS, CELL, TAU } from '../../game/tuning';
 import type { Vec2 } from '../../game/types';
 import type { LanePath, World } from '../../game/world';
 import { stops, visibility } from '../../render/beams';
+import { ringOnSheet, type Call } from '../../render/lay';
 import { arcPoints, type Pen } from '../../render/Pen';
 import { laneArrows, type LanePlan, type PlannedLight, type Rehearsal } from '../../render/plan';
 import type { Route } from '../../render/print';
@@ -80,8 +81,26 @@ export function earshot(wash: Pen, pen: Pen, x: number, y: number, woken: number
   if (woken > 0) pen.dash(arcPoints(x, y, woken, 0, TAU), 1.5, INK.magenta, 7, 5, 0.75);
 }
 
+/** The limit of audibility, as a dashed ring. When the horn sounds, a ring goes out to it and it brightens. */
+export function horn(pen: Pen, { x, y }: Vec2, earshot: number, { out, loud }: Call): void {
+  const k = pen.stature;
+  for (const p of ringOnSheet(x, y, earshot)) {
+    pen.dash(p, 1.5 * k, INK.magenta, 9 * k, 5 * k, 0.75);
+    if (loud > 0) pen.path(p, (1.5 + 2.2 * loud) * k, INK.main, loud);
+  }
+  if (out === null) return;
+  for (const [back, width] of [[0, 2.6], [16, 1.6], [30, 1]] as const) {
+    const r = earshot * out - back;
+    if (r > 30) for (const p of ringOnSheet(x, y, r)) pen.path(p, width * k, INK.main, 0.95 - 0.4 * out);
+  }
+}
+
 export const spot = (pen: Pen, x: number, y: number, water: boolean): void =>
   pen.disc(x, y, water ? 1.6 : 2.3, INK.magenta, water ? 0.4 : 0.6);
+
+/** Pencilled round, as a correction to the chart. */
+export const risen = (pen: Pen, x: number, y: number, r: number): void =>
+  pen.dash(arcPoints(x, y, r + 11 * pen.stature, 0, TAU), 2 * pen.stature, INK.magenta, 6, 4);
 
 const HANDLE = 70;
 /** Drawn at its usual size, or larger where the chart is small. */

@@ -1,8 +1,8 @@
 // What a ship can steer by at one moment: the light that falls on it and the bells it can hear.
 // The night, the forecast and the bots looking ahead all ask here, and what a ship makes of the
 // answer is `nextFix` in ships.ts, so none of them can disagree with the others.
-import type { Bell, Building, Edge, Emitter, Ship } from './types';
-import { BUOY_RADIUS, GIFT } from './tuning';
+import type { Bell, Building, Edge, Emitter, Ship, Vec2 } from './types';
+import { BUOY_RADIUS, GIFT, PERIOD } from './tuning';
 import { isFaint, isLive, litBy, packBeams, updateMirrors, type Beams } from './light';
 import { RULES, type Rules } from './rules';
 import { takeBearings } from './ships';
@@ -16,6 +16,8 @@ export interface Signals {
   readonly dt: number;
   /** Where cross bearings count: by place in the list of emitters, the id of each lamp and 0 for a mirror. */
   readonly lamps: readonly number[] | null;
+  /** The harbour, and how far its horn carries, in the one step of a turn at which it sounds. */
+  readonly horn: (Vec2 & { readonly far: number }) | null;
 }
 
 export const bellsOf = (buildings: readonly Building[]): Bell[] =>
@@ -24,13 +26,20 @@ export const bellsOf = (buildings: readonly Building[]): Bell[] =>
 /** How far off a bell is heard now. */
 export const earshotOf = (bell: Pick<Bell, 'awake'>): number => (bell.awake > 0 ? BUOY_RADIUS * GIFT.wokenReach : BUOY_RADIUS);
 
+/** Does the harbour's horn sound in this step? Once every turn, as the lamps come round to where they faced at nightfall. */
+export function hornSounds(t: number, dt: number): boolean {
+  // Half a step either side, for `t` is a long sum and seldom exact.
+  const off = t - PERIOD * Math.round(t / PERIOD);
+  return off >= -dt / 2 && off < dt / 2;
+}
+
 /**
  * Every signal on the coast, once the lamps point where they should. `near` may leave out the
- * ridges that could never come between an emitter and a ship within its reach.
+ * ridges that could never come between an emitter and a ship within its reach. `t` is the time of night.
  */
 export function signalsNow(
   w: World, emitters: readonly Emitter[], bells: readonly Bell[], dt: number, rules: Rules = RULES,
-  near: (e: Emitter) => readonly Edge[] = () => w.occluders,
+  near: (e: Emitter) => readonly Edge[] = () => w.occluders, t = NaN,
 ): Signals {
   updateMirrors(emitters, w.occluders, dt, rules);
   const beams = packBeams(emitters, near, isLive);
@@ -41,6 +50,7 @@ export function signalsNow(
     // The forecast keeps a whole turn of these side by side.
     bells: rules.wakes > 0 ? bells.map((b) => ({ ...b })) : bells,
     lamps: rules.crossFix > 1 ? emitters.map((e) => (e.kind === 'lamp' ? e.id : 0)) : null,
+    horn: rules.horn > 0 && hornSounds(t, dt) ? { ...w.harbour, far: rules.horn } : null,
   };
 }
 
@@ -53,4 +63,5 @@ export function tell(now: Signals, ship: Ship, by?: number[]): void {
   ship.lit = (now.faint !== null && litBy(now.faint, ship.x, ship.y, by)) || live;
   ship.faint = ship.lit && !live;
   ship.heard = now.bells.some((b) => (b.x - ship.x) ** 2 + (b.y - ship.y) ** 2 <= earshotOf(b) ** 2);
+  ship.called = now.horn !== null && Math.hypot(now.horn.x - ship.x, now.horn.y - ship.y) <= now.horn.far;
 }

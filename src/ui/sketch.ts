@@ -2,20 +2,22 @@
 // of the theme's; its CSS colours the rest.
 import type { Session } from '../game/session';
 import type { MapDef, Polygon, Vec2 } from '../game/types';
-import { naturalise, smoothPath } from '../game/geometry';
+import { smoothPath } from '../game/geometry';
 import { shineAmong } from '../game/light';
 import { TAU, WORLD_H, WORLD_W } from '../game/tuning';
+import { outlinesOf } from '../game/world';
 import { beamAngles, visibility } from '../render/beams';
 import { svg } from './dom';
 import { icon, sketchSea } from './dress';
 
 const poly = (p: readonly Vec2[]): string => `M${p.map((q) => `${q.x.toFixed(0)} ${q.y.toFixed(0)}`).join('L')}`;
-const outline = (ps: readonly Polygon[], k: number): string => ps.map((p) => `${poly(naturalise(p, k, WORLD_W, WORLD_H))}Z`).join('');
+const outline = (ps: readonly Polygon[]): string => ps.map((p) => `${poly(p)}Z`).join('');
 
-export function sketch(map: MapDef, cls = 'sketch'): SVGSVGElement {
-  const el = svg(`0 0 ${WORLD_W} ${WORLD_H}`, `<g class="sea">${sketchSea()}</g><path class="land" d="${outline(map.land, 0.42)}"/>`
+export function sketch(map: Pick<MapDef, 'land' | 'ridges' | 'meadows' | 'lanes' | 'reefs' | 'flip'>, cls = 'sketch'): SVGSVGElement {
+  const { land, ridges } = outlinesOf(map);
+  const el = svg(`0 0 ${WORLD_W} ${WORLD_H}`, `<g class="sea">${sketchSea()}</g><path class="land" d="${outline(land)}"/>`
     + '<g class="lights"></g>'
-    + `<path class="ridge" d="${outline(map.ridges, 0.3)}"/>`
+    + `<path class="ridge" d="${outline(ridges)}"/>`
     + map.lanes.map((l) => `<path class="lane" d="${poly(smoothPath(l.points))}"/>`).join('')
     + map.reefs.map((r) => `<circle class="reef" cx="${r.x}" cy="${r.y}" r="${r.r}"/>`).join(''), cls);
   el.setAttribute('preserveAspectRatio', 'xMidYMid slice');

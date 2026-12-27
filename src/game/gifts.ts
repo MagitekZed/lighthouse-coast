@@ -7,7 +7,7 @@ import { rulesOf, type Rules } from './rules';
 import { withTrade } from './crew';
 import { boonRules, BOONS, type BoonId } from './endless';
 
-export type GiftId = 'bearings' | 'pair' | 'counter' | 'glass' | 'lash' | 'free' | 'hall' | 'afterglow' | 'bells' | 'blind' | 'luck' | 'great';
+export type GiftId = 'bearings' | 'pair' | 'counter' | 'fields' | 'glass' | 'lash' | 'free' | 'two' | 'hall' | 'afterglow' | 'bells' | 'horn' | 'blind' | 'luck' | 'siren' | 'great';
 /** Which way of keeping a coast it favours. */
 export type Family = 'clockwork' | 'hand' | 'mirrors' | 'bargain';
 
@@ -33,6 +33,10 @@ export const GIFTS: Readonly<Record<GiftId, GiftDef>> = {
     name: 'Counter-turn', family: 'clockwork', rules: { counterTurn: true },
     text: 'By day you may set any lamp to turn the other way.',
   },
+  fields: {
+    name: 'Field lights', family: 'clockwork', rules: { fieldLights: true },
+    text: 'A lighthouse beside a colza field burns no oil, not even while you hold it.',
+  },
   glass: {
     name: 'Burning glass', family: 'hand', rules: { heldReach: GIFT.heldReach },
     text: 'A lamp reaches twice as far while you hold it.',
@@ -44,6 +48,10 @@ export const GIFTS: Readonly<Record<GiftId, GiftDef>> = {
   free: {
     name: 'First hand free', family: 'hand', rules: { freeHold: GIFT.freeHold },
     text: `The first ${GIFT.freeHold} seconds of a hold burn no oil. A lamp must fall back into step before it gives them again.`,
+  },
+  two: {
+    name: 'Two hands', family: 'hand', rules: { linger: GIFT.linger },
+    text: `A lamp you let go of stays on the ship it was lighting for ${GIFT.linger} seconds, for no oil, as far as it reaches by itself. One at a time.`,
   },
   hall: {
     name: 'Hall of mirrors', family: 'mirrors', rules: { chain: true, mirrorReach: GIFT.mirrorReach }, cost: { mirror: GIFT.mirrorCost },
@@ -57,6 +65,10 @@ export const GIFTS: Readonly<Record<GiftId, GiftDef>> = {
     name: 'Woken bells', family: 'mirrors', rules: { wakes: GIFT.wakes },
     text: `A bell buoy struck by light is heard twice as far for ${GIFT.wakes} seconds.`,
   },
+  horn: {
+    name: 'Harbour horn', family: 'mirrors', rules: { horn: GIFT.horn },
+    text: 'Once every turn the harbour sounds a horn, and every ship within earshot of it knows her course again, in fog too.',
+  },
   blind: {
     name: 'Blind chart', family: 'bargain', rules: { lampReach: GIFT.blindReach, blind: true },
     text: 'Every lamp reaches a third further, but the chart no longer shows where ships will strike, or how many.',
@@ -64,6 +76,10 @@ export const GIFTS: Readonly<Record<GiftId, GiftDef>> = {
   luck: {
     name: 'Wreckers\' luck', family: 'bargain', rules: { scraped: GIFT.scraped },
     text: 'A ship pulled off the rocks pays double, not half.',
+  },
+  siren: {
+    name: 'Siren coast', family: 'bargain', rules: { payTimes: GIFT.siren.pay, current: GIFT.siren.current },
+    text: 'Ships pay double, but the current runs a third stronger.',
   },
   great: {
     name: 'One great light', family: 'bargain', rules: { greatLight: true },
@@ -79,10 +95,11 @@ export interface Taken {
 }
 
 /**
- * Gifts the great light would make useless or that would leave it nothing to give, and the rope, with
- * which one touch at nightfall would lay its beam along a whole lane and leave the night nothing to ask.
+ * Gifts the great light would make useless or that would leave it nothing to give, and two that would
+ * leave the night nothing to ask: the rope, with which one touch at nightfall would lay its beam along a
+ * whole lane, and the field beside it, which would let it be held from dusk to dawn over the whole chart.
  */
-const SPOILED: readonly GiftId[] = ['bearings', 'pair', 'glass', 'blind', 'lash'];
+const SPOILED: readonly GiftId[] = ['bearings', 'pair', 'glass', 'blind', 'lash', 'fields'];
 const clash = (a: GiftId, b: GiftId): boolean => (a === 'great' && SPOILED.includes(b)) || (b === 'great' && SPOILED.includes(a));
 
 export const withGift = (r: Rules, id: GiftId): Rules => ({ ...r, ...GIFTS[id].rules, cost: { ...r.cost, ...GIFTS[id].cost } });

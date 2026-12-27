@@ -4,7 +4,7 @@ import { LANDFALL, type Progress, type View } from '../app/view';
 import type { Session } from '../game/session';
 import type { Building, HintDef } from '../game/types';
 import { RUN_LEGS } from '../game/maps/run';
-import { CREW, RUN } from '../game/tuning';
+import { CREW, GIFT, RUN } from '../game/tuning';
 import { inWords, UNSAVED } from './words';
 
 export interface RunNote extends HintDef {
@@ -38,14 +38,24 @@ export const RUN_NOTES: readonly RunNote[] = [
     due: (s) => s.rules.lash && (s.night?.held ?? 0) > 0,
   },
   {
+    id: 'two', night: 0, when: 'night', pin: false,
+    text: `Let go while your light is on a ship, and the lamp stays on it for ${GIFT.linger} seconds, as far as it reaches by itself. The ring round the ship runs down as they pass. Your hand is free for another.`,
+    due: (s) => s.rules.linger > 0 && (s.night?.held ?? 0) > 0,
+  },
+  {
     id: 'counter', night: 0, when: 'day', pin: false,
-    text: 'Choose on this card which way round the lighthouse turns. A beam that sweeps the way a ship is sailing stays on it longer.',
+    text: 'Choose on this card which way round the lighthouse turns. A beam that sweeps to meet a ship comes round to it sooner.',
     due: (s, view) => s.rules.counterTurn && chosen(s, view)?.kind === 'lamp',
   },
   {
     id: 'pair', night: 0, when: 'day',
     text: 'Two lighthouses that face exactly opposite ways at nightfall are a matched pair, and each reaches a third further all night.',
     due: (s, view) => s.rules.pairReach > 1 && view.tool === 'lamp',
+  },
+  {
+    id: 'beside', night: 0, when: 'day',
+    text: 'A lighthouse that touches a field, even at a corner, burns no oil, by itself or in your hand.',
+    due: (s, view) => s.rules.fieldLights && (view.tool === 'lamp' || view.tool === 'field'),
   },
   {
     id: 'mirror', night: 0, when: 'day',
@@ -96,6 +106,11 @@ export const RUN_NOTES: readonly RunNote[] = [
     id: 'blind', night: 0, when: 'day',
     text: 'No marks will show where ships strike. A ship that loses the light drifts with the tide, so look for the rocks that lie that way.',
     due: (s) => s.rules.blind,
+  },
+  {
+    id: 'horn', night: 0, when: 'day',
+    text: 'Once every turn the harbour sounds its horn, and the ships inside the ring round it know their course again.',
+    due: (s) => s.rules.horn > 0,
   },
 ];
 

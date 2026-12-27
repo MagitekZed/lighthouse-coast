@@ -5,7 +5,7 @@ import { harvest } from '../src/game/build';
 import type { GiftId } from '../src/game/gifts';
 import { RUN_LEGS } from '../src/game/maps/run';
 import { aheadOf, chartOf, choicesOf, legOf, sentBy, totalOf, type Run } from '../src/game/run';
-import { lightLamps, newSession, quoteAt, type Session } from '../src/game/session';
+import { lightLamps, newSession, quoteAt, type NightReport, type Session } from '../src/game/session';
 import { settle, type Choice, type ChoiceId } from '../src/game/stops';
 import { COLS, RUN, STOP } from '../src/game/tuning';
 import { Hand, plant, staked, work, type Bot } from './bots';
@@ -48,6 +48,12 @@ export const cheapestField = (s: Session): number =>
   Math.min(...[...s.world.meadowCells].map((k) => quoteAt(s, 'field', { col: k % COLS, row: Math.floor(k / COLS) }))
     .filter((q) => q.refusal === null || q.refusal === 'oil').map((q) => q.cost));
 
+/** What the next fields here would bring, one by one, as many as are ever worth planting. */
+const cropsOf = (s: Session): number[] => {
+  const n = fieldsOf(s.buildings).length;
+  return Array.from({ length: Math.max(0, RUN.field.full - n) }, (_, i) => brings(s, n + i));
+};
+
 /** Plant while it pays, up to `most` on this coast, and never below `keep` oil. */
 function sow(s: Session, keep: number, most: number): void {
   for (;;) {
@@ -71,6 +77,8 @@ export interface Watch {
   readonly touched: number;
   readonly held: number;
   readonly seconds: number;
+  /** What became of the derelict, if one sailed. */
+  readonly derelict: NightReport['derelict'];
 }
 export interface Habits {
   readonly thrift: number;
@@ -92,8 +100,9 @@ export function keepNight(s: Session, keeper: Keeper, r: () => number, { thrift,
   const woke = outlook(s).trouble;
   // The first rows go in before anything else, while there is still a lighthouse's price left.
   if (s.nightIndex === 0) sow(s, ONE_LAMP, Math.min(most, s.map.run!.leg === 0 ? 1 : 2));
-  work(s, bot, r, care, afresh);
-  if (good && expected(s) >= 1) work(s, bot, r, care, true);
+  const crops = (): number[] => (good && s.rules.fieldLights ? cropsOf(s) : []);
+  work(s, bot, r, care, afresh, crops());
+  if (good && expected(s) >= 1) work(s, bot, r, care, true, crops());
   if (most > 0 && expected(s) < 1) sow(s, 12, most);
   lightLamps(s);
   const { trouble: dusk, ships } = outlook(s);
@@ -103,26 +112,27 @@ export function keepNight(s: Session, keeper: Keeper, r: () => number, { thrift,
     hand?.act(s);
     tick();
   }
-  const { lost, scraped, held } = s.reports.at(-1)!;
-  return { woke, dusk, ships, lost, touched: lost + scraped, held, seconds: s.night!.t };
+  const { lost, scraped, held, derelict } = s.reports.at(-1)!;
+  return { woke, dusk, ships, lost, touched: lost + scraped, held, seconds: s.night!.t, derelict };
 }
 
 // ── Gifts ────────────────────────────────────────────────────────────────────
 /**
- * What each keeper would rather have, best first. All are glad of further reach, which the solver's
- * table of gifts bears out; after that the builder wants what helps the clockwork, the hands what makes
- * a touch go further, and the grower a little of both. Few build mirrors, so few want theirs.
+ * What each keeper would rather have, best first. All are glad of further reach and of double pay, which
+ * the solver's table of gifts bears out; after that the builder wants what helps the clockwork, the hands
+ * what makes a touch go further, and the grower a little of both. Few build mirrors, so few want theirs.
  * The careless take whatever comes, and nobody takes the first.
  */
 const TASTE: Readonly<Record<Good, readonly GiftId[]>> = {
-  builder: ['pair', 'great', 'blind', 'bells', 'bearings', 'counter', 'free', 'lash', 'afterglow', 'hall', 'luck', 'glass'],
-  hands: ['glass', 'free', 'pair', 'great', 'lash', 'blind', 'counter', 'bearings', 'luck', 'bells', 'afterglow', 'hall'],
-  grower: ['pair', 'great', 'free', 'blind', 'glass', 'bells', 'lash', 'bearings', 'counter', 'luck', 'afterglow', 'hall'],
+  builder: ['pair', 'great', 'siren', 'blind', 'bells', 'fields', 'bearings', 'horn', 'counter', 'free', 'two', 'lash', 'afterglow', 'hall', 'luck', 'glass'],
+  hands: ['glass', 'free', 'pair', 'great', 'two', 'siren', 'lash', 'horn', 'blind', 'counter', 'fields', 'bearings', 'luck', 'bells', 'afterglow', 'hall'],
+  grower: ['pair', 'great', 'free', 'siren', 'fields', 'blind', 'glass', 'horn', 'bells', 'two', 'lash', 'bearings', 'counter', 'luck', 'afterglow', 'hall'],
 };
 /** Two that do more together than apart. */
 const MATCHES: readonly (readonly [GiftId, GiftId])[] = [
   ['hall', 'afterglow'], ['hall', 'bells'], ['great', 'hall'], ['great', 'bells'],
   ['counter', 'bearings'], ['pair', 'bearings'], ['pair', 'blind'], ['luck', 'lash'], ['luck', 'free'], ['glass', 'lash'],
+  ['fields', 'glass'], ['siren', 'luck'], ['two', 'luck'], ['two', 'glass'],
 ];
 /** Places in the order of taste that a match with a gift already held is worth. */
 const MATCHED = 3;
@@ -153,34 +163,42 @@ const RISK = { least: 0.08, lantern: 0.06, want: 0.4 };
 /** Before there is much to go by, a keeper reckons with a few ships more, of which so many touched bottom. */
 const PRIOR = { ships: 12, touched: 0.3 };
 
+/**
+ * What each would give not to meet the derelict on the last night. The hands know that they can reach her; the clockwork that
+ * the builder trusts was made for ships that remember twice as long. Besides that, she is expected to strike twice as often as other ships have.
+ */
+const DREAD: Readonly<Record<Good, number>> = { builder: 15, hands: 11, grower: 13 };
+
 /** What the run would begin the next coast with, but for the stop. */
 const aboardOf = (run: Run): number => {
   const last = run.accounts.at(-1)!;
   return last.carried + totalOf(last.commission);
 };
-/** Ships that will touch bottom while the man on the quay is watching, going by the keeper's own record. */
+/** The chance that a ship touches bottom, going by the keeper's own record. */
 function likelyTouched(run: Run): number {
   const books = run.accounts;
   const ships = sum(books.map((a) => a.home + a.lost));
   const touched = sum(books.map((a) => a.home - a.clean + a.lost));
-  const due = sum(legOf(run, run.leg + 1).nights.slice(0, STOP.nights).flatMap((n) => n.ships.map((c) => c.count)));
-  return due * (touched + PRIOR.touched) / (ships + PRIOR.ships);
+  return (touched + PRIOR.touched) / (ships + PRIOR.ships);
 }
 /** How far short of plenty the run would begin the next coast: 0 not at all, 1 with nothing. */
 const wantOf = (run: Run): number => Math.max(0, 1 - aboardOf(run) / PLENTY[run.leg + 1]!);
 
 /** What each open answer is worth to this run, best first. */
-export function reckon(run: Run): { readonly choice: ChoiceId; readonly worth: number }[] {
+export function reckon(run: Run, keeper: Good): { readonly choice: ChoiceId; readonly worth: number }[] {
   const want = wantOf(run);
   const now = 1 + DEAR * want;
   const { lanterns } = run.accounts.at(-1)!;
   const dawns = dawnsAfter(run.leg);
-  const touched = likelyTouched(run);
+  const risk = likelyTouched(run);
+  // While the man on the quay is watching.
+  const touched = risk * sum(legOf(run, run.leg + 1).nights.slice(0, STOP.nights).flatMap((n) => n.ships.map((c) => c.count)));
   const worth = ({ choice, oil, sends }: Choice): number => {
     const paid = oil * now + sends * dawns;
     if (choice === 'sleep') return COAST * (RISK.least * (RUN_LEGS.length - 1 - run.leg) + RISK.lantern * (RUN.lanterns - lanterns) + RISK.want * want);
     if (choice === 'back') return paid + STOP.back.wins * Math.exp(-touched);
     if (choice === 'advance') return paid + settle('advance', [], { scraped: 0, lost: touched });
+    if (choice === 'still') return paid - DREAD[keeper] - COAST * (2 * risk + RISK.lantern * (RUN.lanterns - lanterns));
     return choice === 'row' ? paid + STOP.row.sends * STOP.row.dawns : paid;
   };
   return choicesOf(run).filter((c) => c.refusal === null).map((c) => ({ choice: c.choice, worth: worth(c) }))
@@ -194,8 +212,9 @@ export function answer(run: Run, keeper: Keeper, say: Say | undefined, r: () => 
   const open = choicesOf(run).filter((c) => c.refusal === null).map((c) => c.choice);
   if (say !== undefined && say !== 'none' && open.includes(say)) return say;
   // Slack Water has no way past it, but a crew that sleeps and is never woken might as well not have called.
-  if (say !== undefined || keeper === 'nobody') return (['pass', 'sleep', 'watch'] as const).find((c) => open.includes(c))!;
-  return keeper === 'careless' ? any(open, r) : reckon(run)[0]!.choice;
+  // Nor has the Rich Ship: whoever is to change nothing lights her in, and runs.ts takes her oil away again.
+  if (say !== undefined || keeper === 'nobody') return (['pass', 'sleep', 'guide', 'watch'] as const).find((c) => open.includes(c))!;
+  return isGood(keeper) ? reckon(run, keeper)[0]!.choice : any(open, r);
 }
 
 // ── Roads ────────────────────────────────────────────────────────────────────
@@ -226,7 +245,7 @@ export function pickRoad(run: Run, keeper: Keeper, road: Road | undefined, by: {
     // The run as it would stand there: enough of one to read its chart and its stop.
     const there: Run = { ...run, path: [...run.path, i], stage: setOut ? run.stage : 'stop' };
     const chart = chartOf(setOut ? there : { ...there, leg: run.leg + 1 });
-    return (setOut ? 0 : reckon(there)[0]!.worth) + suits(newSession(chart), keeper) + WHIM * by.r();
+    return (setOut ? 0 : reckon(there, keeper)[0]!.worth) + suits(newSession(chart), keeper) + WHIM * by.r();
   });
   return worth.indexOf(Math.max(...worth));
 }

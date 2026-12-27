@@ -8,7 +8,7 @@ import { STOPS } from '../game/stops';
 import type { Session } from '../game/session';
 import { attr, button, differ, h, show, type Part } from './dom';
 import { icon, type IconName } from './dress';
-import { crewText, oathText, tomorrowText } from './words';
+import { crewText, DERELICT, oathText, tomorrowText } from './words';
 
 type AnyGift = BoonId | GiftId;
 /** Watch Island's gifts have no pictures. */
@@ -85,7 +85,7 @@ export function createWaiting(actions: Actions): Part {
 }
 export const waiting = (s: Readonly<Session>, view: Readonly<View>): boolean => s.boons.length > 0 && Boolean(view.aside);
 
-/** Something that goes with a run: a gift, what the crew brings, or what was agreed on the quay. */
+/** Something that goes with a run: a gift, what the crew brings, or what was agreed at a stop. */
 interface Peg { readonly id: string; readonly icon: IconName; readonly name: string; readonly text: string }
 
 function pegsOf(s: Readonly<Session>, view: Readonly<View>): Peg[] {
@@ -102,10 +102,11 @@ function pegsOf(s: Readonly<Session>, view: Readonly<View>): Peg[] {
       text: [trades, dream ? 'They slept at Slack Water: once, after a bad night, you may wake and keep it again.' : ''].filter(Boolean).join(' '),
     }] : []),
     ...(oath ? [{ id: `quay ${oath}`, icon: 'quay' as const, name: STOPS.quay.name, text: oath }] : []),
+    ...(s.map.run.letGo ? [{ id: 'derelict', icon: 'derelict' as const, name: 'The derelict', text: DERELICT }] : []),
   ];
 }
-/** A gift before setting out and one on every coast, the crew, and the man on the quay. */
-const PEGS = RUN_LEGS.length + 1 + 2;
+/** A gift before setting out and one on every coast, the crew, the man on the quay and the ship that was let go. */
+const PEGS = RUN_LEGS.length + 1 + 3;
 
 export interface Shelf extends Part {
   /** Take the room that every gift of a run would need, or only what those held do. False where there is never any. */

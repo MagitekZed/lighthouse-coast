@@ -1,9 +1,10 @@
 // The lie of the coast: where things stand in relation to water and lanes.
 import type { World } from '../game/world';
-import { WORLD_H, WORLD_W } from '../game/tuning';
+import { TAU, WORLD_H, WORLD_W } from '../game/tuning';
 import type { Vec2 } from '../game/types';
 import { gradient, sample, type Field } from './field';
 import { clearOfNames, type Name } from './names';
+import { arcPoints } from './Pen';
 
 /** Direction from a point on land to the nearest open water, and how far it is. */
 export function seaward(f: Field, x: number, y: number): { angle: number; reach: number } {
@@ -15,6 +16,44 @@ export function seaward(f: Field, x: number, y: number): { angle: number; reach:
     py += g.y * 4;
   }
   return { angle: Math.atan2(py - y, px - x), reach: Math.hypot(px - x, py - y) };
+}
+
+/** The parts of a circle that lie on the chart, each from one angle to another. */
+export function onSheet(x: number, y: number, r: number): (readonly [number, number])[] {
+  const steps = 180;
+  const on = (k: number): boolean => {
+    const px = x + Math.cos((k / steps) * TAU) * r;
+    const py = y + Math.sin((k / steps) * TAU) * r;
+    return px >= 0 && px <= WORLD_W && py >= 0 && py <= WORLD_H;
+  };
+  // Begin where it is off the chart, so that no part is cut in two.
+  const start = Array.from({ length: steps }, (_, k) => k).find((k) => !on(k));
+  if (start === undefined) return [[0, TAU]];
+  const out: [number, number][] = [];
+  for (let k = start; k <= start + steps; k++) {
+    if (!on(k)) continue;
+    const at = (k / steps) * TAU;
+    if (on(k - 1)) out.at(-1)![1] = at;
+    else out.push([at, at]);
+  }
+  return out.filter(([a, b]) => b > a);
+}
+/** The same parts, as lines to draw. */
+export const ringOnSheet = (x: number, y: number, r: number): number[][] => onSheet(x, y, r).map(([a, b]) => arcPoints(x, y, r, a, b));
+
+/** The harbour's horn at one moment. */
+export interface Call {
+  /** How far out it has got, as a share of its earshot; null before it sounds and once it is there. */
+  readonly out: number | null;
+  /** How strongly the edge of its earshot rings with it, 0 to 1. */
+  readonly loud: number;
+}
+/** Seconds for the call to reach the edge, and for the edge to go on ringing. */
+const CALL = { out: 1.1, rings: 1.9 };
+/** `since` it last sounded, in seconds. Where nothing moves the edge rings at once. */
+export function callAt(since: number, moving: boolean): Call {
+  if (moving && since < CALL.out) return { out: 1 - (1 - since / CALL.out) ** 2, loud: 0 };
+  return { out: null, loud: Math.max(0, 1 - (moving ? since - CALL.out : since) / CALL.rings) };
 }
 
 export function laneDistance(w: World, x: number, y: number): number {

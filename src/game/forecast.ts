@@ -65,7 +65,7 @@ export function forecastNight(
     segmentDistance(e.x, e.y, { x: o.ax, y: o.ay }, { x: o.bx, y: o.by }) <= e.range)]));
   const moment = (k: number): Signals => {
     emitters.forEach((e, i) => { if (e.kind === 'lamp') e.bearing = clockBearing(facing[i]!, k * FORECAST_DT, e.spin); });
-    return signalsNow(w, emitters, bells, FORECAST_DT, rules, (e) => near.get(e.id)!);
+    return signalsNow(w, emitters, bells, FORECAST_DT, rules, (e) => near.get(e.id)!, k * FORECAST_DT);
   };
   // What glows or rings on after the light has gone has to be found glowing: a turn goes by first.
   if (rules.afterglow > 0 || rules.wakes > 0) for (let k = -steps; k < 0; k++) moment(k);
@@ -119,7 +119,7 @@ export function forecastNight(
             // Carry on as if refloated, so later dangers on the lane still show.
             ship.state = 'sailing';
             ship.returning = true;
-            ship.fix = sea.fixTime;
+            ship.fix = sea.fixTime * SHIP[c.kind].keeps;
           }
         }
         if (maxOff + (grounded ? 1000 : 0) > worstOff) {

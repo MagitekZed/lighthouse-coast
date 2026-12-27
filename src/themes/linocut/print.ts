@@ -21,7 +21,7 @@ import { GOUGE } from './gouge';
 import * as night from './night';
 import { HEX } from './palette';
 import { drawSurround, drawSwell, layChart, opening } from './surround';
-import { buoy, colza, harbour, HULL_LENGTH, jetty, lashing, lighthouse, mirror, TALLEST, track, wreck } from './symbols';
+import { buoy, colza, feed, glow, harbour, HULL_LENGTH, jetty, lashing, lighthouse, mirror, TALLEST, track, wreck } from './symbols';
 
 /** How far light climbs the near side of a range, in world units. */
 const CLIMB = 190;
@@ -31,11 +31,11 @@ const program = (name: string, vertex: string, fragment: string): GlProgram =>
 
 const MARKS: Marks = {
   hulls: HULL_LENGTH, tallest: TALLEST, upright: true, effectLife: night.LIFE, effectWords: night.SHOUTS,
-  reach: day.reach, earshot: day.earshot, spot: day.spot, forecast: day.forecast, unseen: day.unseen, rehearse: day.rehearse,
-  turning: day.turning, pair: day.pair,
+  reach: day.reach, earshot: day.earshot, spot: day.spot, risen: day.risen, forecast: day.forecast, unseen: day.unseen, rehearse: day.rehearse,
+  turning: day.turning, pair: day.pair, horn: day.horn,
   brackets: day.brackets, handle: day.handle, refused: day.refused,
-  track, jetty, field: colza, lighthouse, mirror, buoy, harbour,
-  lashing, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
+  track, jetty, field: colza, feed, glow, lighthouse, mirror, buoy, harbour,
+  lashing, minding: night.minding, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
   hand: night.hand, wreck, effect: night.effect,
 };
 

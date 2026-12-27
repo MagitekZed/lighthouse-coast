@@ -10,7 +10,7 @@ import { TRADES, type TradeId } from '../game/crew';
 import type { GiftId } from '../game/gifts';
 import { askable, forfeit } from '../game/stops';
 import type { Watch } from '../app/watches';
-import { basePrice, needsTrack, REFUSAL_TEXT } from '../game/build';
+import { basePrice, burnOf, feeders, needsTrack, REFUSAL_TEXT } from '../game/build';
 import { seaOf } from '../game/night';
 import { RUN, STOP, TAU } from '../game/tuning';
 import { RUN_LEGS, type Leg } from '../game/maps/run';
@@ -36,13 +36,17 @@ const POINTS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west
 /** Radians, y-down, to the nearest of eight compass points. */
 export const compass = (a: number): string => POINTS[((Math.round((a / TAU) * 8) % 8) + 8) % 8]!;
 
-export function tideText(def: NightDef): string {
-  const sea = seaOf(def);
+export function tideText(def: NightDef, rules: Rules = RULES): string {
+  const sea = seaOf(def, rules);
   const v = Math.hypot(sea.currentX, sea.currentY);
   if (v < 1) return 'Slack tide';
   const strength = v < 11 ? 'gentle' : v < 17 ? 'steady' : v < 23 ? 'strong' : 'fierce';
   return `Tide runs ${compass(def.currentDir)}, ${strength}`;
 }
+
+export const hasDerelict = (def: NightDef): boolean => def.ships.some((c) => c.kind === 'derelict');
+const shipsText = (def: NightDef): string =>
+  `${plural(def.ships.reduce((n, c) => n + c.count, 0), 'ship')}${hasDerelict(def) ? ', one of them a derelict' : ''}`;
 
 /** On a run, what the next night here brings: the water moves every night, and lanes open. Null on the last. */
 export function tomorrowText({ map, nightIndex }: Pick<Session, 'map' | 'nightIndex'>): string | null {
@@ -51,7 +55,7 @@ export function tomorrowText({ map, nightIndex }: Pick<Session, 'map' | 'nightIn
   if (!map.run || !def) return null;
   const weather = def.weather === 'clear' ? '' : `, ${def.weather}`;
   const opening = map.lanes.filter((l, i) => l.opens === next && def.ships.some((c) => c.lane === i)).map((l) => `${l.name} opens.`);
-  return [`Tomorrow: ${plural(def.ships.reduce((n, c) => n + c.count, 0), 'ship')}, tide ${compass(def.currentDir)}${weather}.`, ...opening].join(' ');
+  return [`Tomorrow: ${shipsText(def)}, tide ${compass(def.currentDir)}${weather}.`, ...opening].join(' ');
 }
 
 const WEATHER_TEXT: Readonly<Record<Weather, string>> = {
@@ -109,21 +113,50 @@ export function pairText(b: Building, all: readonly Building[], rules: Rules): s
   return `No match yet. Point another lighthouse exactly the other way${rules.counterTurn ? ', turning the same way round,' : ''} and both reach a third further.`;
 }
 
+export const lampText = (b: Building, all: readonly Building[], rules: Rules): string =>
+  `Turns once every 8 seconds. Burns ${burnOf(all, b, rules) || 'no'} oil${feeders(all, b, rules).length > 0 ? '' : ' a night'}.`;
+/** Why a lamp burns nothing, or how it might. Null where fields feed no lamps. */
+export function fieldText(b: Building, all: readonly Building[], rules: Rules): string | null {
+  if (!rules.fieldLights || b.kind !== 'lamp') return null;
+  return feeders(all, b, rules).length > 0 ? 'It stands beside a field, so it burns no oil, not even while you hold it.' : 'Beside a field it would burn no oil.';
+}
+/** The lighthouses fed by a field. */
+export const fedLamps = (all: readonly Building[], rules: Rules): Building[] => all.filter((b) => feeders(all, b, rules).length > 0);
+/** What a field that stands spares the lighthouses beside it. */
+export function sparesText(b: Building, all: readonly Building[], rules: Rules): string {
+  const n = all.filter((x) => feeders([b], x, rules).length > 0).length;
+  return n === 0 ? '' : n === 1 ? 'The lighthouse beside it burns none.' : `The ${n} lighthouses beside it burn none.`;
+}
+/** What the last of these, about to be built, does for the oil that lamps burn. Null where that is nothing. */
+export function feedText(all: readonly Building[], rules: Rules): string | null {
+  const b = all.at(-1)!;
+  if (feeders(all, b, rules).length > 0) return 'Beside a field, so it burns no oil';
+  if (b.kind !== 'field') return null;
+  const more = fedLamps(all, rules).length - fedLamps(all.slice(0, -1), rules).length;
+  return more === 0 ? null : more === 1 ? 'The lighthouse beside it will burn no oil' : `The ${more} lighthouses beside it will burn no oil`;
+}
+
 /** What the oil buys in seconds of holding a lamp, and what each hold gives for nothing. */
 export function handText(s: Session): string {
   const { freeHold } = s.rules;
   const secs = Math.round(handSeconds(s));
   if (!s.buildings.some((b) => b.kind === 'lamp' && b.fuelled)) return s.oil >= 1 || freeHold > 0 ? 'no lamp to hold' : `${secs} s of hand`;
-  if (freeHold === 0) return `${secs} s of hand`;
   const held = s.night?.hold && s.night.emitters.find((e) => e.held);
+  if (held && held.fed) return `${secs} s of hand, this lamp free`;
   if (held && held.free > 0) return `${secs} s of hand, ${Math.ceil(held.free)} free`;
-  return secs > 0 ? `${secs} s of hand, first ${freeHold} free` : `first ${freeHold} s of hand free`;
+  const fed = held ? [] : fedLamps(s.buildings, s.rules);
+  // A lamp beside a field has no use for them.
+  const first = freeHold > 0 && s.buildings.some((b) => b.kind === 'lamp' && b.fuelled && !fed.includes(b));
+  const others = !first ? `${secs} s of hand` : secs > 0 ? `${secs} s of hand, first ${freeHold} free` : `first ${freeHold} s of hand free`;
+  return fed.length === 0 ? others : `${others}, field lights ${first ? 'always' : 'free'}`;
 }
 
-export function burnText(need: number, oil: number, lamps: number): string {
+/** `fed`: how many of the lamps stand beside a field, and so burn nothing. */
+export function burnText(need: number, oil: number, lamps: number, fed = 0): string {
   if (lamps === 0) return 'No lamps to feed';
+  if (fed === lamps) return `Beside ${lamps === 1 ? 'a field, the lamp burns' : 'fields, the lamps burn'} no oil`;
   if (need > oil) return `The lamps need ${need} oil, so some will stay dark`;
-  return `The lamps will burn ${need} oil`;
+  return `The lamps will burn ${need} oil${fed > 0 ? ', field lights none' : ''}`;
 }
 
 export function quoteText(q: Quote): string {
@@ -139,19 +172,32 @@ export function nightText({ map, nightIndex }: Pick<Session, 'map' | 'nightIndex
   return map.run ? `${coastText(map.run.leg)}, n${night}` : `N${night}`;
 }
 
+/** What stays with whoever let the Rich Ship go. */
+export const DERELICT = 'The ship you let go sails again on the last night of the watch, with nobody at the wheel. She is slow, pays nothing, and once a light has left her keeps her course only half as long. If she founders, she puts out a lantern.';
+/** How she fared, after the news of the others. */
+const hers = ({ derelict, home, scraped, lost }: NightReport): string => {
+  if (derelict === undefined) return '';
+  if (derelict === 'lost') return lost === 1 ? ' She was the ship you let go.' : ' One of them was the ship you let go.';
+  const [how, many] = derelict === 'home' ? ['came in', home] : ['was pulled off the rocks', scraped];
+  return ` The ship you let go ${how}${many > 1 ? ' too' : ''}, with nobody aboard.`;
+};
+
 /** `lives` is how many lanterns are left after the night, `share` how much of its pay a refloated ship brings. */
 export function dawnText(r: NightReport, relit: boolean, lives: number, share = RULES.scraped): string {
   if (r.lost > 0) {
     const left = lives === 1 ? 'Only one lantern still burns.' : `${lives} lanterns still burn.`;
-    return r.lost === 1 ? `One ship foundered and put out a lantern. ${left} The wreck is marked on the chart.`
-      : `${r.lost} ships foundered, and each put out a lantern. ${left} The wrecks are marked on the chart.`;
+    return r.lost === 1 ? `One ship foundered and put out a lantern. ${left} The wreck is marked on the chart.${hers(r)}`
+      : `${r.lost} ships foundered, and each put out a lantern. ${left} The wrecks are marked on the chart.${hers(r)}`;
   }
   const also = relit ? ' A lantern is lit again.' : '';
-  if (r.scraped > 0) {
-    return `Nobody was lost. ${r.scraped === 1 ? 'One ship was pulled' : `${r.scraped} ships were pulled`} off the rocks and paid ${share > 1 ? 'double' : 'half'}.`;
+  // Whoever has nobody aboard pays nothing, so she is told of by herself.
+  const scraped = r.scraped - (r.derelict === 'scraped' ? 1 : 0);
+  if (scraped > 0) {
+    return `Nobody was lost. ${scraped === 1 ? 'One ship was pulled' : `${scraped} ships were pulled`} off the rocks and paid ${share > 1 ? 'double' : 'half'}.${hers(r)}`;
   }
-  if (r.held < 0.5) return `The coast kept itself while you watched.${also}`;
-  return `Every ship came in clean, with ${plural(Math.max(1, Math.round(r.held)), 'second')} of your hand.${also}`;
+  if (r.scraped > 0) return `Every other ship came in clean.${hers(r)}`;
+  if (r.held < 0.5) return `The coast kept itself while you watched.${also}${hers(r)}`;
+  return `Every ship came in clean, with ${plural(Math.max(1, Math.round(r.held)), 'second')} of your hand.${also}${hers(r)}`;
 }
 
 /** What a dawn brings in, in the order it is counted. */
@@ -161,7 +207,7 @@ export function takingsOf(s: Pick<Session, 'map'>, r: NightReport): (readonly [s
     .filter(([k, n]) => n !== 0 || !/^(Fields|The man)/.test(k));
 }
 
-export const SHIP_ORDER: readonly ShipKind[] = ['sloop', 'packet', 'freighter'];
+export const SHIP_ORDER: readonly ShipKind[] = ['sloop', 'packet', 'freighter', 'derelict'];
 export function convoy(def: NightDef): readonly { kind: ShipKind; count: number }[] {
   return SHIP_ORDER
     .map((kind) => ({ kind, count: def.ships.reduce((n, c) => n + (c.kind === kind ? c.count : 0), 0) }))
@@ -222,13 +268,13 @@ export const crewText = (crew: readonly TradeId[], gifts: readonly GiftId[]): st
   .filter((id) => id !== 'lampwrights' || !gifts.includes('great')).map((id) => `${TRADES[id].name}: ${TRADES[id].text.charAt(0).toLowerCase()}${TRADES[id].text.slice(1)}`).join(' ');
 
 /** What a leg's ships would bring. */
-export function tradeText(leg: Leg): string {
-  const { ships, oil } = tradeOf(leg);
+export function tradeText(leg: Leg, rules: Rules = RULES): string {
+  const { ships, oil } = tradeOf(leg, rules);
   return `${plural(ships, 'ship')}, up to ${oil} oil`;
 }
 /** Tide and weather of a coast's nights. */
-export const nightsText = (nights: readonly NightDef[]): string => nights.map((n, i) =>
-  `Night ${i + 1}: ${plural(n.ships.reduce((a, c) => a + c.count, 0), 'ship')}, ${tideText(n).toLowerCase()}, ${n.weather === 'clear' ? 'clear air' : n.weather}.`).join(' ');
+export const nightsText = (nights: readonly NightDef[], rules: Rules = RULES): string => nights.map((n, i) =>
+  `Night ${i + 1}: ${shipsText(n)}, ${tideText(n, rules).toLowerCase()}, ${n.weather === 'clear' ? 'clear air' : n.weather}.`).join(' ');
 
 type Watched = Pick<Session, 'map' | 'reports' | 'nightIndex'>;
 /** What stands between the keeper and the man on the quay, as long as it does. */

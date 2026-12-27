@@ -1,5 +1,8 @@
 import { newSession, place } from '../game/session';
 import { CAMPAIGN, LONG_WATCH } from '../game/maps';
+import { FLIPS } from '../game/flip';
+import { drawLeg, RUN_LEGS, runCoast } from '../game/maps/run';
+import { rng } from '../game/rng';
 import { buildWorld, cellCentre, type World } from '../game/world';
 import type { MapLabel } from '../game/types';
 import { bakeField, sample } from './field';
@@ -25,7 +28,13 @@ const rim = (n: Name): [number, number][] => [-1, -0.5, 0, 0.5, 1].flatMap((u) =
   return [n.x + u * n.hw * c - v * n.hh * s, n.y + u * n.hw * s + v * n.hh * c];
 }));
 
-describe.each([...CAMPAIGN, LONG_WATCH])('names on $name', (map) => {
+/** Each coast of a run as it lies in some years, on the last leg it may stand on. */
+const TURNED = [...new Map(RUN_LEGS.flatMap((coasts, leg) => coasts.map((c) => [c.chart.id, { c, leg }] as const))).values()].flatMap(({ c, leg }) => FLIPS.map((flip) => {
+  const map = runCoast(drawLeg(c, leg, null, rng(1), flip), 0, [], { seed: 1, gifts: [], crew: [], pledge: null });
+  return { ...map, name: `${map.name}, ${flip}` };
+}));
+
+describe.each([...CAMPAIGN, LONG_WATCH, ...TURNED])('names on $name', (map) => {
   const w = buildWorld(map);
   const f = bakeField(w);
 
@@ -81,7 +90,7 @@ describe.each([...CAMPAIGN, LONG_WATCH])('names on $name', (map) => {
 describe('panels over the chart', () => {
   // As the stores and the dial lie on a laptop.
   const panels = [{ x: 0, y: 0, w: 290, h: 130, always: true }, { x: 1090, y: 0, w: 510, h: 110, always: true }, { x: 1400, y: 800, w: 200, h: 200, always: true }];
-  it.each([...CAMPAIGN, LONG_WATCH])('hide no name that is printed on $name', (map) => {
+  it.each([...CAMPAIGN, LONG_WATCH, ...TURNED])('hide no name that is printed on $name', (map) => {
     const w = buildWorld(map);
     const names = new Names(cut(11));
     names.lay(w, bakeField(w), 0.64, 11, panels);
@@ -95,7 +104,7 @@ describe('panels over the chart', () => {
 });
 
 describe('a chart the size of a phone', () => {
-  it.each([...CAMPAIGN, LONG_WATCH])('prints fewer names on $name, near their places and clear of danger', (map) => {
+  it.each([...CAMPAIGN, LONG_WATCH, ...TURNED])('prints fewer names on $name, near their places and clear of danger', (map) => {
     const s = newSession({ ...map, opensAtNight: false }, 3);
     const names = new Names(cut(11.5));
     names.lay(s.world, bakeField(s.world), 0.244);

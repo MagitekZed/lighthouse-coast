@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Building } from './types';
+import type { Building, ShipKind } from './types';
 import { PERIOD } from './tuning';
 import { forecastNight } from './forecast';
 import { buildWorld } from './world';
@@ -43,6 +43,13 @@ describe('forecast', () => {
     expect(buckets.every((b) => b.ground === 0)).toBe(true);
   });
 
+  it('has a derelict off the rocks lose her course again sooner than another', () => {
+    // As slow as each other, both strike the first; only one still knows her way past the second.
+    const w = buildWorld(coast({ reefs: [{ x: 330, y: 570, r: 30 }, { x: 470, y: 565, r: 14 }] }));
+    const strikes = (kind: ShipKind): number => forecastNight(w, [], calm({ ships: [{ lane: 0, kind, count: 1 }], currentSpeed: 14 })).lanes[0]!.marks.length;
+    expect([strikes('freighter'), strikes('derelict')]).toEqual([1, 2]);
+  });
+
   it('agrees with real nights', () => {
     const cases: [typeof tight, Building[]][] = [
       [tight, []],
@@ -55,7 +62,7 @@ describe('forecast', () => {
     const N = 32;
     // Feet on the shore, lanterns above it: what the forecast promises is what the night brings.
     expect(cases[1]![1][0]).toMatchObject({ cell: at(15, 7), x: 620, y: 260 });
-    for (const [w, set] of cases) for (const kind of ['sloop', 'packet', 'freighter'] as const) {
+    for (const [w, set] of cases) for (const kind of ['sloop', 'packet', 'freighter', 'derelict'] as const) {
       const def = calm({ ships: [{ lane: 0, kind, count: 1 }] });
       // One ship for each 32nd of a turn, nobody lending a hand.
       const arrivals = Array.from({ length: N }, (_, i) => ({ t: i * (PERIOD + PERIOD / N), lane: 0, kind }));

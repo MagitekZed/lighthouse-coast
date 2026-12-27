@@ -3,14 +3,14 @@ import { runInPlay, type Actions, type Panel, type View } from '../app/view';
 import type { Session } from '../game/session';
 import type { Weather } from '../game/types';
 import { basePrice } from '../game/build';
-import { canUse, DAWN_READY, handSeconds, nightUpkeep } from '../game/session';
+import { canUse, DAWN_READY, nightUpkeep } from '../game/session';
 import { createShelf, createWaiting, waiting } from './gifts';
 import { FIX_TIME } from '../game/tuning';
 import { attr, button, differ, h, show, text, type Part } from './dom';
 import { createDial } from './dial';
 import { icon, lantern } from './dress';
 import {
-  BUILD_NAME, BUILD_ORDER, burnText, convoy, forecastText, handText, inTrouble, nightText, plural, priceText, takingsOf, tideText,
+  BUILD_NAME, BUILD_ORDER, burnText, convoy, fedLamps, forecastText, handText, inTrouble, nightText, plural, priceText, takingsOf, tideText,
   tomorrowText, weatherText,
 } from './words';
 
@@ -64,11 +64,10 @@ function stores(actions: Actions): Part {
       Object.assign(button('tool', () => actions.setPaused(true), icon('pause')), { ariaLabel: 'Pause and menu' })),
     update(s, view) {
       setOil(String(shownOil(s, view)));
-      const secs = Math.round(handSeconds(s));
       const matters = s.phase === 'day' || s.phase === 'dusk' || s.phase === 'night';
       const said = handText(s);
       setHand(matters ? said : '');
-      setDry(String(secs === 0 && s.rules.freeHold === 0 && said.startsWith('0')));
+      setDry(String(said === '0 s of hand'));
       const lit = Math.max(0, s.lives - (s.phase === 'night' && s.night ? s.night.lost : 0));
       const total = Math.max(s.map.lives, s.lives);
       setTotal(total);
@@ -131,8 +130,8 @@ function tonight(actions: Actions): Part {
   const setShips = differ<Session['def']>((def) => {
     ships.replaceChildren(...convoy(def).map((c) => h('span', {}, icon(c.kind), plural(c.count, c.kind))));
     arrow.style.transform = `rotate(${def.currentDir}rad)`;
-    tide.textContent = tideText(def);
   });
+  const setTide = text(tide);
   // Only worth saying once the crews are no longer the usual sort.
   const crews = h('p', { class: 'fact' });
   weather.after(crews);
@@ -153,6 +152,7 @@ function tonight(actions: Actions): Part {
       if (s.phase !== 'day') return;
       canGo(s.boons.length === 0);
       setShips(s.def);
+      setTide(tideText(s.def, s.rules));
       setWeather(`${s.def.weather}|${weatherText(s.def.weather, s.rules)}`);
       showCrews(s.rules.fixTime !== FIX_TIME);
       setCrews(`Crews keep course ${s.rules.fixTime.toFixed(1)} s`);
@@ -162,7 +162,7 @@ function tonight(actions: Actions): Part {
       setForecast(forecastText(s.forecast));
       setSafe(String(inTrouble(s.forecast) === 0));
       const need = nightUpkeep(s);
-      setBurn(burnText(need, Math.floor(s.oil), s.buildings.filter((b) => b.kind === 'lamp').length));
+      setBurn(burnText(need, Math.floor(s.oil), s.buildings.filter((b) => b.kind === 'lamp').length, fedLamps(s.buildings, s.rules).length));
       setShort(String(need > s.oil));
     },
   };

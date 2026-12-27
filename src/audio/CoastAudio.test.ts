@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { UiSound, View } from '../app/view';
 import type { GiftId } from '../game/gifts';
 import { hold, lash, lightLamps, newSession, place, release, step, type Session } from '../game/session';
-import { at, coast, until } from '../game/testkit';
+import { at, calm, coast, until } from '../game/testkit';
 import { CAMPAIGN } from '../game/maps';
 import { DT } from '../game/tuning';
 import type { SimEvent } from '../game/types';
@@ -121,6 +121,26 @@ describe('CoastAudio with a counted context', () => {
     expect(fake.endless()).toBe(fake.connected());
   });
 
+  it('hears a lamp left on its ship and the harbour\'s horn, once a turn, and lets each go again', () => {
+    const { fake, audio } = open();
+    const s = aboard('two', 'horn');
+    place(s, 'lamp', at(10, 5), 1);
+    lightLamps(s);
+    until(s, 'night');
+    const sounded: number[] = [];
+    for (let i = 0; i < 20 * 60; i++) {
+      step(s, DT);
+      if (s.night!.events.some((e) => e.type === 'horn')) sounded.push(Math.round(s.night!.t));
+      s.night!.events.length = 0;
+    }
+    expect(sounded).toEqual([8, 16]);
+    listen(fake, audio, s, 1, view, false);
+    expect(startedBy(fake, audio, s, { type: 'horn' })).toBeGreaterThan(0);
+    expect(startedBy(fake, audio, s, { type: 'mind', emitter: s.buildings[0]!.id, ship: s.night!.ships[0]!.id })).toBeGreaterThan(0);
+    listen(fake, audio, s, 20, { ...view, paused: true }, false);
+    expect(fake.endless()).toBe(fake.connected());
+  });
+
   it('is silent when a ship sails into the afterglow of a mirror, and not when it is struck', () => {
     const { fake, audio } = open();
     const s = aboard('afterglow');
@@ -135,6 +155,24 @@ describe('CoastAudio with a counted context', () => {
     expect(startedBy(fake, audio, s, flash)).toBe(0);
     e.struck = true;
     expect(startedBy(fake, audio, s, flash)).toBeGreaterThan(0);
+  });
+
+  it('hears a derelict come in sight, no other ship, and lets her go again', () => {
+    const { fake, audio } = open();
+    const s = newSession(coast({ nights: [calm({ ships: [{ lane: 0, kind: 'derelict', count: 1 }, { lane: 0, kind: 'sloop', count: 1 }] })] }));
+    lightLamps(s);
+    until(s, 'night');
+    const heard: Record<string, number> = {};
+    while (s.night!.ships.length < 2) {
+      fake.advance(DT);
+      step(s, DT);
+      for (const e of s.night!.events.splice(0)) if (e.type === 'spawn') heard[s.night!.ships.find((x) => x.id === e.ship)!.kind] = startedBy(fake, audio, s, e);
+      audio.update(s, view);
+    }
+    expect(heard['sloop']).toBe(0);
+    expect(heard['derelict']).toBeGreaterThan(0);
+    listen(fake, audio, s, 20, { ...view, paused: true }, false);
+    expect(fake.endless()).toBe(fake.connected());
   });
 
   it('begins no new phrase while paused', () => {

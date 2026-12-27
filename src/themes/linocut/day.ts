@@ -6,6 +6,7 @@ import type { Vec2 } from '../../game/types';
 import type { LanePath, World } from '../../game/world';
 import { visibility } from '../../render/beams';
 import type { Ink } from '../../render/ink';
+import { ringOnSheet, type Call } from '../../render/lay';
 import { arcPoints, type Pen } from '../../render/Pen';
 import { laneArrows, type LanePlan, type PlannedLight, type Rehearsal } from '../../render/plan';
 import type { Route } from '../../render/print';
@@ -95,8 +96,33 @@ export function earshot(wash: Pen, pen: Pen, x: number, y: number, woken: number
   if (woken > 0) pen.dash(arcPoints(x, y, woken, 0, TAU), 4, INK.key, 12, 9);
 }
 
+/** A row of cuts where the horn can last be heard. When it sounds, a ring goes out from the harbour and the row flares. */
+export function horn(pen: Pen, { x, y }: Vec2, earshot: number, { out, loud }: Call): void {
+  const k = pen.stature;
+  for (const p of ringOnSheet(x, y, earshot)) {
+    pen.dash(p, 8 * k, INK.clear, 13 * k, 11 * k);
+    pen.dash(p, 3.4 * k, INK.main, 13 * k, 11 * k);
+    if (loud > 0) pen.path(p, (3 + 5 * loud) * k, INK.main);
+  }
+  if (out === null) return;
+  for (const [back, width] of [[0, 9], [26, 5], [48, 3]] as const) {
+    const r = earshot * out - back;
+    if (r > 30) for (const p of ringOnSheet(x, y, r)) {
+      pen.path(p, (width + 5) * k, INK.clear);
+      pen.path(p, width * k, INK.main);
+    }
+  }
+}
+
 export const spot = (pen: Pen, x: number, y: number, water: boolean): void =>
   pen.disc(x, y, water ? 2.4 : 4, water ? INK.key : INK.yellow, water ? 0.6 : 1);
+
+/** A ring of short cuts round it. */
+export function risen(pen: Pen, x: number, y: number, r: number): void {
+  const ring = arcPoints(x, y, r + 13 * pen.stature, 0, TAU);
+  pen.dash(ring, 9 * pen.stature, INK.key, 13, 7);
+  pen.dash(ring, 4.4 * pen.stature, INK.yellow, 13, 7);
+}
 
 const HANDLE = 70;
 /** Drawn at its usual size, or larger where the chart is small. */

@@ -68,7 +68,7 @@ losing nobody (All Home).
 
 ## Ships
 Sloop (the baseline), packet (fast, so its rhythm differs), freighter (slow, pays double, takes
-longer to refloat).
+longer to refloat). A run may meet one more: see The Rich Ship, under Stops.
 
 ## Weather
 Fog shortens every beam; buoys don't care. A gale strengthens the current. The tide may turn,
@@ -79,11 +79,23 @@ which moves the danger to the other side of the lane.
 2. **Two Clocks**: a tight reef no single lamp can hold. Alternation, then a twin lens.
 3. **The Blind Side**: a ridge throws its shadow over the only passage. Mirror.
 4. **Yellow Fields**: invest now or be safe tonight. Colza.
-5. **Haar**: fog, and up to three lanes. Buoys and lenses, packets and freighters.
-6. **The Equinox**: everything, with gales and turning tides.
+5. **Stepping Stones**: a row of rocks, each reached by jetty at the same price. Which few to light. Long lens.
+6. **Haar**: fog, and up to three lanes. Buoys and lenses, packets and freighters.
+7. **The Old Station**: four lamps that turn the wrong way for a channel that has moved. Turning them round and
+   fitting lenses comes first. From the third night high ground hides the end of the channel from all four, so
+   something has to be built. On the last night the old channel opens again, and wants the old lamps turned back.
+8. **The Shifting Bar**: new shoals every morning, so the channels have to be lit from end to end.
+9. **The Equinox**: everything, with gales and turning tides.
 
 The last night of every coast changes something (a new lane, a stronger or shifted current), so
 the chart that held yesterday has to be looked at again.
+
+### The story
+A small one, and nothing waits on it. Eleven years ago every light on this coast went out within three weeks, and Edith Fenn, who
+kept them, was not seen again. Before each coast there is a letter from J. Pell at the Harbour Office; after it, the
+page of Fenn's log that was left there. One press puts either away, each is shown once, and the chart index keeps those that
+have been read. Two people wrote them: Pell chats, frets and says too much, Fenn puts down what she saw and did. Neither writes to
+impress. A new coast needs a letter and a page of its own, and those on either side of it may need another look.
 
 **Watch Island** is endless: lanes open, traffic grows, and from the fourth night **new shoals
 rise overnight**, so a coast that was solved yesterday has a new weak point today and no two
@@ -95,30 +107,40 @@ Every coast must pass the headless solver before it ships (`npm run solve`).
 
 ## The Long Watch: a run up four coasts
 Four coasts, three nights each, by a way the keeper chooses. About 35 minutes. Every run is its own
-year: tides, traffic, arrivals and what lies on each road are drawn from its seed before it sets out,
-so nothing can be drawn again.
+year: which coast stands where, how each chart lies, tides, traffic, arrivals and what lies on each road are
+drawn from its seed before it sets out, so nothing can be drawn again.
 
 - **The way forks.** All of it is in sight from the start: two coasts to choose from on each of the
   first three legs, and one last coast. Either leads on to both of the next. Each shows its chart, its ships and
   what they pay, the tide and weather of its three nights, and the stop on the road to it.
+- **Seven coasts for seven places.** Every year has all of them on the way, each once, in an order of its own:
 
-  | Leg | One way | The other |
-  |---|---|---|
-  | 1 | Two Clocks | First Light |
-  | 2 | Yellow Fields | Watch Island |
-  | 3 | The Blind Side | Haar |
-  | 4 | The Equinox | |
+  | Coast | May stand on leg |
+  |---|---|
+  | First Light | 1, 2 |
+  | Two Clocks | 1, 2, 3 |
+  | Yellow Fields | 1, 2, 3 |
+  | The Blind Side | 2, 3 |
+  | Watch Island | 2, 3, 4 |
+  | Haar | 2, 3, 4 |
+  | The Equinox | 3, 4 |
 
-  The two at a fork ask for different building, but neither is the easy one or the rich one.
+  A coast has nights, tides and lanes of its own for each leg. All that may stand on one leg see as many ships, of the
+  same kinds, and are about as hard: the two at a fork ask for different building, but neither is the easy one or
+  the rich one.
+- **A chart may be turned over**, left to right, top to bottom or both, and one in four lies as it does in the campaign.
+  It is the same coast in a mirror, rock for rock. The lamps still turn with the clock and a lantern still
+  stands north of its foot, so what kept it once will not quite do. A name that speaks of north, south, east or west says
+  what is true of the chart as it lies. The campaign and the endless watch are never turned.
 - **The charts are the campaign's and Watch Island's**, with every tool to hand from the first day, no notes and no lamp
-  standing. The first leg is the quietest. On the
-  second a new lane opens every night. Later legs have more ships, stronger water, gales and fog. A year
-  also decides in what order a chart's lanes open. Each first night is the gentlest, and the last night of
+  standing. The first leg is the quietest. Later legs have more ships, stronger water, gales and fog. Lanes
+  open one after another, and a year also decides in what order; but The Equinox as the last coast has both of its lanes in use
+  from the first night. Each first night is the gentlest, and the last night of
   the run is the hardest of all.
 - **The tide moves every night**, so a coast built for today alone is caught out tomorrow. One line by
   day says what tomorrow brings: ships, tide, weather and any lane that opens. Bells sit still and
   cannot be aimed afresh, but fog does not trouble them; on a run they cost 26.
-- **Lighthouses do not travel.** Leaving a coast, the harbour pays a **commission**: 35 for keeping it,
+- **Lighthouses do not travel.** Leaving a coast, the harbour pays a **commission**: 30 for keeping it,
   1 for each ship home without a scrape, 5 for each lantern still lit. All that the last dawn brings in
   sails on too, and up to 20 oil that was kept back the night before, so nothing earned is thrown away and
   hoarding buys little. Nothing is sold. The fixed part keeps one bad coast from sinking the next; the
@@ -141,15 +163,22 @@ so nothing can be drawn again.
   nothing in the campaign; the three best that kept a coast are remembered.
 
 ### Stops
-One lies on every road between two coasts, three to a run, so choosing a coast also chooses a stop. Two roads
-that part never lead to the same one. Each asks a single question, whose best answer depends on the build and on
-what lies ahead. Prices and terms are always shown before anything is agreed (`STOP` in `tuning.ts`, words in `stops.ts`).
+There are four. One lies on every road between two coasts, three to a run, so a coast is chosen for its road too. Two roads
+that part never lead to the same one. The five roads hold all four, and one of them twice. Each asks a single
+question, whose best answer depends on the build and on what lies ahead. Prices and terms are always shown before anything is agreed (`STOP` in `tuning.ts`, words in `stops.ts`).
 
 | Stop | It offers |
 |---|---|
 | Slack Water | **Sleep**, and carry one Dream: once, after a night that went badly or that lost the coast, wake on its morning and keep it again. Never the last night of the run. Or **keep watch** for 12 oil. |
 | The Man on the Quay | **Back yourself**: 15 oil now, for 30 if no ship touches bottom on the next coast's first two nights. **Take his advance**: 10 now, and he takes 8 for each ship that does, up to 24. Or sign nothing. |
 | The Seed Ship | **Dress the fields** left behind, so that they send half as much again. Before the last coast instead **sell the harvest**: two thirds, now, of all they would still send. **Buy a planted row**: 15 now for 9 at each of the next two dawns. Or wave her on. |
+| The Rich Ship | **Light her in** for 10 oil. Or **keep your hands still**: 24 now, and she sails again on the last night of the run. |
+
+**The ship that was let go** is a derelict: one ship more on the run's last night, down one of the lanes then in use.
+She is as slow as a freighter and pays nothing, whatever a gift makes other ships pay. She keeps her course only half as long
+once a light has left her, or a bell or the horn has told her of it, and puts out a lantern if she founders. A hand can always save her. The offer states her terms in full. Once she is let go
+she is on the map of the way, in what tomorrow brings and in the forecast. She can be let go once in a run. No other ship looks like
+her: bare masts, a rag of sail and no light at the bow.
 
 A harvest cannot be sold early: three fields on the first coast would buy a lighthouse on the second at once.
 
@@ -168,8 +197,9 @@ Bells are not made cheaper: at about 20 oil a row of them would answer every coa
 
 ### Gifts
 One gift is taken before the first day and one more at the first dawn of each coast: five a run, out of
-twelve. Three are held out each time and one is chosen. They follow from the run's seed and from what was
-chosen before, so closing the game never brings others. What was just turned down is not offered again at once.
+sixteen. Four favour the clockwork, four the hand, four mirrors and bells, and four are bargains. Three are held out
+each time and one is chosen. They follow from the run's seed and from what was chosen before, so closing the game
+never brings others. What was just turned down is not offered again at once.
 
 Three rules make a gift:
 1. **It changes where you build or what you do.** More oil or longer nights are not gifts.
@@ -181,19 +211,37 @@ Three rules make a gift:
 |---|---|---|
 | Cross bearings | A ship lit by two different lamps within 2 seconds keeps its course 3 times as long | Aim lamps to meet |
 | Matched pair | Two lamps that face exactly opposite ways each reach a third further | Build and turn in twos |
-| Counter-turn | Any lamp may turn the other way | Sweep with the ships |
+| Counter-turn | Any lamp may turn the other way | Sweep to meet the ships |
+| Field lights | A lighthouse beside a colza field burns no oil, not even while it is held | Weigh the meadow against the better headland |
 | Burning glass | A lamp reaches twice as far while held | Fewer lamps, a busier hand |
 | Lashed lamp | A held lamp can be tied where it points until dawn, for no oil; one at a time | Pick the one place that matters |
 | First hand free | The first 3 seconds of a hold burn no oil; a lamp must fall back into step before it gives them again | Many short touches |
+| Two hands | A lamp you let go of stays on the ship it was lighting for 5 seconds, for no oil, as far as it reaches by itself; one at a time | Go from ship to ship |
 | Hall of mirrors | Mirrors cost 6, reach twice as far and light other mirrors | Lead light round corners |
 | Afterglow | Mirrors cost 6, reach twice as far and glow for 4 seconds after the beam; the glow guides, but frees nobody | Mirrors where a lamp would have stood |
 | Woken bells | A bell struck by light is heard twice as far for 5 seconds | Bells within reach of a beam |
+| Harbour horn | Once every turn the harbour sounds a horn, and every ship within earshot knows her course again, in fog too | Leave the last water to the horn and build further out |
 | Blind chart | Every lamp reaches a third further; the chart no longer shows where ships will strike | Read the tide yourself |
 | Wreckers' luck | A ship pulled off the rocks pays double, not half | Dare to let one strike |
+| Siren coast | Ships pay double, but the current runs a third stronger | Earn it on a harder night |
 | One great light | One plain lighthouse only, whose beam crosses the whole chart in any weather. Those that stand come down for all they cost | Find the one spot that sees everything |
 
 One great light is never held together with Cross bearings, Matched pair, Burning glass, Blind chart (it would
-make them useless) or Lashed lamp (one touch would keep a whole coast).
+make them useless), Lashed lamp (one touch would keep a whole coast) or Field lights (it could be held all night over
+the whole chart for nothing).
+
+- **Beside a field** means the eight squares round a lighthouse's foot. A strip of the crop runs from the field to the
+  tower it feeds, by day and by night, and the card, the price tag and tonight's sums give the reason that no oil is asked.
+- **A lamp left on a ship** goes back to the clockwork when the time is up, or sooner if there is no ship left to light: she is
+  in, or lost, or further off than the lamp reaches by itself. So does one that is taken in hand again, or that gives way to
+  the next ship let go of. A hold that ends on empty water changes nothing, and on a ship that only the hand could reach no lamp
+  stays. It leaves a lashed lamp alone. By keyboard the hand moves on to the ship next in need. The ring round the ship runs down with the time.
+- **The horn** sounds as the lamps come round to where they faced at nightfall, always at the same moment of the turn. Its
+  earshot is a broken ring round the harbour, by day and by night, and each call goes out to it as a ring that anyone
+  can hear: low, soft and in key.
+- **On a siren coast** the stronger water is in the tide's name, the drift, the forecast and what the way ahead says of each
+  coast. It slackens at the edge of the chart, so no lost ship is carried where no light could follow, and there is rock there too:
+  the bargain never buys a night with nothing in danger.
 
 - **The chart shows what a gift does before it is paid for**: a pair's reach and the cord between them, how far
   a lamp reaches in the hand, how far a bell will be heard, which way a lamp turns. Aiming near a match settles on it.
@@ -280,4 +328,5 @@ beam finds a ship, so lamps that alternate make a pattern and lamps in step clas
 Music comes in short phrases with only the sea between them; no tone is held. By night it answers
 the lamps, settling when the coast is safe and hanging when it is not. Each coast has its own four
 notes, falling at dusk and climbing at dawn. A lost ship is silent until rock is seven seconds
-away; then soft knocks quicken and climb until it is lit. Everything heard is also visible.
+away; then soft knocks quicken and climb until it is lit. A derelict comes in sight to creaking timber and
+the two notes of a homecoming, the wrong way round and sinking. Everything heard is also visible.

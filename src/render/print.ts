@@ -8,6 +8,7 @@ import type { Session } from '../game/session';
 import type { LensKind, Vec2 } from '../game/types';
 import type { World } from '../game/world';
 import type { Field } from './field';
+import type { Call } from './lay';
 import type { Name } from './names';
 import type { Pen } from './Pen';
 import type { LanePlan, PlannedLight, Rehearsal } from './plan';
@@ -72,6 +73,8 @@ export interface Marks {
   /** `woken`: how far off it is heard once light has struck it; nothing where light does not wake bells. */
   earshot(wash: Pen, pen: Pen, x: number, y: number, woken: number): void;
   spot(pen: Pen, x: number, y: number, water: boolean): void;
+  /** A shoal that was not there yesterday: `r` is as wide as it is drawn. */
+  risen(pen: Pen, x: number, y: number, r: number): void;
   forecast(pen: Pen, lanes: readonly LanePlan[], clock: number, alpha: number): void;
   /** Tonight's lanes on a chart that makes no forecast: where ships sail and which way, and no more. */
   unseen(pen: Pen, lanes: readonly Route[], alpha: number): void;
@@ -89,16 +92,24 @@ export interface Marks {
   track(pen: Pen, cells: TrackMap, fresh: boolean): void;
   jetty(pen: Pen, f: Field, x: number, y: number, alpha: number): void;
   field(pen: Pen, x: number, y: number, alpha: number): void;
+  /** What runs from a field to the foot of a tower it feeds. */
+  feed(pen: Pen, field: Vec2, foot: Vec2, alpha: number): void;
+  /** What a lit lantern throws about itself on the page, laid under whatever feeds the tower. */
+  glow(pen: Pen, t: Tower): void;
   lighthouse(pen: Pen, t: Tower): void;
   /** `glow` 0..1: how strongly it is throwing light right now; null where no lamp can ever strike it. */
   mirror(pen: Pen, x: number, y: number, facing: number, glow: number | null, alpha: number): void;
   /** `earshot` is how far off it is heard now, and `awake` whether that is because light woke it. */
   buoy(pen: Pen, x: number, y: number, time: number, moving: boolean, alpha: number, earshot: number, awake: boolean): void;
   harbour(pen: Pen, w: World, f: Field, time: number, night: boolean): void;
+  /** How far the harbour's horn is heard, by day and by night, and its call on the way there. */
+  horn(pen: Pen, harbour: Vec2, earshot: number, call: Call): void;
 
   // By night
   /** The rope on a lamp tied in place. */
   lashing(pen: Pen, t: Pick<Tower, 'x' | 'y' | 'drop' | 'bearing'>): void;
+  /** A lamp that stays on a ship though nobody holds it. `left` 0..1 is how much of its time remains. */
+  minding(pen: Pen, lamp: Vec2, ship: Vec2, length: number, left: number): void;
   /** `alpha` is how far night has closed over the forecast. */
   lanes(pen: Pen, lanes: readonly Route[], alpha: number): void;
   wake(pen: Pen, wake: Wake, length: number, alpha: number): void;

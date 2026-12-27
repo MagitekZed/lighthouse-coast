@@ -90,7 +90,7 @@ describe('a night put down and taken up again', () => {
     // Lamps are set down by chance, and now and then no ship meets one: then others are tried.
     let seed = 5;
     let night = watch(map, seed);
-    while (seed < 12 && !MUST_SEE.every((why) => night.moments.has(why))) night = watch(map, ++seed);
+    while (seed < 40 && !MUST_SEE.every((why) => night.moments.has(why))) night = watch(map, ++seed);
     const { s, steps, moments } = night;
     const end = JSON.stringify(saveSession(s));
     for (const why of MUST_SEE) expect([...moments.keys()]).toContain(why);

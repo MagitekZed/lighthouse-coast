@@ -3,13 +3,13 @@ import { GIFTS, type GiftId } from '../game/gifts';
 import { RULES, type Rules } from '../game/rules';
 import { hold, lightLamps, newSession, type NightReport } from '../game/session';
 import { at, building, coast, until } from '../game/testkit';
-import { RUN } from '../game/tuning';
+import { RUN, SHIP } from '../game/tuning';
 import type { NightDef } from '../game/types';
 import { newRun, sentBy, tradeOf, type Account } from '../game/run';
 import { settle, type Pledge } from '../game/stops';
 import { TRADE_IDS, withTrade } from '../game/crew';
 import {
-  behindText, buoyText, burnText, compass, convoy, crewText, dawnText, nightsText, oathText, pledgeText, tradeText, endText, farewellText, forecastText, handText, mirrorText, nightText, pairText, priceText, quoteText, rehearsalText, takingsOf, tideText,
+  behindText, buoyText, burnText, DERELICT, compass, convoy, crewText, dawnText, fedLamps, feedText, fieldText, lampText, nightsText, oathText, pledgeText, tradeText, endText, farewellText, forecastText, handText, mirrorText, nightText, pairText, priceText, quoteText, rehearsalText, sparesText, takingsOf, tideText,
   tomorrowText, weatherText,
 } from './words';
 
@@ -104,6 +104,35 @@ describe('words that gifts change', () => {
     expect(pairText({ ...a, fuelled: false }, [a, b], rules)).toContain('no oil');
   });
 
+  it('says what stands beside a field, and that it burns nothing', () => {
+    const rules = having('fields');
+    const a = building('lamp', at(10, 5), 1);
+    const b = building('lamp', at(20, 5), 1, 'twin');
+    const f = building('field', at(11, 5));
+    expect([lampText(a, [a, f], RULES), fieldText(a, [a, f], RULES), feedText([f, a], RULES)]).toEqual(['Turns once every 8 seconds. Burns 2 oil a night.', null, null]);
+    expect([lampText(a, [a, f], rules), fieldText(a, [a, f], rules)]).toEqual(['Turns once every 8 seconds. Burns no oil.', 'It stands beside a field, so it burns no oil, not even while you hold it.']);
+    expect([lampText(b, [b, f], rules), fieldText(b, [b, f], rules)]).toEqual(['Turns once every 8 seconds. Burns 4 oil a night.', 'Beside a field it would burn no oil.']);
+    // Of what is about to be built, which comes last.
+    expect([feedText([a, f], rules), feedText([f, a], rules), feedText([f, b], rules), feedText([b, f], rules)])
+      .toEqual(['The lighthouse beside it will burn no oil', 'Beside a field, so it burns no oil', null, null]);
+    expect(feedText([a, building('lamp', at(12, 6)), f], rules)).toBe('The 2 lighthouses beside it will burn no oil');
+    expect(fedLamps([a, b, f], rules)).toEqual([a]);
+    // And of a field that stands.
+    expect([sparesText(f, [a, b, f], RULES), sparesText(f, [b, f], rules), sparesText(f, [a, b, f], rules), sparesText(f, [a, b, f, building('lamp', at(12, 6))], rules)])
+      .toEqual(['', '', 'The lighthouse beside it burns none.', 'The 2 lighthouses beside it burn none.']);
+    expect([burnText(4, 9, 2, 1), burnText(0, 9, 1, 1), burnText(0, 9, 2, 2)])
+      .toEqual(['The lamps will burn 4 oil, field lights none', 'Beside a field, the lamp burns no oil', 'Beside fields, the lamps burn no oil']);
+  });
+
+  it('gives the tide the strength it really has', () => {
+    expect([tideText(night), tideText(night, having('siren'))]).toEqual(['Tide runs south, steady', 'Tide runs south, steady']);
+    const swift = { ...night, currentSpeed: 14 };
+    expect([tideText(swift), tideText(swift, having('siren'))]).toEqual(['Tide runs south, steady', 'Tide runs south, strong']);
+    expect(nightsText([swift], having('siren'))).toContain('tide runs south, strong');
+    const leg = newRun(1).ways[3]![0]!;
+    expect(tradeText(leg, having('siren'))).toBe(`${tradeOf(leg).ships} ships, up to ${2 * tradeOf(leg).oil} oil`);
+  });
+
   it('counts the seconds of hand, and the ones that come free', () => {
     const s = newSession(coast({ startOil: 12 }), 1);
     expect(handText(s)).toBe('no lamp to hold');
@@ -117,6 +146,30 @@ describe('words that gifts change', () => {
     until(s, 'night');
     hold(s, { x: 820, y: 500 });
     expect(handText(s)).toBe('0 s of hand, 3 free');
+
+    const t = newSession(coast({ startOil: 12 }), 1);
+    t.rules = having('fields');
+    t.buildings.push(building('lamp', at(20, 6)), building('field', at(21, 6)));
+    expect(handText(t)).toBe('24 s of hand, field lights free');
+    lightLamps(t);
+    until(t, 'night');
+    hold(t, { x: 820, y: 500 });
+    expect(handText(t)).toBe('24 s of hand, this lamp free');
+
+    // With both gifts the free seconds are for the lamps that no field feeds.
+    const both = newSession(coast({ startOil: 12 }), 1);
+    both.rules = having('fields', 'free');
+    both.buildings.push(building('lamp', at(20, 6)), building('field', at(21, 6)));
+    expect(handText(both)).toBe('24 s of hand, field lights free');
+    both.buildings.push(building('lamp', at(30, 6)));
+    expect(handText(both)).toBe('20 s of hand, first 3 free, field lights always');
+    both.oil = 2;
+    expect(handText(both)).toBe('first 3 s of hand free, field lights always');
+    lightLamps(both);
+    until(both, 'night');
+    expect(handText(both)).toBe('first 3 s of hand free, field lights always');
+    hold(both, { x: 1200, y: 500 }, both.buildings[2]!.id);
+    expect(handText(both)).toBe('0 s of hand, 3 free');
   });
 });
 
@@ -188,6 +241,30 @@ describe('words for a run', () => {
     expect(tomorrowText({ map: coast(), nightIndex: 0 })).toBeNull();
   });
 
+  it('names a derelict among the ships, wherever they are told of', () => {
+    const nights = [night, { ...night, ships: [...night.ships, { lane: 0, kind: 'derelict' as const, count: 1 }] }];
+    const map = { ...newRun(1).session.map, lanes: [], nights };
+    expect(tomorrowText({ map, nightIndex: 0 })).toBe('Tomorrow: 7 ships, one of them a derelict, tide south.');
+    expect(nightsText(nights)).toContain('Night 2: 7 ships, one of them a derelict, tide runs south');
+    expect(convoy(nights[1]!).at(-1)).toEqual({ kind: 'derelict', count: 1 });
+    expect(DERELICT).toContain('half as long');
+    expect(SHIP.derelict).toMatchObject({ pay: 0, keeps: 0.5, speed: SHIP.freighter.speed });
+  });
+
+  it('tells how the ship that was let go fared, and never that she paid', () => {
+    const told = (r: Partial<NightReport>): string => dawnText(report(r), false, 4);
+    expect(told({ lost: 1, derelict: 'lost' })).toMatch(/put out a lantern\. .* She was the ship you let go\.$/);
+    expect(told({ lost: 3, derelict: 'lost' })).toMatch(/One of them was the ship you let go\.$/);
+    expect(told({ lost: 1, derelict: 'home' })).toMatch(/The ship you let go came in too, with nobody aboard\.$/);
+    expect(told({ scraped: 2, derelict: 'scraped' })).toBe('Nobody was lost. One ship was pulled off the rocks and paid half. The ship you let go was pulled off the rocks too, with nobody aboard.');
+    expect(told({ scraped: 1, derelict: 'scraped' })).toBe('Every other ship came in clean. The ship you let go was pulled off the rocks, with nobody aboard.');
+    expect(told({ held: 0, derelict: 'home' })).toBe('The coast kept itself while you watched. The ship you let go came in too, with nobody aboard.');
+    expect(told({ lost: 1, scraped: 1, derelict: 'scraped' })).toMatch(/The ship you let go was pulled off the rocks, with nobody aboard\.$/);
+    expect(told({ lost: 1, scraped: 2, derelict: 'scraped' })).toMatch(/The ship you let go was pulled off the rocks too, with nobody aboard\.$/);
+    expect(told({ lost: 4, home: 1, derelict: 'home' })).toMatch(/The ship you let go came in, with nobody aboard\.$/);
+    expect(told({ lost: 1 })).not.toContain('let go');
+  });
+
   it('lists on a run only the fields that gave something', () => {
     const { session } = newRun(1);
     const kinds = (s: typeof session, r: Partial<NightReport>): string[] => takingsOf(s, report(r)).map(([k]) => k);
@@ -216,6 +293,6 @@ describe('words for a run', () => {
     run.stage = 'over';
     run.session.phase = 'lost';
     run.session.reports.push(report({ lost: 5 }));
-    expect(endText(run)).toBe('The last lantern went out at Two Clocks on night 1, which took 5 ships. The next watch will have other tides.');
+    expect(endText(run)).toBe(`The last lantern went out at ${run.session.map.name} on night 1, which took 5 ships. The next watch will have other tides.`);
   });
 });

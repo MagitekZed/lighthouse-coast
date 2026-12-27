@@ -4,11 +4,12 @@ import type { MapDef } from '../game/types';
 import type { Marks } from '../game/session';
 import { CAMPAIGN, LONG_WATCH } from '../game/maps';
 import { PRINTS } from '../themes/prints';
-import { nextUp, runInPlay } from '../app/view';
+import { isOpen, nextUp, runInPlay } from '../app/view';
 import { attr, button, differ, h, show, showDialog, sureButton, svg, text, type Part } from './dom';
 import { icon, onDress } from './dress';
 import { waitingPrints } from './prints';
 import { sketch } from './sketch';
+import { papersRead } from '../app/story';
 import { KEEPER_NIGHTS, plural, standing, UNSAVED } from './words';
 
 export const MARKS = [
@@ -85,18 +86,20 @@ function sheet(map: MapDef, i: number, actions: Actions): { el: HTMLElement; set
   return { el, set };
 }
 
-export function createCharts(actions: Actions): Part {
+export function createCharts(actions: Actions, openLetters: () => void): Part {
   const sheets = CAMPAIGN.map((m, i) => ({ map: m, ...sheet(m, i, actions) }));
   const best = h('span', { class: 'best' });
+  const letters = button('plain', openLetters, 'Letters');
   const el = h('main', { class: 'charts', 'data-plate': 'day' },
     h('div', { class: 'index' },
-      h('header', {}, h('h1', {}, 'Charts of the coast'), button('plain', () => actions.openTitle(), 'Back')),
+      h('header', {}, h('h1', {}, 'Charts of the coast'), h('div', { class: 'ways-out' }, letters, button('plain', () => actions.openTitle(), 'Back'))),
       h('ol', { class: 'sheets' }, ...sheets.map((s) => s.el)),
       button('sheet legend-block', () => actions.playMap(LONG_WATCH),
         h('span', { class: 'words' }, h('strong', {}, LONG_WATCH.name), h('span', {}, 'Nights without end. See how long the lights hold.')), best),
       h('ul', { class: 'legend' }, ...MARKS.map((m) => h('li', {}, icon(m.id), h('strong', {}, m.name), ` ${m.means}`)))));
   const visible = show(el);
   const setBest = text(best);
+  const hasLetters = show(letters);
   return {
     el,
     update(_s, view, progress) {
@@ -104,8 +107,9 @@ export function createCharts(actions: Actions): Part {
       if (view.screen !== 'charts') return;
       sheets.forEach((s, i) => {
         const marks = progress.marks[s.map.id];
-        s.set(i > progress.unlocked ? 'locked' : ['open', progress.underway[s.map.id] ?? 0, ...MARKS.filter((m) => marks?.[m.id]).map((m) => m.id)].join(' '));
+        s.set(!isOpen(progress, i) ? 'locked' : ['open', progress.underway[s.map.id] ?? 0, ...MARKS.filter((m) => marks?.[m.id]).map((m) => m.id)].join(' '));
       });
+      hasLetters(papersRead(progress.told).length > 0);
       setBest(progress.bestNights === 0 ? 'Not yet kept'
         : `${progress.bestNights >= KEEPER_NIGHTS ? 'Keeper. ' : ''}Best watch ${plural(progress.bestNights, 'night')}, ${plural(progress.bestHome, 'ship')} home`);
     },

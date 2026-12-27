@@ -8,7 +8,8 @@ const json = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 describe('a saved coast', () => {
   it('loads just as it was, by day and at dawn, on every coast', () => {
     for (const def of [...CAMPAIGN, LONG_WATCH]) {
-      const map = { ...def, opensAtNight: false };
+      // One coast opens too poor to build anything on its first day.
+      const map = { ...def, opensAtNight: false, startOil: 60 };
       const s = newSession(map);
       const foot = s.world.ground.findIndex((g, k) => g === 'land' && place(s, 'lamp', at(k % 40, Math.floor(k / 40)), 2) !== null);
       expect(foot).toBeGreaterThan(-1);

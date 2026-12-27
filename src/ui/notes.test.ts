@@ -131,6 +131,18 @@ describe('notes about a run', () => {
     // One quick hold is not long enough to read it, so it stays when that is over.
     expect(seen(lash)).toBe('lash');
     expect(seen(lash, {}, told('lash'))).toBeNull();
+
+    const two = having('two');
+    lampOn(two);
+    lightLamps(two.session);
+    until(two.session, 'night');
+    expect(seen(two)).toBeNull();
+    hold(two.session, { x: 700, y: 500 });
+    step(two.session, DT);
+    expect(seen(two)).toBe('two');
+    const fields = having('fields');
+    expect([seen(fields, { tool: 'lamp' }), seen(fields, { tool: 'field' }), seen(fields, { tool: 'field' }, told('beside'))]).toEqual(['beside', 'beside', 'fields']);
+    expect(seen(having('horn'), {}, told('behind'))).toBe('horn');
   });
 
   it('says at once, by day or by night, that nothing is being saved', () => {

@@ -1,6 +1,6 @@
-// Watch Island: nights without end, each one announced a day ahead.
+// Watch Island: nights without end, each one announced a day ahead; and the shoals that rise there and on a coast of the campaign.
 import type { Building, Convoy, MapDef, NightDef, ShipKind, Shoal } from './types';
-import { HULL, MAX_SHOALS, PILOT, SHOALS_DOUBLE, SHOALS_FROM, TIRING, TIRING_FROM, WORLD_H, WORLD_W } from './tuning';
+import { HULL, MAX_SHOALS, PILOT, SHOALS, TIRING, TIRING_FROM, WORLD_H, WORLD_W } from './tuning';
 import { rng } from './rng';
 import { rulesOf, type Rules } from './rules';
 import { hazardDistance, laneAt, laneHeading, type World } from './world';
@@ -51,9 +51,10 @@ export function boonsFor(seed: number, night: number, allLit = false): BoonId[] 
 export function risingShoals(
   w: World, def: NightDef, seed: number, night: number, already: number, buildings: readonly Building[],
 ): Shoal[] {
-  if (night < SHOALS_FROM) return [];
+  const { from, twice } = w.map.shoals ?? SHOALS;
+  if (night < from) return [];
   const r = rng(seed * 57 + night * 101);
-  const want = Math.min(night >= SHOALS_DOUBLE ? 2 : 1, MAX_SHOALS - already);
+  const want = Math.min(night >= twice ? 2 : 1, MAX_SHOALS - already);
   const lanes = [...new Set(def.ships.map((c) => c.lane))].map((i) => w.lanes[i]!);
   const out: Shoal[] = [];
   for (let tries = 0; tries < 400 && out.length < want; tries++) {

@@ -1,16 +1,21 @@
 // The stops between the coasts of a run: what is offered, what each answer does, and the Dream that
 // a night's sleep brings.
 import { describe, expect, it } from 'vitest';
-import type { BuildKind } from './types';
+import type { BuildKind, Ship, ShipKind } from './types';
 import { DT, RUN, STOP } from './tuning';
 import { rng } from './rng';
 import {
-  accountOf, answerStop, canWake, chartOf, chooseCoast, choicesOf, crewOf, dreaming, giveIn, lastLeg, leaveCoast, newRun, resumeRun, saveRun,
-  stepRun, stopOf, summaryOf, totalOf, wake, type Run,
+  accountOf, aheadOf, answerStop, canWake, chartOf, chooseCoast, choicesOf, crewOf, dreaming, giveIn, lastLeg, leaveCoast, legOf, newRun, resumeRun, saveRun,
+  stepRun, stopOf, summaryOf, totalOf, tradeOf, wake, waysOf, type Run,
 } from './run';
-import { beginDay, hold, lightLamps, newSession, release, takeBoon, type Session } from './session';
+import { GIFTS } from './gifts';
+import { RUN_LEGS, withDerelict } from './maps/run';
+import { beginDay, hold, lightLamps, newSession, release, step, takeBoon, type Session } from './session';
 import { askable, choicesAt, forfeit, settle, STOP_IDS, STOPS, type Call, type ChoiceId, type Pledge, type StopId } from './stops';
+import { seaOf } from './night';
+import { makeShip, sail } from './ships';
 import { at, building, calm, coast, decline, json, until } from './testkit';
+import { buildWorld } from './world';
 
 interface Touched { readonly scraped?: number; readonly lost?: number }
 type Three = readonly [StopId, StopId, StopId];
@@ -98,12 +103,12 @@ function calling(stop: StopId, fields: readonly number[], answers: readonly Choi
 }
 
 describe('every stop', () => {
-  const plenty: Call = { aboard: 100, slept: false, sent: 6, dawns: 8, last: false };
+  const plenty: Call = { aboard: 100, slept: false, letGo: false, sent: 6, dawns: 8, last: false };
 
   it('always leaves something that can be answered, each choice once and by a name of its own', () => {
     expect(STOP_IDS).toEqual(Object.keys(STOPS));
-    for (const stop of STOP_IDS) for (const aboard of [0, 100]) for (const slept of [false, true]) for (const sent of [0, 6]) for (const last of [false, true]) {
-      const choices = choicesAt(stop, { aboard, slept, sent, last, dawns: last ? 2 : 8 });
+    for (const stop of STOP_IDS) for (const aboard of [0, 100]) for (const slept of [false, true]) for (const letGo of [false, true]) for (const sent of [0, 6]) for (const last of [false, true]) {
+      const choices = choicesAt(stop, { aboard, slept, letGo, sent, last, dawns: last ? 2 : 8 });
       expect(choices.some((c) => c.refusal === null)).toBe(true);
       expect(new Set(choices.map((c) => c.choice)).size).toBe(choices.length);
       expect(new Set(choices.map((c) => c.name)).size).toBe(choices.length);
@@ -333,6 +338,171 @@ describe('the Seed Ship', () => {
       const { aboard, dawns, sent } = against(run, 'row');
       expect([aboard, dawns.slice(0, 3), sent]).toEqual([-15, [9, 9, 0], 18]);
       expect(dawns.slice(3).every((d) => d === 0)).toBe(true);
+    }
+  });
+});
+
+describe('the Rich Ship', () => {
+  /** A run that has kept so many coasts and calls at her, however it answered before. */
+  const hailed = (kept = 1): Run => calling('rich', Array.from({ length: kept }, () => 0));
+  const ships = (run: Run, leg: number): number[] => legOf(run, leg).nights.map((n) => n.ships.reduce((a, c) => a + c.count, 0));
+  /** On through the run, past every stop, to the last morning of all. */
+  const lastDay = (run: Run): Run => {
+    for (;;) {
+      if (lastLeg(run) && run.session.nightIndex === 2) return run;
+      night(run);
+      if (run.session.phase === 'dawn') beginDay(run.session);
+      else answer(call(run), 'pass');
+    }
+  };
+  /** The run's last night with nobody to help her. */
+  const sailLast = (run: Run, each: (s: Session) => void = () => {}): Session => {
+    lightLamps(run.session);
+    while (['dusk', 'night'].includes(run.session.phase)) {
+      each(run.session);
+      stepRun(run, DT);
+    }
+    return run.session;
+  };
+
+  it('pays a little for being lit in, or a lot for being left, and nothing at any dawn after', () => {
+    const run = hailed();
+    const { oil } = run.accounts.map((a) => ({ oil: a.carried + totalOf(a.commission) }))[0]!;
+    expect(choicesOf(run).map((c) => [c.choice, c.refusal])).toEqual([['guide', null], ['still', null]]);
+    for (const id of ['guide', 'still'] as const) {
+      expect(numbers(choice(run, id).text)).toEqual([STOP.rich[id]]);
+      const there = answer(copy(run), id);
+      expect(there.session.oil).toBe(oil + STOP.rich[id]);
+      expect(there.session.map.sent).toEqual([0, 0, 0]);
+    }
+    expect(STOP.rich.still).toBeGreaterThan(STOP.rich.guide);
+  });
+
+  it('sails again on the last night of the run, wherever she was let go, and is on the way from that moment', () => {
+    for (const kept of [1, 2, 3]) {
+      const run = hailed(kept);
+      const drawn = JSON.stringify(run.ways);
+      expect([ships(run, 3), run.session.map.run!.letGo]).toEqual([[0, 0, 0], undefined]);
+      answer(run, 'still');
+      expect([ships(run, 3), run.session.map.run!.letGo]).toEqual([[0, 0, 1], true]);
+      expect(tradeOf(waysOf(run)[3]![0]!)).toEqual({ ships: 1, oil: 0 });
+      expect(waysOf(run).slice(0, 3)).toEqual(run.ways.slice(0, 3));
+      expect(JSON.stringify(run.ways)).toBe(drawn);
+      while (!lastLeg(run)) {
+        keep(run);
+        leaveCoast(run);
+        expect(aheadOf(run)).toEqual(waysOf(run)[run.leg + 1]);
+        expect([chooseCoast(run, 0), answerStop(run, 'pass')]).toEqual([true, true]);
+      }
+      expect(run.session.map.nights.map((n) => n.ships.map((c) => c.kind))).toEqual([[], [], ['derelict']]);
+      const s = sailLast(lastDay(run));
+      expect(s.reports.map((r) => r.derelict)).toEqual([undefined, undefined, 'lost']);
+      expect([s.phase, s.reports[2]!.lost, s.lives, s.reports[2]!.earned]).toEqual(['won', 1, 4, 0]);
+    }
+  });
+
+  it('never comes to whoever lit her in', () => {
+    const run = answer(hailed(), 'guide');
+    expect(waysOf(run)).toBe(run.ways);
+    expect(sailLast(lastDay(run)).reports.map((r) => r.derelict)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('sails down a lane that other ships use that night, the same one every time it is asked', () => {
+    const lanes = new Map(RUN_LEGS[3]!.map((c) => [c.chart.id, new Set<number>()]));
+    for (let seed = 0; seed < 90; seed++) {
+      const [leg] = newRun(seed).ways[3]!;
+      const there = withDerelict(leg!);
+      const [before, now] = [leg!.nights[2]!.ships, there.nights[2]!.ships];
+      expect(now.slice(0, -1)).toEqual(before);
+      const she = now.at(-1)!;
+      expect(she).toMatchObject({ kind: 'derelict', count: 1 });
+      expect(before.map((c) => c.lane)).toContain(she.lane);
+      expect(there.nights.slice(0, 2)).toEqual(leg!.nights.slice(0, 2));
+      expect(withDerelict(leg!)).toEqual(there);
+      lanes.get(leg!.coast)!.add(she.lane);
+    }
+    for (const c of RUN_LEGS[3]!) expect(lanes.get(c.chart.id)!.size, c.chart.name).toBe(c.ways[0]!.lanes.length);
+  });
+
+  it('can be let go once in a run, and lit in as often as she is met', () => {
+    const run = calling('rich', [0, 0], ['still']);
+    expect(choice(run, 'still').refusal).toBe('You have let her go once already');
+    expect([answerStop(run, 'still'), answerStop(run, 'guide')]).toEqual([false, true]);
+    expect(ships(run, 3)).toEqual([0, 0, 1]);
+    expect(choice(calling('rich', [0, 0], ['guide']), 'still').refusal).toBeNull();
+  });
+
+  it('is there again, step for step, when the run is put down in the middle of her night', () => {
+    const run = lastDay(answer(hailed(3), 'still'));
+    const there: Run[] = [];
+    const s = sailLast(run, ({ night: n }) => { if (n && [3, 20, 30].some((t) => Math.abs(n.t - t) < DT / 2)) there.push(copy(run)); });
+    expect(there).toHaveLength(3);
+    for (const again of there) {
+      expect(again.session.night!.ships.map((x) => x.kind)).toEqual(again.session.night!.entered > 0 ? ['derelict'] : []);
+      while (['dusk', 'night'].includes(again.session.phase)) stepRun(again, DT);
+      expect(json(saveRun(again))).toEqual(json(saveRun(run)));
+    }
+    expect(s.reports[2]!.derelict).toBe('lost');
+  });
+
+  it('is still to come for a crew that wakes from a dream on the last coast', () => {
+    const run = answer(call(keep(answer(call(keep(answer(call(keep(setOut(['slack', 'rich', 'quay']))), 'sleep'))), 'still'))), 'pass');
+    night(run);
+    beginDay(run.session);
+    night(run, { lost: 5 });
+    expect(wake(run)).toBe(true);
+    expect(sailLast(lastDay(run)).reports.map((r) => r.derelict)).toEqual([undefined, undefined, 'lost']);
+  });
+});
+
+describe('a derelict at sea', () => {
+  /** A shelf all along the lane, too long to drift past. */
+  const reefs = Array.from({ length: 12 }, (_, i) => ({ x: 300 + i * 70, y: 585, r: 40 }));
+  const alone = (lamps: number): Session => {
+    const s = newSession(coast({ reefs, nights: [calm({ ships: [{ lane: 0, kind: 'derelict', count: 1 }] })] }));
+    for (let i = 0; i < lamps; i++) s.buildings.push(building('lamp', at(12 + 8 * i, 7)));
+    lightLamps(s);
+    until(s, 'night');
+    return s;
+  };
+
+  it('keeps her course for half as long as any other ship, by light, by bell and off the rocks', () => {
+    const w = buildWorld(coast());
+    const sea = seaOf(calm());
+    const after = (kind: ShipKind, over: Partial<Ship>): number => {
+      const ship = { ...makeShip(w, 1, kind, 0), s: 400, fix: 0, ...over };
+      sail(w, sea, ship, DT);
+      return ship.fix;
+    };
+    for (const told of [{ lit: true }, { heard: true }, { state: 'aground' as const, lit: true, refloatT: 9 }]) {
+      expect(after('derelict', told)).toBeCloseTo(after('freighter', told) / 2, 9);
+    }
+  });
+
+  it('goes down where nobody lights her, and puts out a lantern', () => {
+    const s = alone(0);
+    until(s, 'won');
+    expect(s.reports[0]).toMatchObject({ home: 0, lost: 1, earned: 0, derelict: 'lost' });
+    expect(s.lives).toBe(4);
+  });
+
+  it('can be brought in by a hand from the start, or pulled off the rocks, and pays nothing either way', () => {
+    for (const [from, fate] of [['sailing', 'home'], ['aground', 'scraped']] as const) {
+      const s = alone(3);
+      s.rules = { ...s.rules, ...GIFTS.luck.rules, bonus: 3 };
+      Object.assign(s.night!, { rules: s.rules, oil: 500 });
+      // Nobody but the hand: the lamps stand dark until they are held.
+      let begun = false;
+      while (s.phase === 'night') {
+        const [ship] = s.night!.ships;
+        for (const e of s.night!.emitters) e.on = begun || from === 'sailing';
+        begun ||= ship?.state === from;
+        if (ship && begun) hold(s, { x: ship.x, y: ship.y });
+        // From lamp to lamp as she passes them.
+        if (s.night!.t % 9 < DT) release(s);
+        step(s, DT);
+      }
+      expect(s.reports[0], from).toMatchObject({ home: 1, lost: 0, earned: 0, scraped: fate === 'scraped' ? 1 : 0, derelict: fate });
     }
   });
 });
@@ -582,7 +752,7 @@ describe('a run put down anywhere and taken up again', () => {
       if (run.stage === 'over') return run;
       chooseCoast(run, run.leg === 0 ? 1 : 0);
       run = put(run);
-      answer(run, ({ slack: 'sleep', quay: 'back', seed: 'row' } as const)[stopOf(run)!]);
+      answer(run, ({ slack: 'sleep', quay: 'back', seed: 'row', rich: 'still' } as const)[stopOf(run)!]);
       run = put(run);
     }
   }

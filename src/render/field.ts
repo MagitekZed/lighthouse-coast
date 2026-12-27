@@ -127,6 +127,8 @@ const coasts = new Map<string, Omit<Field, 'reef'>>();
 export function bakeField(w: World): Field {
   let coast = coasts.get(w.map.id);
   if (!coast) {
+    // Some megabytes each, and a run may turn a coast over in many ways: only the last few are worth keeping.
+    if (coasts.size > 7) coasts.delete(coasts.keys().next().value!);
     coast = { land: polygonField(w.land), ridge: polygonField(w.ridges), meadow: polygonField(w.meadows) };
     coasts.set(w.map.id, coast);
   }

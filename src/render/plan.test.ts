@@ -4,9 +4,10 @@ import { clockBearing } from '../game/light';
 import { CAMPAIGN } from '../game/maps';
 import { newSession, place, quoteAt, setCounter, setFacing, setLens, step, type Session } from '../game/session';
 import { at, coast } from '../game/testkit';
-import { BUOY_RADIUS, CELL, COLS, DT, GIFT, LENS, MIRROR, ROWS, WORLD_H, WORLD_W } from '../game/tuning';
+import { BUOY_RADIUS, CELL, COLS, DT, GIFT, LENS, MIRROR, PERIOD, ROWS, TAU, WORLD_H, WORLD_W } from '../game/tuning';
 import type { BuildKind } from '../game/types';
 import { worksAt } from '../game/world';
+import { callAt, onSheet } from './lay';
 import { buildSpots, planInHand, ReachCache, rehearsal, type PlannedLight } from './plan';
 
 const aboard = (...gifts: GiftId[]): Session => newSession(coast({ run: { leg: 1, from: 'test', seed: 5, gifts, crew: [], pledge: null } }));
@@ -105,6 +106,32 @@ describe('the light in hand', () => {
     };
     expect(woken('bells')).toMatchObject({ kind: 'buoy', woken: BUOY_RADIUS * GIFT.wokenReach });
     expect(woken('lash')).toMatchObject({ kind: 'buoy', woken: 0 });
+  });
+});
+
+describe('a ring that runs off the chart', () => {
+  it('is drawn only where it is on it, in one piece where it can be', () => {
+    expect(onSheet(800, 500, 200)).toEqual([[0, TAU]]);
+    const [part, ...rest] = onSheet(WORLD_W, 500, 200);
+    expect(rest).toEqual([]);
+    expect(part![0]).toBeCloseTo(Math.PI / 2, 1);
+    expect(part![1]).toBeCloseTo((3 * Math.PI) / 2, 1);
+    // Wide enough to leave the chart by the top and the foot, it comes in two.
+    expect(onSheet(800, 500, 600)).toHaveLength(2);
+    expect(onSheet(800, 500, 2000)).toEqual([]);
+  });
+});
+
+describe('the call of the horn', () => {
+  it('goes out to the edge of its earshot, and only then does the edge ring, and falls quiet before the next', () => {
+    expect(callAt(0, true)).toEqual({ out: 0, loud: 0 });
+    const early = callAt(0.5, true);
+    expect(early.out).toBeGreaterThan(0.5);
+    expect([early.out! < 1, early.loud]).toEqual([true, 0]);
+    expect(callAt(1.1, true)).toEqual({ out: null, loud: 1 });
+    for (const moving of [true, false]) for (const since of [PERIOD / 2, Infinity]) expect(callAt(since, moving)).toEqual({ out: null, loud: 0 });
+    // With nothing moving there is no ring on its way, so the edge says it at once.
+    expect(callAt(0, false)).toEqual({ out: null, loud: 1 });
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Building, MapDef } from './types';
-import { DT, FIX_TIME, HAND_OIL, HULL, LENS, SHOALS_FROM, TIRING, TIRING_FROM } from './tuning';
+import { DT, FIX_TIME, HAND_OIL, HULL, LENS, SHOALS, TIRING, TIRING_FROM } from './tuning';
 import { BOONS, boonsFor, endlessNight, risingShoals, type BoonId } from './endless';
 import { rulesFor } from './gifts';
 import { RULES } from './rules';
@@ -239,7 +239,7 @@ describe('Watch Island', () => {
     };
     const s = play();
     expect(s.shoals.length).toBeGreaterThan(4);
-    expect(s.shoals[0]!.from).toBeGreaterThanOrEqual(SHOALS_FROM);
+    expect(s.shoals[0]!.from).toBeGreaterThanOrEqual(SHOALS.from);
     expect(s.world.reefs.length).toBe(s.shoals.length);
     for (const q of s.shoals) {
       const gap = Math.min(...s.world.lanes[0]!.points.map((p) => Math.hypot(p.x - q.x, p.y - q.y))) - q.r;
@@ -252,6 +252,22 @@ describe('Watch Island', () => {
     expect(back.world.reefs).toEqual(s.world.reefs);
   });
 
+  it('raises them from the morning a coast of the campaign asks for, and on no other', () => {
+    const waking = (map: MapDef): number[] => {
+      const s = newSession(map, 9);
+      return map.nights.map((_, i) => {
+        if (i > 0) {
+          s.phase = 'dawn';
+          beginDay(s);
+        }
+        return s.shoals.length;
+      });
+    };
+    const nights = Array.from({ length: 4 }, () => calm());
+    expect(waking(coast({ nights }))).toEqual([0, 0, 0, 0]);
+    expect(waking(coast({ nights, shoals: { from: 1, twice: 3 } }))).toEqual([0, 1, 2, 4]);
+  });
+
   it('raises no shoal under a lantern that hangs over the water', () => {
     // A cape just north of the lane, so that a tower on it leans out over the shoals' ground.
     const cape = coast({
@@ -259,7 +275,7 @@ describe('Watch Island', () => {
       lanes: [{ name: 'Lane', points: [{ x: 0, y: 400 }, { x: 750, y: 400 }, { x: 1480, y: 400 }] }],
     });
     const w = newSession(cape).world;
-    const rise = (seed: number, b: Building[]) => risingShoals(w, cape.nights[0]!, seed, SHOALS_FROM, 0, b);
+    const rise = (seed: number, b: Building[]) => risingShoals(w, cape.nights[0]!, seed, SHOALS.from, 0, b);
     let moved = 0;
     for (let seed = 1; seed < 40; seed++) {
       const [free] = rise(seed, []);

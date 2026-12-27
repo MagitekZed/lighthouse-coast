@@ -49,6 +49,22 @@ export function horn(g: Graph, t: number, pan: number): void {
   v.finish(t + 2.6);
 }
 
+/** The harbour's own horn, far off and low: the first note of the mode, with its octave over it. It asks for nothing. */
+export function harbourHorn(g: Graph, t: number, pan: number): void {
+  const v = g.voice('effects', pan, t);
+  if (!v) return;
+  for (const n of [38, 50]) g.air.add(n, t, 2.4);
+  const amp = v.gain(0);
+  amp.gain.setValueAtTime(0, t);
+  amp.gain.linearRampToValueAtTime(0.085, t + 0.45);
+  amp.gain.setTargetAtTime(0, t + 1.2, 0.34);
+  const tone = v.filter('lowpass', 240, 0.4, amp);
+  v.osc('sawtooth', hz(38), v.gain(0.5, tone));
+  v.osc('triangle', hz(50), tone);
+  v.osc('triangle', hz(50) * 1.003, v.gain(0.5, tone));
+  v.finish(t + 3);
+}
+
 function bell(
   g: Graph, bus: Bus, t: number, pan: number, note: number, level: number, matters: boolean,
   partials: readonly (readonly [ratio: number, amp: number, decay: number])[],
@@ -85,6 +101,34 @@ export function rope(g: Graph, t: number, pan: number): void {
   v.hiss(pulls);
   v.osc('triangle', hz(55), v.strike(0.12, 0.004, 0.22, v.out, t + 0.24), t + 0.24);
   v.finish(t + 0.5);
+}
+
+/** A ship comes in sight with nobody aboard: her timbers, and the notes of a homecoming the wrong way round, each sinking as it dies. */
+export function adrift(g: Graph, t: number, pan: number, notes: readonly number[]): void {
+  const v = g.voice('effects', pan, t, true);
+  if (!v) return;
+  const timber = v.filter('bandpass', 190, 8);
+  const sway = v.gain(0, timber);
+  for (const at of [0, 1.7]) {
+    sway.gain.setValueAtTime(0, t + at);
+    sway.gain.linearRampToValueAtTime(0.42, t + at + 0.5);
+    sway.gain.linearRampToValueAtTime(0, t + at + 1.3);
+    timber.frequency.setValueAtTime(190, t + at);
+    timber.frequency.linearRampToValueAtTime(270, t + at + 1.3);
+  }
+  v.hiss(sway);
+  notes.forEach((note, i) => {
+    const at = t + 0.5 + i * 1.25;
+    g.air.add(note, at, 2.6);
+    const amp = v.strike(0.045, 0.09, 2.6, v.out, at);
+    // A little apart, so that they beat; and by the end they are neither one note nor the next.
+    for (const cents of [-7, 7]) {
+      const tone = v.osc('sine', hz(note), amp, at);
+      tone.detune.setValueAtTime(cents, at);
+      tone.detune.linearRampToValueAtTime(cents - 60, at + 2.6);
+    }
+  });
+  v.finish(t + 0.5 + (notes.length - 1) * 1.25 + 2.7);
 }
 
 /** A knuckle on wood. */

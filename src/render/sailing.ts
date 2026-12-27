@@ -5,6 +5,7 @@ import { lineOfSight } from '../game/geometry';
 import type { Night } from '../game/night';
 import { FOUNDER, LOST_SPEED, RECOVER, SHIP } from '../game/tuning';
 import type { Ship, ShipKind, SimEvent } from '../game/types';
+import { onChart } from '../game/ships';
 import { laneAt, type World } from '../game/world';
 import { rayLength } from './beams';
 
@@ -98,7 +99,9 @@ export function driftLine(w: World, n: Night, { ship, x, y }: Afloat): number[] 
   const p = [x, y];
   for (let t = 0.5; t <= 3.5; t += 0.5) {
     const q = laneAt(w.lanes[ship.lane]!, ship.s + speed * t);
-    p.push(q.x + ship.offX + n.sea.currentX * t, q.y + ship.offY + n.sea.currentY * t);
+    const to = { x: q.x + ship.offX + n.sea.currentX * t, y: q.y + ship.offY + n.sea.currentY * t };
+    const { x: px, y: py } = n.sea.edged ? onChart(to) : to;
+    p.push(px, py);
   }
   return p;
 }
@@ -194,7 +197,7 @@ export class Effects {
     for (const e of events) {
       if (this.life[e.type] === undefined || !('x' in e)) continue;
       this.live.push({
-        type: e.type, x: e.x, y: e.y, age: 0, text: e.type === 'home' ? `+${e.pay}` : this.words[e.type] ?? '', id: count++,
+        type: e.type, x: e.x, y: e.y, age: 0, text: e.type === 'home' ? (e.pay > 0 ? `+${e.pay}` : '') : this.words[e.type] ?? '', id: count++,
         toward: e.type === 'crossed' ? bearingsFrom(night, e.ship) : [],
       });
     }

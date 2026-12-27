@@ -12,7 +12,7 @@ const RISE = [52, 53, 55, 57, 59, 60, 62, 65];
 /** Seconds until this ship grounds if no light finds it, or Infinity if not within the horizon. */
 export function strikesIn(w: World, sea: Sea, ship: Readonly<Ship>): number {
   if (ship.state !== 'sailing' || ship.fix > 0) return Infinity;
-  const ghost: Ship = { ...ship, lit: false, heard: false };
+  const ghost: Ship = { ...ship, lit: false, heard: false, called: false };
   for (let t = STEP; t <= HORIZON; t += STEP) {
     sail(w, sea, ghost, STEP);
     if (ghost.state === 'aground') return t;

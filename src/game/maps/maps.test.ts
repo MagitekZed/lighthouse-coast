@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { NightDef } from '../types';
 import { CAMPAIGN, LONG_WATCH, mapById } from './index';
 import { night, sail } from './draw';
-import { RUN_LEGS, runCoast } from './run';
+import { drawLeg, RUN_LEGS, runCoast, type RunCoast } from './run';
 import { inAny, inPolygon, signedDistance } from '../geometry';
 import { quote, siteRefusal } from '../build';
 import { endlessNight } from '../endless';
@@ -14,17 +14,23 @@ import { JETTY_COST, PILOT, TAU, WORLD_H, WORLD_W } from '../tuning';
 import { buildWorld, cellAt, cellCentre, cellIndex, hazardDistance, inBounds, LANE_STEP, worksAt } from '../world';
 
 const ALL = [...CAMPAIGN, LONG_WATCH];
-/** Every coast of a run, on both sides of each fork, in every way it may be drawn: on the first night's tides here, and on all of them below. */
-const RUNS = RUN_LEGS.flatMap((coasts, leg) => coasts.flatMap((c) => c.ways.map((way) => {
-  const sea = (tide: number, i: number): NightDef => {
+/** The ways of a coast that sail the same lanes, in whatever order they open. */
+const byLanes = ({ ways }: RunCoast): RunCoast['ways'][] => {
+  const of = (way: RunCoast['ways'][number]): string => [...way.lanes].sort().join();
+  return [...new Set(ways.map(of))].map((set) => ways.filter((way) => of(way) === set));
+};
+/** Every coast of a run on every leg it may stand on, by every way it may be drawn: on the first night's tides here, and on all of them below. */
+const RUNS = RUN_LEGS.flatMap((coasts, leg) => coasts.flatMap((c) => byLanes(c).map((ways) => {
+  const { lanes, tides } = ways[0]!;
+  const sea = (way: RunCoast['ways'][number], tide: number, i: number): NightDef => {
     const { ships, currentSpeed, weather } = c.nights[i]!;
-    return night(tide, currentSpeed, weather, ...ships.flatMap((count, lane) => (count > 0 ? [sail(lane, 'sloop', count)] : [])));
+    return night(tide, currentSpeed, weather, ...ships.flatMap((count, k) => (count > 0 ? [sail(lanes.indexOf(way.lanes[k]!), 'sloop', count)] : [])));
   };
-  const drawn = { coast: c.chart.id, stop: null, seed: 1, lanes: way.lanes, nights: c.nights.map((_, i) => sea(way.tides[i % way.tides.length]!, i)) };
+  const drawn = { ...drawLeg(c, leg, null, rng(1), 'plain'), lanes, nights: c.nights.map((_, i) => sea(ways[0]!, tides[i % tides.length]!, i)) };
   return {
-    name: `Run, leg ${leg + 1}: ${c.chart.name} by lanes ${way.lanes.join(', ')}`,
-    map: runCoast(drawn, leg, 0, [], { seed: 1, gifts: [], crew: [], pledge: null }),
-    seas: way.tides.flatMap((tide) => c.nights.map((_, i) => sea(tide, i))),
+    name: `Run, leg ${leg + 1}: ${c.chart.name} by lanes ${lanes.join(', ')}`,
+    map: runCoast(drawn, 0, [], { seed: 1, gifts: [], crew: [], pledge: null }),
+    seas: ways.flatMap((way) => way.tides.flatMap((tide) => c.nights.map((_, i) => sea(way, tide, i)))),
   };
 })));
 /** Rough width of a letter against its size, enough to keep a label on its own ground. */
@@ -35,9 +41,9 @@ const PANELS = [
 ] as const;
 
 describe('the set', () => {
-  it('has six coasts and Watch Island, each findable by id', () => {
-    expect(CAMPAIGN).toHaveLength(6);
-    expect(new Set(ALL.map((m) => m.id)).size).toBe(7);
+  it('has nine coasts and Watch Island, each findable by id', () => {
+    expect(CAMPAIGN).toHaveLength(9);
+    expect(new Set(ALL.map((m) => m.id)).size).toBe(10);
     for (const m of ALL) expect(mapById(m.id)).toBe(m);
   });
 
@@ -46,7 +52,7 @@ describe('the set', () => {
       for (const u of ALL[i - 1]!.unlocks) expect(ALL[i]!.unlocks).toContain(u);
     }
     expect(ALL.filter((m) => m.endless)).toEqual([LONG_WATCH]);
-    expect(CAMPAIGN.map((m) => m.nights.length)).toEqual([3, 3, 4, 5, 5, 6]);
+    expect(CAMPAIGN.map((m) => m.nights.length)).toEqual([3, 3, 4, 5, 5, 5, 5, 6, 6]);
   });
 });
 

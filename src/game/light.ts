@@ -4,6 +4,7 @@ import type { Building, BuildKind, Edge, Emitter, LensKind, NightDef } from './t
 import { FOG_RANGE, GIFT, LENS, MIRROR, OMEGA, TAU } from './tuning';
 import { angleDiff, lineOfSight } from './geometry';
 import { RULES, type Rules } from './rules';
+import { feeders } from './build';
 
 export const spinOf = (b: Pick<Building, 'counter'>): 1 | -1 => (b.counter ? -1 : 1);
 /** Where the clockwork puts a lamp at time t: its facing at nightfall, turned. */
@@ -127,6 +128,7 @@ export function makeEmitters(buildings: readonly Building[], night: NightDef, ru
       glow: 0,
       held: false,
       free: b.kind === 'lamp' ? rules.freeHold : 0,
+      fed: feeders(buildings, b, rules).length > 0,
     });
   }
   return [...lamps, ...mirrors];

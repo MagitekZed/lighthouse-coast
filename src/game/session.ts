@@ -3,12 +3,12 @@
 import type { BuildKind, Building, Cell, Emitter, HintDef, LensKind, MapDef, NightDef, Shoal, Unlock, Vec2 } from './types';
 import { DAWN_TIME, DUSK_TIME, LENS, PERIOD, TAU } from './tuning';
 import { buildWorld, cellIndex, worksAt, type World } from './world';
-import { harvest, quote, trackPrice, upkeep, type Quote } from './build';
+import { burnOf, harvest, quote, trackPrice, upkeep, type Quote } from './build';
 import { forecastNight, unseen, type Forecast } from './forecast';
 import { lineOfSight } from './geometry';
 import { inBeam, makeEmitters } from './light';
 import {
-  holdLight, lashLight, looseLight, makeNight, nightOver, releaseLight, resumeNight, saveNight, stepNight, type Night, type SavedNight,
+  holdLight, lashLight, looseLight, makeNight, nightOver, releaseLight, resumeNight, saveNight, stepNight, type Fate, type Night, type SavedNight,
 } from './night';
 import { hash } from './rng';
 import type { Rules } from './rules';
@@ -33,6 +33,8 @@ export interface NightReport {
   /** Seconds spent holding a lamp. */
   readonly held: number;
   readonly wrecks: readonly Vec2[];
+  /** What became of the derelict, on a night when one sailed. */
+  readonly derelict?: Fate;
 }
 
 /** Everything needed to resume from the start of a day. Plain JSON. */
@@ -95,9 +97,9 @@ export interface Session {
   reports: NightReport[];
   /** Wreck symbols, printed on the chart for good. */
   wrecks: Vec2[];
-  /** Endless: hazards the sea has added to this coast. */
+  /** Hazards the sea has added to this coast. */
   shoals: Shoal[];
-  /** Endless: a note about what changed overnight. */
+  /** A note about what changed overnight. */
   notice: HintDef | null;
   /** Replaced, never changed, when a gift or a morning alters them. */
   rules: Rules;
@@ -116,7 +118,7 @@ const nightDef = (map: MapDef, seed: number, i: number): NightDef =>
 function shoalNotice(shoals: readonly Shoal[], night: number): HintDef | null {
   const fresh = shoals.filter((x) => x.from === night);
   if (fresh.length === 0) return null;
-  const text = fresh.length > 1 ? 'Two new shoals rose overnight. This is one.' : 'A new shoal rose here overnight.';
+  const text = fresh.length > 1 ? 'Two new shoals rose overnight. Both are ringed on the chart.' : 'A new shoal rose here overnight.';
   return { night, when: 'day', text, at: fresh[0]! };
 }
 
@@ -143,6 +145,7 @@ function setOut(map: MapDef, seed: number, from?: Snapshot): Session {
       buildings.push({
         id: nextId++, kind: p.kind, cell: p.cell, ...worksAt(p.kind, p.cell), facing: p.facing ?? 0,
         lens: p.lens ?? 'standard', path: q.path, jetty: q.jetty, paid: 0, builtOn: -1, fuelled: true,
+        ...(p.counter && { counter: true }),
       });
     }
   }
@@ -189,7 +192,7 @@ function fuel(s: Session, buildings: readonly Building[], oil: number): number {
   let free = s.rules.upkeepOff;
   for (const b of buildings) {
     if (b.kind !== 'lamp') continue;
-    const burn = LENS[b.lens].upkeep;
+    const burn = burnOf(buildings, b, s.rules);
     const need = Math.max(0, burn - free);
     b.fuelled = oil >= need;
     if (!b.fuelled) continue;
@@ -211,7 +214,7 @@ function refresh(s: Session): void {
 export const canWork = (s: Session): boolean => s.phase === 'day' && s.boons.length === 0;
 export const canUse = (s: Session, u: Unlock): boolean =>
   s.map.unlocks.includes(u) && !(s.rules.greatLight && (u === 'twin' || u === 'long'));
-export const nightUpkeep = (s: Session): number => Math.max(0, upkeep(s.buildings) - s.rules.upkeepOff);
+export const nightUpkeep = (s: Session): number => Math.max(0, upkeep(s.buildings, s.rules) - s.rules.upkeepOff);
 /** Seconds of holding a lamp that tonight's spare oil would buy. None without a lamp to hold. */
 export const handSeconds = (s: Session): number =>
   !s.buildings.some((b) => b.kind === 'lamp' && b.fuelled) ? 0 : Math.max(0, s.phase === 'night' || s.phase === 'dusk' ? s.oil : s.oil - nightUpkeep(s)) / s.rules.handOil;
@@ -402,7 +405,7 @@ export function beginDay(s: Session): void {
   s.nightIndex++;
   s.rules = rulesFor(s.map, s.gifts, s.nightIndex);
   s.def = nightDef(s.map, s.seed, s.nightIndex);
-  if (s.map.endless) {
+  if (s.map.endless || s.map.shoals) {
     const fresh = risingShoals(s.world, s.def, s.seed, s.nightIndex, s.shoals.length, s.buildings);
     if (fresh.length > 0) {
       s.shoals = [...s.shoals, ...fresh];
@@ -453,7 +456,7 @@ function closeNight(s: Session, dawn: boolean): NightReport {
     night: s.nightIndex, home: n.home, scraped: n.scraped, lost: n.lost, ...came,
     // He cannot take what is not there, and does not come back for it.
     quay: dawn && s.map.run?.pledge ? Math.max(-inStore, settle(s.map.run.pledge, s.reports, n)) || 0 : 0,
-    held: n.held, wrecks: n.wrecks,
+    held: n.held, wrecks: n.wrecks, ...(n.derelict && { derelict: n.derelict }),
   };
   s.reports.push(report);
   s.wrecks.push(...n.wrecks);

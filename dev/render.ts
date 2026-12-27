@@ -5,15 +5,19 @@
 //   lc.frame(n)             draw n frames without the simulation
 //   lc.play(true)           run live
 //   lc.renderer.quality.hold(3)  print at one grade, 0 finest to 4; null lets go
+//   lc.coast('haar', 3, 'down')  a coast of a run, as it lies on that leg turned that way; ?coast=haar,3,down starts at it.
+//                                Then gifts, if any: ?coast=haar,4,down,horn,siren. On the last leg a derelict sails too
 //   await lc.wear('chart')  change the print; ?print=chart starts in it
 import { PixiRenderer } from '../src/render/PixiRenderer';
 import type { View } from '../src/app/view';
-import { DAWN_TIME, DT, DUSK_TIME } from '../src/game/tuning';
+import { COLS, DAWN_TIME, DT, DUSK_TIME, ROWS } from '../src/game/tuning';
 import { hold, lash, lightLamps, newSession, place, quoteAt, rehearse, release, setCounter, setFacing, setLens, step, type Session } from '../src/game/session';
 import type { GiftId } from '../src/game/gifts';
 import { pickLamp } from '../src/game/night';
 import { CAMPAIGN, LONG_WATCH } from '../src/game/maps/index';
-import type { BuildKind, LensKind, MapDef, Vec2, Weather } from '../src/game/types';
+import { drawLeg, planOf, RUN_LEGS, runCoast, withDerelict } from '../src/game/maps/run';
+import { rng } from '../src/game/rng';
+import type { BuildKind, Flip, LensKind, MapDef, Vec2, Weather } from '../src/game/types';
 import { worksAt } from '../src/game/world';
 import { wearing } from './wearing';
 
@@ -50,6 +54,12 @@ const coast: MapDef = {
     { text: 'St Brannoc', x: 560, y: 925, kind: 'land', size: 17 },
   ],
   hints: [],
+};
+
+/** The same water, with a ship on it that nobody steers, over and over. */
+const haunted: MapDef = {
+  ...coast, id: 'harness-derelict',
+  nights: [{ ...coast.nights[0]!, ships: [{ lane: 0, kind: 'derelict', count: 5 }, { lane: 0, kind: 'freighter', count: 1 }, { lane: 1, kind: 'derelict', count: 4 }, { lane: 1, kind: 'packet', count: 2 }] }],
 };
 
 const view: View = {
@@ -144,6 +154,15 @@ const states: Record<string, () => void> = {
   fog: () => { fresh(true, 1); frame(200); toNight(38); },
   fogday: () => { fresh(true, 1); frame(300); },
   gale: () => { fresh(true, 2); toNight(38); },
+  derelict: () => { fresh(true, 0, haunted); toNight(38); },
+  // Until one of them knows her course and another has lost hers.
+  derelicts: () => {
+    fresh(true, 0, haunted);
+    toNight(20);
+    const those = (test: (x: { fix: number }) => boolean): boolean => s.night!.ships.some((x) => x.kind === 'derelict' && x.state === 'sailing' && test(x));
+    until(() => those((x) => x.fix > 1) && those((x) => x.fix === 0));
+  },
+  'derelict-aground': () => { fresh(false, 0, haunted); toNight(10); until(() => s.night!.ships.some((x) => x.kind === 'derelict' && x.state === 'aground')); run(5); },
   dawn: () => { fresh(); toNight(38); s.phase = 'dawn'; s.phaseT = 0; run(1.2); },
   dawned: () => { fresh(); toNight(38); s.phase = 'dawn'; s.phaseT = 0; run(DAWN_TIME + 1); },
   // What each gift adds to the chart, by day and by night.
@@ -176,6 +195,18 @@ const states: Record<string, () => void> = {
     toNight(20);
     point(s.buildings[4]!, 1.6, 2);
   },
+  // The first two lamps have fields beside them, and the third stands alone.
+  fields: () => { fresh(false, 0, coast, ['fields']); put('field', 28, 3); put('field', 30, 1); put('lamp', 27, 4, 1.2); put('lamp', 31, 2, 3); put('lamp', 20, 6, 2.4); view.selected = 1; },
+  feeding: () => { states['fields']!(); view.selected = null; ghost('lamp', 29, 4, 2, true); },
+  fieldnight: () => { states['fields']!(); view.selected = null; toNight(20); },
+  horn: () => { given('horn'); run(8.6); },
+  hornrings: () => { given('horn'); run(9.6); },
+  hornquiet: () => { given('horn'); run(6); },
+  hornnight: () => { given('horn'); toNight(24.7); },
+  hornedge: () => { given('horn'); toNight(25.5); },
+  minding: () => { given('two'); toNight(20); const ship = s.night!.ships.find((x) => x.state === 'sailing')!; for (let i = 0; i < 100; i++) { hold(s, ship); run(DT); } letGo(); run(1.6); },
+  mindinground: () => { fresh(false, 0, coast, ['two']); put('lamp', 13, 23, 4.6); toNight(10); until(() => s.night!.ships.some((x) => x.state === 'aground' && x.s < 900)); const ship = s.night!.ships.find((x) => x.state === 'aground')!; for (let i = 0; i < 100; i++) { hold(s, ship); run(DT); } letGo(); run(0.8); },
+  siren: () => { fresh(true, 2, coast, ['siren']); toNight(38); },
   greatday: () => { fresh(false, 0, coast, ['great']); view.selected = put('lamp', 20, 6, 2); },
   great: () => { fresh(false, 0, coast, ['great']); put('lamp', 20, 6, 2); put('mirror', 24, 6, 1.9); toNight(21); },
   greathold: () => { states['great']!(); point({ x: 640, y: 740 }, 2.4); },
@@ -184,6 +215,24 @@ const states: Record<string, () => void> = {
 
 for (const map of [...CAMPAIGN, LONG_WATCH]) {
   states[map.id] = () => fresh(false, Math.max(0, Math.min(2, map.nights.length - 1)), { ...map, opensAtNight: false });
+}
+
+/** A coast of a run on the last morning there, with a few lighthouses that would do it some good. */
+function coastOf(id: string, no: number, flip: Flip = 'plain', ...gifts: GiftId[]): void {
+  const leg = no - 1;
+  const plan = planOf({ coast: id, leg });
+  const drawn = drawLeg(plan, leg, null, rng(1), flip);
+  const last = leg === RUN_LEGS.length - 1;
+  fresh(false, plan.nights.length - 1, runCoast(last ? withDerelict(drawn) : drawn, 200, [], { seed: 1, gifts, crew: [], pledge: null, ...(last && { letGo: true as const }) }), gifts);
+  if (s.rules.fieldLights) for (const k of [...s.world.meadowCells].slice(0, 3)) put('field', k % COLS, Math.floor(k / COLS));
+  const lanes = s.world.lanes.flatMap((l) => l.points);
+  for (let k = 0; k < COLS * ROWS && s.buildings.filter((b) => b.kind === 'lamp').length < 4; k += 3) {
+    const cell = { col: k % COLS, row: Math.floor(k / COLS) };
+    const { x, y } = worksAt('lamp', cell);
+    const near = lanes.reduce((a, b) => (Math.hypot(a.x - x, a.y - y) < Math.hypot(b.x - x, b.y - y) ? a : b));
+    if (Math.hypot(near.x - x, near.y - y) > 200 || s.buildings.some((b) => b.kind === 'lamp' && Math.hypot(b.x - x, b.y - y) < 260)) continue;
+    if (!quoteAt(s, 'lamp', cell).refusal) put('lamp', cell.col, cell.row, Math.atan2(near.y - y, near.x - x));
+  }
 }
 
 let live = false;
@@ -203,6 +252,7 @@ const lc = {
     frame(s.phase === 'day' ? 40 : 2);
     return `${name}: ${s.phase} ${s.phaseT.toFixed(1)}`;
   },
+  coast(id: string, no: number, flip?: Flip, ...gifts: GiftId[]): void { coastOf(id, no, flip, ...gifts); frame(40); },
   /** Magnify around a world point; no arguments to go back. */
   look(x?: number, y = 0, scale = 3): void {
     const app = document.querySelector<HTMLElement>('#app')!;
@@ -250,5 +300,8 @@ for (const name of lc.states) {
 if (location.hash.includes('bare')) document.body.classList.add('bare');
 window.lc = lc;
 const t1 = performance.now();
-lc.go('day');
+const asked = new URLSearchParams(location.search);
+const [id, no, flip, ...gifts] = (asked.get('coast') ?? '').split(',');
+if (id) lc.coast(id, Number(no), flip as Flip | undefined, ...gifts as GiftId[]); else lc.go('day');
+if (asked.has('night')) { toNight(Number(asked.get('night'))); frame(2); }
 console.log(`init ${Math.round(t1 - t0)} ms, first state ${Math.round(performance.now() - t1)} ms, page ${Math.round(performance.now())} ms`);

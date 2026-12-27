@@ -14,7 +14,9 @@ import type { ChoiceId } from '../game/stops';
 import type { LensKind } from '../game/types';
 import type { PrintId } from '../themes/prints';
 import type { Theme } from '../themes/theme';
+import { CAMPAIGN } from '../game/maps';
 import type { Watch } from './watches';
+import type { Paper } from './story';
 
 export type Screen = 'title' | 'charts' | 'watch' | 'play';
 
@@ -75,6 +77,8 @@ export interface View {
   choosing?: boolean;
   /** The answer marked at a stop. */
   answer?: ChoiceId | null;
+  /** A letter or a page of the log is being read. The coast behind it waits. */
+  reading?: Paper | null;
   /** The browser refused the last save, so a run lasts only as long as the page is open. */
   unsaved: boolean;
 }
@@ -113,10 +117,16 @@ export interface Progress {
   last: 'coast' | 'run';
   /** The best runs so far, best first. */
   watches: Watch[];
-  /** Notes about a run that have been read: each is given only once. */
+  /** Notes about a run, letters and pages of the log that have been read: each is given only once. */
   told: string[];
   /** Earned prints the player has been shown. */
   printsSeen?: PrintId[];
+}
+
+/** May this coast of the campaign be played? Coasts are added between others, so one kept or begun before that stays open. */
+export function isOpen({ unlocked, marks, underway }: Readonly<Progress>, i: number): boolean {
+  const [before, map] = [CAMPAIGN[i - 1], CAMPAIGN[i]!];
+  return i <= unlocked || Boolean((before && marks[before.id]?.kept) || marks[map.id]?.kept || underway[map.id]);
 }
 
 /** Everything the UI may ask for. */
@@ -169,6 +179,8 @@ export interface Actions {
   wake(): void;
   /** Let a lost coast be lost instead. */
   giveIn(): void;
+  /** Done with the letter or the page being read: go on to whatever comes after it. */
+  putAway(): void;
   /** A note about the run has been read. */
   tell(note: string): void;
   setPaused(paused: boolean): void;

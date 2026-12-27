@@ -5,14 +5,15 @@
 //          -> chooseCoast -> answerStop -> [ ... ] -> leaveCoast -> ... -> over
 //
 // Day work goes straight to `run.session` through the commands in session.ts.
-import { RUN, SHIP, STOP } from './tuning';
+import { RUN, STOP } from './tuning';
 import { rng } from './rng';
 import { newSession, resumeSession, retryNight, saveSession, step, type NightReport, type SavedSession, type Session } from './session';
-import { drawWays, runCoast, type Leg } from './maps/run';
+import { drawWays, runCoast, withDerelict, type Leg } from './maps/run';
 import { learntFrom, type TradeId } from './crew';
 import { choicesAt, type Answer, type Choice, type ChoiceId, type StopId } from './stops';
 import type { MapDef } from './types';
 import type { GiftId } from './gifts';
+import { payOf, RULES, type Rules } from './rules';
 
 /**
  * `setting-out`: the first coast is still to be chosen. `coast`: one is in play. `leaving`: it is kept
@@ -100,13 +101,18 @@ export function sentBy(fields: number, crew: readonly TradeId[] = []): number {
   const { full, left, growers } = RUN.field;
   return Math.min(fields, full) * (crew.includes('growers') ? growers : left.first) + Math.max(0, fields - full) * left.rest;
 }
+/** Was the Rich Ship let go? */
+const letGo = ({ answers }: Pick<RunState, 'answers'>): boolean => answers.some((a) => a.choice === 'still');
+/** The ways as they were drawn, but for a ship that was let go: she sails again on the run's last night. */
+export const waysOf = (run: Pick<RunState, 'ways' | 'answers'>): RunState['ways'] =>
+  (letGo(run) ? [...run.ways.slice(0, -1), run.ways.at(-1)!.map(withDerelict)] : run.ways);
 /** The coast chosen for a leg; before any is, the first there is. */
-export const legOf = (run: Pick<RunState, 'ways' | 'path'>, leg: number): Leg => run.ways[leg]![run.path[leg] ?? 0]!;
+export const legOf = (run: Pick<RunState, 'ways' | 'path' | 'answers'>, leg: number): Leg => waysOf(run)[leg]![run.path[leg] ?? 0]!;
 /** The coasts to choose between next; none unless it is time to. */
-export const aheadOf = (run: Pick<RunState, 'ways' | 'leg' | 'stage'>): readonly Leg[] =>
-  (run.stage === 'setting-out' ? run.ways[0]! : run.stage === 'leaving' ? run.ways[run.leg + 1]! : []);
+export const aheadOf = (run: Pick<RunState, 'ways' | 'answers' | 'leg' | 'stage'>): readonly Leg[] =>
+  (run.stage === 'setting-out' ? run.ways[0]! : run.stage === 'leaving' ? waysOf(run)[run.leg + 1]! : []);
 /** Where the run is calling; null unless it is. */
-export const stopOf = (run: Pick<RunState, 'ways' | 'path' | 'leg' | 'stage'>): StopId | null =>
+export const stopOf = (run: Pick<RunState, 'ways' | 'path' | 'answers' | 'leg' | 'stage'>): StopId | null =>
   (run.stage === 'stop' ? legOf(run, run.leg + 1).stop : null);
 /** Every trade the crew has learnt, in the order they came. */
 export const crewOf = (run: Pick<RunState, 'accounts'>): TradeId[] => run.accounts.flatMap((a) => a.crew);
@@ -114,9 +120,9 @@ export const crewOf = (run: Pick<RunState, 'accounts'>): TradeId[] => run.accoun
 export const giftsOf = (run: Pick<Run, 'session'>): GiftId[] =>
   [...run.session.map.run!.gifts, ...run.session.gifts.map((g) => g.id as GiftId)];
 /** The ships a leg sees in its three nights, and the oil they would pay if every one came home clean. */
-export function tradeOf({ nights }: Leg): { ships: number; oil: number } {
+export function tradeOf({ nights }: Leg, { payTimes }: Pick<Rules, 'payTimes'> = RULES): { ships: number; oil: number } {
   const all = nights.flatMap((n) => n.ships);
-  return { ships: sum(all, (c) => c.count), oil: sum(all, (c) => c.count * (Math.ceil(SHIP[c.kind].pay * RUN.pay) + RUN.ease.ship)) };
+  return { ships: sum(all, (c) => c.count), oil: sum(all, (c) => c.count * payOf(c.kind, { pay: RUN.pay, bonus: RUN.ease.ship, payTimes })) };
 }
 export const totalOf = (c: Commission): number => c.kept + c.clean + c.lanterns;
 
@@ -140,11 +146,11 @@ export function chartOf(run: Pick<RunState, 'ways' | 'path' | 'leg' | 'accounts'
   const answer = run.answers[leg - 1]?.choice;
   const { sends, dawns } = STOP.row;
   return runCoast(
-    at, leg, aboard, at.nights.map((_, i) => sent + (answer === 'row' && i < dawns ? sends : 0)),
+    at, aboard, at.nights.map((_, i) => sent + (answer === 'row' && i < dawns ? sends : 0)),
     {
       // The first leg's seed was drawn for this run alone, so it can draw the gifts as well, whichever way is taken.
       seed: run.ways[0]![0]!.seed, gifts: before.flatMap((a) => a.gifts), crew: before.flatMap((a) => a.crew),
-      pledge: answer === 'back' || answer === 'advance' ? answer : null,
+      pledge: answer === 'back' || answer === 'advance' ? answer : null, ...(letGo(run) && { letGo: true as const }),
     },
   );
 }
@@ -181,7 +187,7 @@ export function choicesOf(run: Run): Choice[] {
   const next = run.leg + 1;
   const { aboard, sent } = brought(run, next);
   return choicesAt(stop, {
-    aboard, sent, slept: run.answers.some((a) => a.choice === 'sleep'), last: next === run.ways.length - 1,
+    aboard, sent, slept: run.answers.some((a) => a.choice === 'sleep'), letGo: letGo(run), last: next === run.ways.length - 1,
     // What the run's very last dawn brings can no longer be spent.
     dawns: sum(run.ways.slice(next), (coasts) => coasts[0]!.nights.length) - 1,
   });

@@ -10,17 +10,21 @@ import { createPrints } from './prints';
 import { createFloats } from './floats';
 import { createReport } from './report';
 import { createLandfall, createWatch } from './watch';
+import { createLetters, createPaper } from './story';
 import { createCharts, createPause, createSettings, createTitle } from './screens';
 
 export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2) => ScreenPoint): IUi {
   // The interface's own dialogs. The prints may lie on top of the settings.
   let settingsOpen = false;
   let printsOpen = false;
+  let lettersOpen = false;
   const openSettings = (): void => { settingsOpen = true; };
   const closeSettings = (): void => { settingsOpen = false; };
   const openPrints = (): void => { printsOpen = true; };
   const closePrints = (): void => { printsOpen = false; };
-  const covered = (): boolean => settingsOpen || printsOpen;
+  const openLetters = (): void => { lettersOpen = true; };
+  const closeLetters = (): void => { lettersOpen = false; };
+  const covered = (): boolean => settingsOpen || printsOpen || lettersOpen;
 
   const hud = createHud(actions);
   const floats = createFloats(root, hud, actions, toScreen);
@@ -28,14 +32,17 @@ export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2
   const landfall = createLandfall();
   const play = h('main', { class: 'play' }, hud.el, floats.el, landfall.el, report.el);
   const title = createTitle(actions, openPrints, openSettings);
-  const charts = createCharts(actions);
+  const charts = createCharts(actions, openLetters);
   const watch = createWatch(actions);
-  const pause = createPause(actions, openSettings, covered);
+  const paper = createPaper(actions);
+  const letters = createLetters(closeLetters, () => lettersOpen);
+  let reading = false;
+  const pause = createPause(actions, openSettings, () => covered() || reading);
   const settings = createSettings(actions, openPrints, closeSettings, () => settingsOpen);
   const prints = createPrints(actions, closePrints, () => printsOpen);
   root.classList.add('lc-ui');
   root.dataset['plate'] = 'night'; // the title opens at night: no pale flash while it loads
-  root.append(play, title.el, charts.el, watch.el, pause.el, settings.el, prints.el);
+  root.append(play, title.el, charts.el, watch.el, paper.el, letters.el, pause.el, settings.el, prints.el);
 
   // While one of our own dialogs is open its keys must not reach the game as well.
   window.addEventListener('keydown', (e) => {
@@ -44,6 +51,7 @@ export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2
     if (e.key !== 'Escape') return;
     e.preventDefault();
     if (printsOpen) closePrints();
+    else if (lettersOpen) closeLetters();
     else closeSettings();
   }, true);
 
@@ -83,10 +91,13 @@ export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2
       }
       measure(view.screen !== 'play' ? '' : `${session.map.id} ${root.dataset['theme']} ${window.innerWidth} ${window.innerHeight}`);
       // A sheet that opens takes focus, and a closing dialog hands it back, so the page must stop being inert first.
-      const modal = covered() || paused;
+      reading = Boolean(view.reading);
+      const modal = covered() || paused || reading;
       if (!modal) block(false);
       for (const part of [report, title, charts, watch]) part.update(session, view, progress);
       if (!printsOpen) blockSettings(false);
+      paper.update(session, view, progress);
+      letters.update(session, view, progress);
       pause.update(session, view, progress);
       settings.update(session, view, progress);
       prints.update(session, view, progress);

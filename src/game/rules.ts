@@ -1,8 +1,8 @@
 // What a coast plays by. The night, the forecast, prices, fields and the bots all read this one
 // object, so a rule that changes, changes everywhere at once. It is replaced, never edited, and
 // never saved: it is worked out again from the coast and the gifts taken on it.
-import type { BuildKind, MapDef } from './types';
-import { COST, FIELD_NEIGHBOUR, FIELD_YIELD, FIX_TIME, HAND_OIL } from './tuning';
+import type { BuildKind, MapDef, ShipKind } from './types';
+import { COST, FIELD_NEIGHBOUR, FIELD_YIELD, FIX_TIME, HAND_OIL, SHIP } from './tuning';
 
 export interface FieldRule {
   /** Oil a dawn from a field. */
@@ -71,6 +71,16 @@ export interface Rules {
   readonly blind: boolean;
   /** One lighthouse only, whose light crosses the whole chart. */
   readonly greatLight: boolean;
+  /** A lighthouse beside a field burns no oil, left to itself or in the hand. */
+  readonly fieldLights: boolean;
+  /** How long a lamp stays on the ship it was lighting once it is let go. */
+  readonly linger: number;
+  /** How far off the harbour's horn is heard, once every turn, in world units. */
+  readonly horn: number;
+  /** How many times over every ship pays. */
+  readonly payTimes: number;
+  /** How much harder the water runs. */
+  readonly current: number;
 }
 
 /** The game as the campaign plays it. */
@@ -79,7 +89,12 @@ export const RULES: Rules = {
   field: { yields: FIELD_YIELD, neighbour: FIELD_NEIGHBOUR, full: Infinity, beyond: 0, sells: true },
   scraped: 0.5, firstLens: false, firstBuoy: false, mirrorTrack: true, crossFix: 1, pairReach: 1, counterTurn: false, heldReach: 1, lash: false, freeHold: 0,
   mirrorReach: 1, chain: false, afterglow: 0, wakes: 0, lampReach: 1, blind: false, greatLight: false,
+  fieldLights: false, linger: 0, horn: 0, payTimes: 1, current: 1,
 };
+
+/** What a ship pays that comes home without a scrape. A derelict has nobody aboard to pay anything. */
+export const payOf = (kind: ShipKind, { pay, bonus, payTimes }: Pick<Rules, 'pay' | 'bonus' | 'payTimes'>): number =>
+  (SHIP[kind].pay === 0 ? 0 : (Math.ceil(SHIP[kind].pay * pay) + bonus) * payTimes);
 
 /** The rules a coast opens with. */
 export const rulesOf = (map: MapDef): Rules => ({ ...RULES, stipend: map.stipend, ...map.rules });

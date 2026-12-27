@@ -68,9 +68,21 @@ const PALETTES: Readonly<Record<string, Palette>> = {
     scale: [F, G, A, B, C, E], motif: [72, 71, 67, 65], lead: ['reed', 'harp'], body: ['air'],
     safe: [[F, C, A, E], [C, G, E], [G, D, B]], open: [[F, B, C], [G, C, D], [A, D, G]],
   },
+  'stepping-stones': {
+    scale: [D, E, G, A, B], motif: [74, 71, 69, 64], lead: ['felt', 'harp'], body: ['bow', 'air'],
+    safe: [[G, D, B, E], [A, E, C], [D, A, F]], open: [[A, D, E], [G, C, D], [E, B, A]],
+  },
   haar: {
     scale: [B, D, E, G, A], motif: [71, 69, 64, 62], lead: ['whistle', 'felt'], body: ['air'],
     safe: [[G, D, B, E], [C, G, E, B], [D, A, F]], open: [[E, A, D], [B, E, A], [E, B, F]],
+  },
+  'old-station': {
+    scale: [A, B, D, E, G], motif: [69, 71, 67, 62], lead: ['harp', 'reed'], body: ['bow', 'air'],
+    safe: [[A, E, C, G], [G, D, B], [D, A, F, E]], open: [[A, D, E], [E, A, B], [G, C, D]],
+  },
+  'shifting-bar': {
+    scale: [C, D, F, G, A], motif: [72, 67, 69, 62], lead: ['harp', 'whistle'], body: ['bow', 'air'],
+    safe: [[F, C, A], [D, A, F, C], [C, G, E]], open: [[C, G, D], [G, D, A], [D, G, C]],
   },
   equinox: {
     scale: [D, E, F, G, A, C], motif: [74, 72, 67, 62], lead: ['reed', 'whistle'], body: ['bow'],

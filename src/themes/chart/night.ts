@@ -1,6 +1,7 @@
 // Night: ships, what they know, what the sea is doing to them, and the keeper's hand.
 import type { Night } from '../../game/night';
 import { BUOY_RADIUS, GIFT, TAU } from '../../game/tuning';
+import type { Vec2 } from '../../game/types';
 import type { Pen } from '../../render/Pen';
 import type { Marks } from '../../render/print';
 import { plight, trimStart, type Afloat, type Effect, type EffectLives, type HandPose, type Wake } from '../../render/sailing';
@@ -68,8 +69,11 @@ export function ship(pen: Pen, { ship, x, y, heading }: Afloat, n: Night, moving
   const bright = aground ? (ship.lit && !ship.faint ? 0.9 : 0.25) : Math.min(1, ship.fix / n.sea.fixTime);
   const bx = x + Math.cos(h) * (length / 2 - 1) * pen.stature;
   const by = y + Math.sin(h) * (length / 2 - 1) * pen.stature;
-  pen.glow(bx, by, (9 + 12 * bright) * pen.stature, INK.lantern, 0.12 + 0.5 * bright);
-  pen.disc(bx, by, (1.6 + 1.1 * bright) * pen.stature, INK.lantern, 0.35 + 0.65 * bright);
+  // Nobody lit a lamp at the bow of a derelict.
+  if (ship.kind !== 'derelict') {
+    pen.glow(bx, by, (9 + 12 * bright) * pen.stature, INK.lantern, 0.12 + 0.5 * bright);
+    pen.disc(bx, by, (1.6 + 1.1 * bright) * pen.stature, INK.lantern, 0.35 + 0.65 * bright);
+  }
 
   if (aground) {
     const r = length / 2 + 11;
@@ -81,6 +85,17 @@ export function ship(pen: Pen, { ship, x, y, heading }: Afloat, n: Night, moving
     if (saved > 0) pen.arc(0, 0, r - 6, 4.2, -Math.PI / 2, -Math.PI / 2 + TAU * saved, INK.lantern);
     pen.home();
   }
+}
+
+/** A dotted bearing from the light, and a ring round the ship that shortens as the time runs out. */
+export function minding(pen: Pen, e: Vec2, { x, y }: Vec2, length: number, left: number): void {
+  const k = pen.stature;
+  const r = length / 2 + 19 * k;
+  const a = Math.atan2(y - e.y, x - e.x);
+  const far = Math.hypot(x - e.x, y - e.y) - r;
+  if (far > 20) pen.dash([e.x + Math.cos(a) * 15, e.y + Math.sin(a) * 15, e.x + Math.cos(a) * far, e.y + Math.sin(a) * far], 1.6 * k, INK.magenta, 2.2 * k, 5 * k, 0.9);
+  pen.ring(x, y, r, 1.1 * k, INK.magenta, 0.5);
+  pen.arc(x, y, r, 3.2 * k, -Math.PI / 2, -Math.PI / 2 + TAU * left, INK.magenta);
 }
 
 export function hand(pen: Pen, { x, y, holding, lamp: e }: HandPose, clock: number): void {

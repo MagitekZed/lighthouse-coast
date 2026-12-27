@@ -15,7 +15,7 @@ const WRITERS = {
 
 export default tseslint.config(
   {
-    ignores: ['dist', 'node_modules', 'spikes', '*.config.js', '*.config.ts'],
+    ignores: ['dist', 'node_modules', 'spikes', '.claude', '*.config.js', '*.config.ts'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

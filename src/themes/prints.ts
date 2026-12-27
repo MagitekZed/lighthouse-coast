@@ -27,7 +27,8 @@ export const PRINTS: readonly PrintInfo[] = [
   },
   {
     id: 'chart', name: 'Sea Chart', earn: 'Finish the campaign to earn this print',
-    earned: (p) => CAMPAIGN.every((m) => p.marks[m.id]?.kept), scrap: CHART_SCRAP,
+    // One already hung stays, however the campaign grows.
+    earned: (p) => Boolean(p.printsSeen?.includes('chart')) || CAMPAIGN.every((m) => p.marks[m.id]?.kept), scrap: CHART_SCRAP,
     load: async () => (await import('./chart')).theme,
   },
 ];

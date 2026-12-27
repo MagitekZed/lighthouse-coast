@@ -2,8 +2,8 @@
 // the run is being kept. All that an answer will do is said before it is given.
 import { STOP } from './tuning';
 
-export type StopId = 'slack' | 'quay' | 'seed';
-export type ChoiceId = 'sleep' | 'watch' | 'back' | 'advance' | 'sell' | 'dress' | 'row' | 'pass';
+export type StopId = 'slack' | 'quay' | 'seed' | 'rich';
+export type ChoiceId = 'sleep' | 'watch' | 'back' | 'advance' | 'sell' | 'dress' | 'row' | 'guide' | 'still' | 'pass';
 /** What was agreed on the quay. */
 export type Pledge = 'back' | 'advance';
 
@@ -18,6 +18,7 @@ export const STOPS: Readonly<Record<StopId, StopDef>> = {
   slack: { name: 'Slack Water', scene: 'No tide tonight. The crew want to sleep.', offers: 'Rest, or a little oil' },
   quay: { name: 'The Man on the Quay', scene: 'He would like to know how sure you are.', offers: 'A bet on yourself' },
   seed: { name: 'The Seed Ship', scene: 'Her ledger lists all that your fields will still send.', offers: 'A trade in fields' },
+  rich: { name: 'The Rich Ship', scene: 'She is low in the water and off her course. Nobody else has seen her.', offers: 'Honest money, or a lot of it' },
 };
 export const STOP_IDS = Object.keys(STOPS) as StopId[];
 
@@ -43,6 +44,8 @@ export interface Call {
   readonly aboard: number;
   /** Has the crew slept at one before? */
   readonly slept: boolean;
+  /** Has the Rich Ship been let go before? */
+  readonly letGo: boolean;
   /** Oil the fields left behind send at each dawn, and at how many dawns that can still be spent. */
   readonly sent: number;
   readonly dawns: number;
@@ -50,7 +53,7 @@ export interface Call {
   readonly last: boolean;
 }
 
-export function choicesAt(stop: StopId, { aboard, slept, sent, dawns, last }: Call): Choice[] {
+export function choicesAt(stop: StopId, { aboard, slept, letGo, sent, dawns, last }: Call): Choice[] {
   const choice = (id: ChoiceId, name: string, text: string, oil = 0, sends = 0, refusal: string | null = null): Choice =>
     ({ stop, choice: id, oil, sends, name, text, refusal: refusal ?? (aboard + oil < 0 ? 'You have not the oil for it' : null) });
   const pass = (name: string): Choice => choice('pass', name, 'Nothing changes.');
@@ -67,6 +70,14 @@ export function choicesAt(stop: StopId, { aboard, slept, sent, dawns, last }: Ca
       choice('back', 'Back yourself', `Pay ${back.stake} oil now. If no ship touches bottom on the next coast's first two nights, he pays you ${back.wins}.`, -back.stake),
       choice('advance', 'Take his advance', `${advance.pays} oil now. At the next coast's first two dawns he takes ${advance.takes} for each ship that touched bottom, up to ${advance.most} in all.`, advance.pays),
       pass('Sign nothing'),
+    ];
+  }
+  if (stop === 'rich') {
+    const { guide, still } = STOP.rich;
+    return [
+      choice('guide', 'Light her in', `She pays you ${guide} oil.`, guide),
+      choice('still', 'Keep your hands still', `${still} oil now. On the last night of the watch she sails again, with nobody at the wheel. She is as slow as a freighter, pays nothing, and once a light has left her keeps her course only half as long. A hand can save her. If she founders, she puts out a lantern.`,
+        still, 0, letGo ? 'You have let her go once already' : null),
     ];
   }
   const owed = sent * dawns;

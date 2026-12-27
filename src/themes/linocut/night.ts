@@ -1,7 +1,7 @@
 // Night: ships, what they know, what the sea is doing to them, and the keeper's hand.
 import type { Night } from '../../game/night';
 import { BUOY_RADIUS, GIFT, TAU } from '../../game/tuning';
-import type { SimEvent } from '../../game/types';
+import type { SimEvent, Vec2 } from '../../game/types';
 import type { Ink } from '../../render/ink';
 import type { Pen } from '../../render/Pen';
 import type { Marks } from '../../render/print';
@@ -103,6 +103,18 @@ export function ship(pen: Pen, { ship, x, y, heading }: Afloat, n: Night, moving
   }
   const yaw = moving ? Math.sin(n.t * (lost ? 2.6 : 1.7) + ship.id * 2) * (lost ? 0.2 : 0.05) : lost ? 0.12 : 0;
   vessel(pen, ship.kind, x, y, heading, yaw, lost ? 'lost' : 'sailing', n.t);
+}
+
+/** A cord of light from the lantern, and a ring round the ship that is cut shorter as the time runs out. */
+export function minding(pen: Pen, e: Vec2, { x, y }: Vec2, length: number, left: number): void {
+  const k = pen.stature;
+  const r = length / 2 + 34 * k;
+  const a = Math.atan2(y - e.y, x - e.x);
+  const far = Math.hypot(x - e.x, y - e.y) - r;
+  if (far > 30) pen.dash([e.x + Math.cos(a) * 20, e.y + Math.sin(a) * 20, e.x + Math.cos(a) * far, e.y + Math.sin(a) * far], 3.4 * k, INK.spark, 5 * k, 11 * k);
+  pen.ring(x, y, r, 11 * k, INK.key);
+  pen.ring(x, y, r, 1.6 * k, INK.spark);
+  pen.arc(x, y, r, 6 * k, -Math.PI / 2, -Math.PI / 2 + TAU * left, INK.spark);
 }
 
 export function hand(pen: Pen, { x, y, holding, lamp: e }: HandPose, clock: number): void {

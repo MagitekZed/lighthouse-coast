@@ -16,18 +16,20 @@ import * as day from './day';
 import { BEAM_FRAG, BEAM_VERT, CHART_FRAG, PEN_FRAG } from './glsl';
 import * as night from './night';
 import { HEX } from './palette';
-import { buoy, colza, harbour, HULL_LENGTH, jetty, lashing, lighthouse, mirror, TALLEST, track, wreck } from './symbols';
+import { buoy, colza, feed, harbour, HULL_LENGTH, jetty, lashing, lighthouse, mirror, TALLEST, track, wreck } from './symbols';
 
 const program = (name: string, vertex: string, fragment: string): GlProgram =>
   GlProgram.from({ name: `chart-${name}`, vertex, fragment, preferredFragmentPrecision: 'highp' });
 
 const MARKS: Marks = {
   hulls: HULL_LENGTH, tallest: TALLEST, upright: false, effectLife: night.LIFE, effectWords: {},
-  reach: day.reach, earshot: day.earshot, spot: day.spot, forecast: day.forecast, unseen: day.unseen, rehearse: day.rehearse,
-  turning: day.turning, pair: day.pair,
+  reach: day.reach, earshot: day.earshot, spot: day.spot, risen: day.risen, forecast: day.forecast, unseen: day.unseen, rehearse: day.rehearse,
+  turning: day.turning, pair: day.pair, horn: day.horn,
   brackets: day.brackets, handle: day.handle, refused: day.refused,
-  track, jetty, field: colza, lighthouse, mirror, buoy, harbour,
-  lashing, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
+  track, jetty, field: colza, feed, lighthouse, mirror, buoy, harbour,
+  // The flare on a tower is light enough, by night as by day.
+  glow: () => {},
+  lashing, minding: night.minding, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
   hand: night.hand, wreck, effect: night.effect,
 };
 

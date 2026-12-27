@@ -7,7 +7,7 @@ import { svg } from './dom';
 
 /** On a 32 unit square. Ink is currentColor. */
 export type IconName =
-  | 'lamp' | 'mirror' | 'buoy' | 'field' | 'oil' | 'sloop' | 'packet' | 'freighter'
+  | 'lamp' | 'mirror' | 'buoy' | 'field' | 'oil' | 'sloop' | 'packet' | 'freighter' | 'derelict'
   | 'tide' | 'clear' | 'fog' | 'gale' | 'pause' | 'close' | 'turnBack' | 'turnOn'
   | 'allHome' | 'clockwork' | 'steadyHand'
   | GiftId | StopId | TradeId | 'crew';

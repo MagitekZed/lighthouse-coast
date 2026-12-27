@@ -5,12 +5,12 @@ import {
   BufferImageSource, Container, Geometry, GlProgram, Mesh, RenderTexture, Shader, UniformGroup, WebGLRenderer,
 } from 'pixi.js';
 import type { IRenderer, Panel, ScreenPoint, View } from '../app/view';
-import { trackCells } from '../game/build';
-import type { Night } from '../game/night';
+import { feeders, trackCells } from '../game/build';
+import { seaOf, type Night } from '../game/night';
 import { canFeed, type Phase, type Session } from '../game/session';
 import { earshotOf } from '../game/signals';
-import { CELL, DAWN_TIME, DUSK_TIME, GALE_CURRENT, WORLD_H } from '../game/tuning';
-import type { Cell, SimEvent, Vec2 } from '../game/types';
+import { CELL, DAWN_TIME, DUSK_TIME, PERIOD, WORLD_H } from '../game/tuning';
+import type { Building, Cell, SimEvent, Vec2 } from '../game/types';
 import { spinOf } from '../game/light';
 import { cellCentre, cellIndex, type World } from '../game/world';
 import type { Theme } from '../themes/theme';
@@ -18,6 +18,7 @@ import { bakeField, bakeNoise, FIELD_H, FIELD_W, NOISE, packField, type Field } 
 import { stature } from './fit';
 import { GHOST_FRAG, QUAD_VERT } from './glsl';
 import { waysOut } from './landing';
+import { callAt } from './lay';
 import { Notes } from './Notes';
 import type { Pen } from './Pen';
 import { buildSpots, lanePlans, laneSlice, planInHand, ReachCache, rehearsal, type Plan } from './plan';
@@ -290,7 +291,8 @@ export class PixiRenderer implements IRenderer {
   }
 
   private sea(s: Readonly<Session>, run: number, still: boolean): void {
-    const speed = s.def.currentSpeed * (s.def.weather === 'gale' ? GALE_CURRENT : 1);
+    const { currentX, currentY } = seaOf(s.def, s.rules);
+    const speed = Math.hypot(currentX, currentY);
     if (!still) this.drift += speed * run;
     const u = this.frame.uniforms;
     (u.uTide as Float32Array).set([Math.cos(s.def.currentDir), Math.sin(s.def.currentDir), speed, this.drift]);
@@ -314,7 +316,13 @@ export class PixiRenderer implements IRenderer {
     else if (plan) marks.earshot(wash, pen, plan.x, plan.y, plan.woken);
     wash.end();
     if (day && view.tool && playing) for (const p of buildSpots(w, s, view.tool)) marks.spot(pen, p.x, p.y, p.water);
+    if (s.rules.horn > 0 && (day || s.phase === 'dusk' || s.phase === 'night')) {
+      // It is quiet until the first full turn of the night.
+      const since = day ? s.clock % PERIOD : n && n.t > PERIOD - 0.01 ? (n.t + 0.01) % PERIOD : Infinity;
+      marks.horn(pen, w.harbour, s.rules.horn, callAt(since, !still));
+    }
     marks.harbour(pen, w, this.field, this.time, !day);
+    if (day) for (const p of s.shoals) if (p.from === s.nightIndex) marks.risen(pen, p.x, p.y, p.r);
 
     // The promise made by day stays on the chart until night has closed over it.
     const promise = day ? 1 : s.phase === 'dusk' ? Math.max(0, 1 - s.phaseT / DUSK_TIME) ** 0.5 : 0;
@@ -347,7 +355,7 @@ export class PixiRenderer implements IRenderer {
     }
 
     this.wakes.update(n && !day ? n : null);
-    if (n && !day) this.drawShips(print, w, n, !still, alpha);
+    if (n && !day) this.drawShips(print, w, n, !still, alpha, s.phase === 'night');
     effects.run(run);
     for (const e of effects.live) {
       const t = effects.progress(e);
@@ -373,19 +381,25 @@ export class PixiRenderer implements IRenderer {
     marks.track(pen, trackMap([...s.buildings, ...ways]), false);
     for (const { shore } of ways) if (shore) marks.jetty(over(print, shore.y), this.field, shore.x, shore.y, 1);
     for (const b of s.buildings) if (b.kind === 'field') marks.field(pen, b.x, b.y, 1);
+    const lights = new Map(s.buildings.flatMap((b): [Building, Tower][] => {
+      if (b.kind !== 'lamp') return [];
+      const e = n?.emitters.find((x) => x.id === b.id);
+      return [[b, {
+        x: b.x, y: b.y, drop: cellCentre(b.cell).y - b.y, lens: b.lens, live: b.fuelled, alpha: 1, lit: e && b.fuelled ? e.glow : 0,
+        bearing: e ? e.prevBearing + (e.bearing - e.prevBearing) * alpha : b.facing,
+        time: moving ? s.clock + (s.night?.t ?? 0) : 0,
+      }]];
+    }));
+    for (const t of lights.values()) marks.glow(over(print, t.y, t.y + t.drop), t);
+    for (const [b, t] of lights) for (const f of feeders(s.buildings, b, s.rules)) marks.feed(over(print, t.y, t.y + t.drop), f, cellCentre(b.cell), 1);
     for (const b of marks.upright ? [...s.buildings].sort((p, q) => p.cell.row - q.cell.row) : s.buildings) {
       const foot = cellCentre(b.cell).y;
       const on = over(print, b.y, foot);
-      const e = n?.emitters.find((x) => x.id === b.id);
-      if (b.kind === 'lamp') {
-        const tower: Tower = {
-          x: b.x, y: b.y, drop: foot - b.y, lens: b.lens, live: b.fuelled, alpha: 1, lit: e && b.fuelled ? e.glow : 0,
-          bearing: e ? e.prevBearing + (e.bearing - e.prevBearing) * alpha : b.facing,
-          time: moving ? s.clock + (s.night?.t ?? 0) : 0,
-        };
+      const tower = lights.get(b);
+      if (tower) {
         marks.lighthouse(on, tower);
         if (watch?.lashed?.emitter === b.id) marks.lashing(on, tower);
-      } else if (b.kind === 'mirror') marks.mirror(on, b.x, b.y, b.facing, flareOf(s, b, s.phase === 'day' ? 0.3 : e?.glow ?? 0), 1);
+      } else if (b.kind === 'mirror') marks.mirror(on, b.x, b.y, b.facing, flareOf(s, b, s.phase === 'day' ? 0.3 : n?.emitters.find((x) => x.id === b.id)?.glow ?? 0), 1);
       else if (b.kind === 'buoy') {
         const bell = watch?.bells.find((q) => q.x === b.x && q.y === b.y) ?? ASLEEP;
         marks.buoy(on, b.x, b.y, s.clock, moving, 1, earshotOf(bell), bell.awake > 0);
@@ -418,6 +432,8 @@ export class PixiRenderer implements IRenderer {
     for (const o of waysOut(w, this.field, s.buildings)) for (const c of o.path) laid.add(cellIndex(c));
     marks.track(top, freshTrack(way?.path ?? g.quote.path, laid), true);
     if (way?.shore) marks.jetty(top, this.field, way.shore.x, way.shore.y, 0.85);
+    for (const f of feeders(s.buildings, g, s.rules)) marks.feed(top, f, foot, 0.85);
+    for (const b of s.buildings) if (feeders([g], b, s.rules).length > 0) marks.feed(top, foot, cellCentre(b.cell), 0.85);
     if (g.aiming && (g.kind === 'lamp' || g.kind === 'mirror')) marks.handle(top, x, y, facing, true, this.fit.s);
     if (g.kind === 'lamp') {
       marks.lighthouse(top, { x, y, drop: foot.y - y, bearing: facing, lens: 'standard', live: true, lit: 0, time: 0, alpha: 0.9 });
@@ -428,7 +444,7 @@ export class PixiRenderer implements IRenderer {
     marks.brackets(top, foot.x, foot.y, 'placing');
   }
 
-  private drawShips({ marks, pen }: Print, w: World, n: Night, moving: boolean, alpha: number): void {
+  private drawShips({ marks, pen }: Print, w: World, n: Night, moving: boolean, alpha: number, watching: boolean): void {
     const ships = afloat(n, alpha);
     for (const at of ships) {
       const { ship } = at;
@@ -440,6 +456,9 @@ export class PixiRenderer implements IRenderer {
       else marks.drift(pen, driftLine(w, n, at), length);
     }
     for (const at of ships) if (at.ship.state !== 'foundered') marks.ship(pen, at, n, moving);
+    const lamp = watching && n.minding && n.emitters.find((e) => e.id === n.minding!.emitter);
+    const on = lamp && ships.find((at) => at.ship.id === n.minding!.ship);
+    if (on) marks.minding(pen, lamp, on, marks.hulls[on.ship.kind] * pen.stature, n.minding!.left / n.rules.linger);
   }
 }
 

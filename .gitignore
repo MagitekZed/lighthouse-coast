@@ -8,3 +8,5 @@ npm-debug.log*
 .eslintcache
 # Plans that would spoil the game. Kept on this computer only.
 docs/private/
+# Working copies that agents make for themselves.
+.claude/worktrees/

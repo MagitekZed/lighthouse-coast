@@ -25,7 +25,7 @@ export interface Cell {
 }
 
 // ── Ships ────────────────────────────────────────────────────────────────────
-export type ShipKind = 'sloop' | 'packet' | 'freighter';
+export type ShipKind = 'sloop' | 'packet' | 'freighter' | 'derelict';
 export type ShipState = 'sailing' | 'aground' | 'home' | 'foundered';
 
 export interface Ship {
@@ -61,6 +61,8 @@ export interface Ship {
   crossed: boolean;
   /** Within earshot of a bell buoy this step. */
   heard: boolean;
+  /** The harbour's horn reached it this step. */
+  called: boolean;
   /** Seconds spent aground this grounding. */
   groundT: number;
   /** Seconds of light received while aground; fades slowly in the dark. */
@@ -112,7 +114,7 @@ export interface Reef {
   readonly y: number;
   readonly r: number;
 }
-/** A reef the sea has thrown up during a watch on an endless coast. */
+/** A reef the sea has thrown up since the first night. */
 export interface Shoal extends Reef {
   /** Night index it first appeared. */
   readonly from: number;
@@ -124,6 +126,8 @@ export interface LaneDef {
   /** First night index on which ships use this lane (default 0). */
   readonly opens?: number;
 }
+/** How a chart lies: as it was drawn, turned over left to right, top to bottom, or both. */
+export type Flip = 'plain' | 'across' | 'down' | 'round';
 export type Weather = 'clear' | 'fog' | 'gale';
 export interface Convoy {
   readonly lane: number;
@@ -165,6 +169,8 @@ export interface PresetBuilding {
   readonly cell: Cell;
   readonly facing?: number;
   readonly lens?: LensKind;
+  /** Lamps: turns against the clock. */
+  readonly counter?: boolean;
 }
 /** What a run brings to a coast. */
 export interface RunTerms {
@@ -180,6 +186,8 @@ export interface RunTerms {
   readonly crew: readonly TradeId[];
   /** What was agreed on the quay about the ships that touch bottom on its first nights. */
   readonly pledge: Pledge | null;
+  /** The Rich Ship was let go, and sails again on the run's last night. */
+  readonly letGo?: true;
 }
 export interface MapDef {
   readonly id: string;
@@ -212,6 +220,10 @@ export interface MapDef {
   readonly rules?: Partial<Omit<Rules, 'stipend'>>;
   /** Endless coast: nights beyond the list are generated. */
   readonly endless?: boolean;
+  /** Which way this chart has been turned over, if at all. Everything on it already lies as it should. */
+  readonly flip?: Flip;
+  /** Shoals rise here overnight: the first night index that wakes to a new one, and the first that wakes to two. */
+  readonly shoals?: { readonly from: number; readonly twice: number };
   /** Set on a coast of a run. */
   readonly run?: RunTerms;
   /** Oil that fields on coasts already left send, dawn by dawn (default none). */
@@ -249,6 +261,8 @@ export interface Emitter {
   held: boolean;
   /** Lamps: seconds it may still be held for no oil. */
   free: number;
+  /** Lamps: beside a field, by rules under which that feeds it, so that holding it burns nothing. */
+  readonly fed: boolean;
 }
 /** A bell buoy at night. */
 export interface Bell extends Vec2 {
@@ -268,6 +282,8 @@ export type SimEvent =
   | { readonly type: 'hold'; readonly emitter: number }
   | { readonly type: 'release'; readonly emitter: number }
   | { readonly type: 'lash'; readonly emitter: number }
+  | { readonly type: 'mind'; readonly emitter: number; readonly ship: number }
+  | { readonly type: 'horn' }
   | { readonly type: 'crossed'; readonly ship: number; readonly x: number; readonly y: number }
   | { readonly type: 'woken'; readonly x: number; readonly y: number }
   | { readonly type: 'dry' };

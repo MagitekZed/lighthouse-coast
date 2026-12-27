@@ -1,5 +1,6 @@
 import { cellCentre, worksAt } from '../game/world';
-import { offBuilding } from './view';
+import { CAMPAIGN } from '../game/maps';
+import { isOpen, offBuilding, type Progress } from './view';
 
 describe('taking hold of a building', () => {
   const lamp = { kind: 'lamp', cell: { col: 10, row: 10 } } as const;
@@ -18,4 +19,16 @@ describe('taking hold of a building', () => {
     const p = cellCentre(mirror.cell);
     for (const dx of [-19, 0, 19]) expect(offBuilding(mirror, { x: p.x + dx, y: p.y })).toBeLessThan(offBuilding(lamp, { x: p.x + dx, y: p.y }));
   });
+});
+
+it('opens the coast after one that is kept, and never shuts one that was reached before others came between', () => {
+  const [a, , c] = CAMPAIGN.map((m) => m.id) as [string, string, string];
+  const open = (p: Partial<Progress>): number[] =>
+    CAMPAIGN.flatMap((_, i) => (isOpen({ unlocked: 0, marks: {}, underway: {}, ...p } as Progress, i) ? [i] : []));
+  const kept = { kept: true, allHome: false, clockwork: false, steadyHand: false };
+  expect(open({})).toEqual([0]);
+  expect(open({ marks: { [a]: kept } })).toEqual([0, 1]);
+  expect(open({ marks: { [c]: kept } })).toEqual([0, 2, 3]);
+  expect(open({ underway: { [c]: 2 } })).toEqual([0, 2]);
+  expect(open({ unlocked: 2 })).toEqual([0, 1, 2]);
 });

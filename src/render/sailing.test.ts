@@ -39,6 +39,12 @@ describe('cross bearings', () => {
     expect(bearingsFrom(s.night, 999)).toEqual([]);
   });
 
+  it('are not the only thing worth a word: pay is, but only where there is any', () => {
+    const effects = new Effects({ home: 1 }, {});
+    for (const pay of [4, 0]) effects.add([{ type: 'home', ship: 1, x: 0, y: 0, pay }], null);
+    expect(effects.live.map((e) => e.text)).toEqual(['+4', '']);
+  });
+
   it('double the water a ship is drawn as knowing', () => {
     const { s, event } = crossing();
     const ship = s.night!.ships.find((x) => x.id === event.ship)!;

@@ -236,7 +236,7 @@
 @media (max-width: 1400px), (max-height: 760px) {
   .lc-ui { font-size: 16px; }
   .lc-ui .hud { padding: 10px; }
-  .lc-ui .paper { padding: 4px 8px; }
+  .lc-ui .paper:where(:not(.dialog)) { padding: 4px 8px; }
   .lc-ui .tray, .lc-ui .speed, .lc-ui .shelf { padding: 0; }
   .lc-ui .stores { padding: 0 2px 0 6px; }
   .lc-ui .item { width: 98px; padding-top: 4px; }
@@ -284,7 +284,8 @@
   .lc-ui .menu { bottom: 3%; }
   .lc-ui { font-size: 14px; }
   .lc-ui .hud { padding: 6px; }
-  .lc-ui .paper { border-width: 9px; padding: 1px 4px; }
+  .lc-ui .paper { border-width: 9px; }
+  .lc-ui .paper:where(:not(.dialog)) { padding: 1px 4px; }
   .lc-ui .shelf { padding: 0; }
   .lc-ui .title-block h1 { font-size: 19px; }
   .lc-ui .title-block p { font-size: 12px; margin-top: 2px; }

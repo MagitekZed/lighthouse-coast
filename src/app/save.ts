@@ -2,6 +2,7 @@ import { newSession, resumeToday, retryNight, type SavedSession, type Session, t
 import { GIFTS } from '../game/gifts';
 import { TRADES } from '../game/crew';
 import { STOPS } from '../game/stops';
+import { FLIPS } from '../game/flip';
 import type { MapDef, Vec2 } from '../game/types';
 import { answerStop, chartOf, chooseCoast, choicesOf, dreaming, resumeRun, stepRun, summaryOf, type Run, type RunStage, type SavedRun } from '../game/run';
 import { DT, SHIP } from '../game/tuning';
@@ -9,9 +10,9 @@ import { allowedPrint } from '../themes/prints';
 import type { Progress, Settings } from './view';
 
 const KEY = 'lighthouse-coast:4';
-const RUN_KEY = `${KEY}:run:3`;
-/** Where runs were kept before they had gifts, and before the way forked. They cannot be played on. */
-const OLD_RUN_KEYS = [`${KEY}:run`, `${KEY}:run:2`];
+const RUN_KEY = `${KEY}:run:4`;
+/** Where runs were kept before they had gifts, before the way forked, and before coasts changed places. They cannot be played on. */
+const OLD_RUN_KEYS = [`${KEY}:run`, `${KEY}:run:2`, `${KEY}:run:3`];
 
 /** One key of the browser's storage as this tab knows it. The game may be open in another tab, writing there too. */
 class Slot {
@@ -122,10 +123,10 @@ function soundNight({ night: n, buildings }: SavedSession): boolean {
   const pointed = (x: { readonly emitter: number; readonly target: Vec2 } | null): boolean => x === null || (lamp(x.emitter) && numbers(x.target, 'x', 'y'));
   const count = (...kinds: string[]): number => buildings.filter((b) => kinds.includes(b.kind)).length;
   return n.emitters.length === count('lamp', 'mirror') && n.bells.length === count('buoy')
-    && n.emitters.every((e) => buildings.some((b) => b.id === e.id && b.kind === e.kind) && Math.abs(e.spin) === 1
+    && n.emitters.every((e) => buildings.some((b) => b.id === e.id && b.kind === e.kind) && Math.abs(e.spin) === 1 && typeof e.fed === 'boolean'
       && numbers(e, 'x', 'y', 'bearing', 'prevBearing', 'beams', 'halfArc', 'range', 'reach', 'grasp', 'ember', 'glow', 'free'))
     && n.bells.every((b) => numbers(b, 'x', 'y', 'awake'))
-    && pointed(n.hold) && pointed(n.lashed)
+    && pointed(n.hold) && pointed(n.lashed) && pointed(n.minding) && (n.minding === null || numbers(n.minding, 'ship', 'left'))
     && n.ships.every((v) => v.kind in SHIP && numbers(v, 's', 'x', 'y') && [v.lamps, v.since].every((p) => p.length === 2 && p.every(Number.isFinite)));
 }
 
@@ -136,7 +137,7 @@ const STAGES: Readonly<Record<RunStage, readonly [closed: number, chosen: number
 
 /** Every coast the run may still call at, each a chart that can be sailed. */
 function soundWays({ ways }: SavedRun): boolean {
-  if (!ways.every((coasts, leg) => coasts.length > 0 && coasts.every((l) => (leg === 0 ? l.stop === null : Object.hasOwn(STOPS, l.stop!))))) return false;
+  if (!ways.every((coasts, leg) => coasts.length > 0 && coasts.every((l) => l.leg === leg && FLIPS.includes(l.flip) && (leg === 0 ? l.stop === null : Object.hasOwn(STOPS, l.stop!))))) return false;
   return ways.every((coasts, leg) => coasts.every((_, i) => {
     const m = chartOf({ ways, path: ways.map((_l, k) => (k === leg ? i : 0)), leg, accounts: [], answers: [] });
     return m.lanes.every((l) => l.points) && m.nights.every((n) => n.ships.length > 0 && n.ships.every((c) => m.lanes[c.lane] && Object.hasOwn(SHIP, c.kind) && Number.isFinite(c.count)));

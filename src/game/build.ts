@@ -159,5 +159,15 @@ export function fieldYield(buildings: readonly Building[], field: Building, { fi
 export const harvest = (buildings: readonly Building[], rules: Rules): number =>
   buildings.reduce((sum, b) => sum + (b.kind === 'field' ? fieldYield(buildings, b, rules) : 0), 0);
 
-export const upkeep = (buildings: readonly Building[]): number =>
-  buildings.reduce((sum, b) => sum + (b.kind === 'lamp' ? LENS[b.lens].upkeep : 0), 0);
+type Standing = Pick<Building, 'kind' | 'cell'>;
+/** The fields that feed this lighthouse: those in the eight squares round its foot, where the rules let them. */
+export const feeders = <T extends Standing>(buildings: readonly T[], b: Standing, { fieldLights }: Pick<Rules, 'fieldLights'>): T[] =>
+  (!fieldLights || b.kind !== 'lamp' ? [] : buildings.filter((f) => f.kind === 'field'
+    && Math.max(Math.abs(f.cell.col - b.cell.col), Math.abs(f.cell.row - b.cell.row)) === 1));
+
+/** Oil a night that this one burns. */
+export const burnOf = <T extends Standing>(buildings: readonly T[], b: Standing & Pick<Building, 'lens'>, rules: Rules): number =>
+  (b.kind !== 'lamp' || feeders(buildings, b, rules).length > 0 ? 0 : LENS[b.lens].upkeep);
+
+export const upkeep = (buildings: readonly Building[], rules: Rules = RULES): number =>
+  buildings.reduce((sum, b) => sum + burnOf(buildings, b, rules), 0);
