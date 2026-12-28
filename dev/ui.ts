@@ -332,6 +332,7 @@ const STATES: Record<string, () => void> = {
   'letter-long': () => { view.reading = letterFor('haar'); },
   page: () => { STATES['won']!(); view.reading = pageFor('haar'); },
   letters: () => { STATES['charts']!(); setTimeout(() => { (document.querySelector('.ways-out button') as HTMLButtonElement).click(); frame(); }); },
+  'letters-all': () => { finished(); progress.told = PAPERS.map((p) => p.id); view.screen = 'charts'; setTimeout(() => { (document.querySelector('.ways-out button') as HTMLButtonElement).click(); frame(); }); },
   won: () => { session = newSession({ ...rich, nights: rich.nights.slice(0, 1), id: CAMPAIGN[0]!.id, name: 'First Light' }); furnish(); lightLamps(session); until('won', 4.5); },
   'won-last': () => { finished(); STATES['won']!(); },
   lost: () => { session.lives = 2; lightLamps(session); until('lost', 4); },

@@ -1,5 +1,6 @@
 // The gifts of a run in the interface: the ones held out, the shelf of those taken, and plain lists of them.
 import { runInPlay, type Actions, type View } from '../app/view';
+import { TRADES, type TradeId } from '../game/crew';
 import type { BoonId } from '../game/endless';
 import { giftOf, GIFTS, type GiftId } from '../game/gifts';
 import { RUN_LEGS } from '../game/maps/run';
@@ -8,7 +9,7 @@ import { STOPS } from '../game/stops';
 import type { Session } from '../game/session';
 import { attr, button, differ, h, show, type Part } from './dom';
 import { icon, type IconName } from './dress';
-import { crewText, DERELICT, oathText, tomorrowText } from './words';
+import { crewText, DERELICT, oathText, tomorrowText, tradesOf } from './words';
 
 type AnyGift = BoonId | GiftId;
 /** Watch Island's gifts have no pictures. */
@@ -20,6 +21,13 @@ export const heldOn = (s: Readonly<Session>): GiftId[] => (s.map.run ? giftsOf({
 export const giftList = (ids: readonly GiftId[], label: string): HTMLElement =>
   h('div', { class: 'carried' }, h('span', {}, label),
     h('ul', { 'aria-label': label }, ...ids.map((id) => h('li', {}, icon(id), GIFTS[id].name))));
+
+/** What the crew has learnt, told the same way. */
+export const crewList = (crew: readonly TradeId[], gifts: readonly GiftId[]): HTMLElement[] => {
+  const ids = tradesOf(crew, gifts);
+  return ids.length === 0 ? [] : [h('div', { class: 'carried crew' }, h('span', {}, 'Your crew'),
+    h('ul', { 'aria-label': 'Your crew' }, ...ids.map((id) => h('li', {}, icon(id), h('span', {}, h('strong', {}, TRADES[id].name), ` ${TRADES[id].text}`)))))];
+};
 
 export interface Offer {
   readonly parts: HTMLElement[];
@@ -33,7 +41,7 @@ export function offerSheet(s: Readonly<Session>, actions: Actions, ...instead: H
   const cards = s.boons.map((id, i) => {
     const { name, text } = giftOf(id);
     const el = button('gift', () => actions.choose(id),
-      ...(pictured(id) ? [h('kbd', {}, String(i + 1)), icon(id)] : []), h('strong', {}, name), h('span', {}, text));
+      ...(pictured(id) ? [h('kbd', {}, String(i + 1)), h('span', { class: 'plate' }, icon(id))] : []), h('strong', {}, name), h('span', {}, text));
     if (onRun) el.setAttribute('aria-keyshortcuts', String(i + 1));
     return { id, pressed: attr(el, 'aria-pressed'), el };
   });

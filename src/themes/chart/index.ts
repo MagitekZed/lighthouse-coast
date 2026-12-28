@@ -7,6 +7,9 @@ import heavy from '@fontsource/alegreya-sans/latin-800.css?inline';
 import { loadFaces, scoped, type Theme } from '../theme';
 import { FACE } from './dial';
 import { ICONS, LANTERN } from './icons';
+import { LEAVES } from './leaves';
+import { SCENES } from './scenes';
+import { STAMPS } from './stamps';
 import compact from '../compact.css?inline';
 import panel from './panel.css?inline';
 import { chartPrint } from './print';
@@ -27,5 +30,8 @@ export const theme: Theme = {
     dial: { face: FACE, lamp: { end: 62, step: 10, length: 14, marked: 22 }, arrival: [67.5, 74.5] },
     title: { box: '0 0 1440 420', fit: 'xMidYMid meet', draw: () => NAME },
     sketchSea: '',
+    stamps: STAMPS,
+    leaves: LEAVES,
+    scenes: SCENES,
   },
 };

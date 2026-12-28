@@ -8,7 +8,7 @@ import { CAMPAIGN } from '../game/maps';
 import { challengeSheet, dareNews, lostChallengeSheet } from './challenge';
 import { button, differ, h, showDialog, sureButton, text, type Part } from './dom';
 import { icon } from './dress';
-import { giftList, offerSheet, waiting, type Offer } from './gifts';
+import { crewList, giftList, offerSheet, waiting, type Offer } from './gifts';
 import { counted } from './hud';
 import { leavingSheet, type LeavingSheet } from './leaving';
 import { framed, waitingPrints } from './prints';
@@ -16,7 +16,7 @@ import { voyage } from './route';
 import { MARKS } from './screens';
 import { keepsake } from './sketch';
 import { forkSheet, stopSheet, type Asking } from './stop';
-import { crewText, dawnText, endText, KEEPER_NIGHTS, pledgeText, plural, spoiledText, takingsOf, watchText } from './words';
+import { dawnText, endText, KEEPER_NIGHTS, pledgeText, plural, spoiledText, takingsOf, watchText } from './words';
 
 const gain = (n: number): string => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 
@@ -112,7 +112,6 @@ function lostSheet(s: Readonly<Session>, actions: Actions): HTMLElement[] {
 
 function endSheet(run: Readonly<Run>, progress: Readonly<Progress>, actions: Actions): HTMLElement[] {
   const { won, home, lost, income } = summaryOf(run);
-  const crew = crewText(run.session.map.run!.crew, giftsOf(run));
   const best = progress.watches[0];
   const yours = isBest(progress.watches, watchOf(run));
   const earned = Object.values(income).reduce((a, n) => a + n, 0);
@@ -124,7 +123,7 @@ function endSheet(run: Readonly<Run>, progress: Readonly<Progress>, actions: Act
       tally([['Ships home', String(home)], ['Oil earned', String(earned)], ['Ships lost', String(lost)]], 'ships-tally'),
       ...(best ? [h('p', { class: 'best' }, yours ? 'Your best watch yet' : `Best so far: ${watchText(best)}`)] : [])),
     giftList(giftsOf(run), 'You carried'),
-    ...(crew ? [h('p', { class: 'crew' }, crew)] : []),
+    ...crewList(run.session.map.run!.crew, giftsOf(run)),
     voyage(run),
     h('div', { class: 'pair' }, button('primary', () => actions.newRun(), 'Begin another watch'), button('plain', () => actions.openTitle(), 'Title')),
   ];

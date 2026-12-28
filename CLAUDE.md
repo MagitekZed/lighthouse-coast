@@ -58,12 +58,12 @@ src/
     prints.ts         the chooser; it hangs whatever `themes/prints.ts` lists
     watch.ts, leaving.ts, route.ts, sketch.ts       a run's opening page, farewell, map of the way, small pictures
     stop.ts           choosing the way on, and what is asked at a stop
-    story.ts          a letter or a page to read, and all of them to read again
+    story.ts          a letter in its envelope, a leaf of the log, and the album both are kept in
     challenge.ts      what a challenge is, before the first one, and how one ended
     notes.ts          the first-time notes, of a run and of uncharted water, and when each counts as read
     gifts.ts          the gifts held out, and the shelf of those taken
   themes/             prints.ts (which exist, how each is earned, loading), theme.ts (the interface)
-    linocut/          the look of the game
+    linocut/          the look of the game; stamps, leaves and scenes are its pictures for letters, log pages and stops
     compact.css       where the furniture goes on small windows, for every theme
     chart/            the Sea Chart, earned by keeping every campaign coast
   audio/              the coast plays itself
@@ -140,6 +140,8 @@ spikes/               the original prototypes, kept for history; not built
 - Slow machines: `src/render/quality.ts`. Try it with `lc.renderer.quality.hold(0..4)` in the harness.
 - In a theme's `panel.css`, `.lc-ui` already means "while this theme is worn". Avoid shorthands
   such as `font:` on the root: they undo what `ui.css` sets.
+- A coast with a letter and a page needs a stamp and a drawing for them in every theme (`stamps.ts`, `leaves.ts`), and a stop needs a scene (`scenes.ts`).
+  Pictures have no words in them, and show only what the paper itself tells.
 - The story's words are in `app/story.ts`. They must name places that are on the chart, be true however the coast before went,
   and read like somebody's letter or logbook. Nothing in the game may depend on having read them.
 - Comments explain a non-obvious *why*, briefly.

@@ -1,4 +1,4 @@
-import { chooseCoast, answerStop, choicesOf, giveIn, leaveCoast, newRun, stepRun, type Run } from '../game/run';
+import { chooseCoast, answerStop, choicesOf, giveIn, leaveCoast, newRun, stepRun, tradeOf, type Run } from '../game/run';
 import { beginDay, lightLamps } from '../game/session';
 import { decline, until } from '../game/testkit';
 import { callsOf } from './route';
@@ -22,15 +22,14 @@ describe('the map of the way', () => {
   it('shows the ship that was let go on the last coast from the moment it is agreed, and which coasts are open still', () => {
     const drawn = newRun(3);
     const run: Run = { ...drawn, ways: drawn.ways.map((coasts, k) => coasts.map((l) => ({ ...l, stop: k === 0 ? null : 'rich' as const }))) };
-    const last = () => { const [c] = callsOf(run)[3]!; return [c!.line, c!.leg.nights[2]!.ships.at(-1)!.kind === 'derelict']; };
+    const last = () => { const [c] = callsOf(run)[3]!; return [tradeOf(c!.leg).ships, c!.leg.nights[2]!.ships.at(-1)!.kind === 'derelict']; };
     chooseCoast(run, 0);
     keep(run);
     leaveCoast(run);
     chooseCoast(run, 0);
     const [before] = last();
-    const ships = parseInt(String(before));
     answerStop(run, 'still');
-    expect(last()).toEqual([String(before).replace(String(ships), String(ships + 1)), true]);
+    expect(last()).toEqual([Number(before) + 1, true]);
     keep(run);
     leaveCoast(run);
     expect(states(run)).toEqual(['kept passed', 'kept passed', 'open open', 'ahead']);

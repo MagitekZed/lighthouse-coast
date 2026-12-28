@@ -1,19 +1,23 @@
 // The story told along the campaign: a letter from the Harbour Office before each coast, and after
 // it a page of the log that the last keeper left there. Nothing in the game waits on any of it.
 
+/** The coasts that have something to read: each has a stamp and a drawing in every print. */
+export type StampId = 'first-light' | 'two-clocks' | 'blind-side' | 'yellow-fields' | 'stepping-stones' | 'haar' | 'old-station' | 'shifting-bar' | 'equinox';
+
 export interface Paper {
   /** What `Progress.told` keeps once it has been read. */
   readonly id: string;
   readonly kind: 'letter' | 'page';
+  readonly coast: StampId;
   readonly from: string;
   readonly date: string;
   readonly text: readonly string[];
 }
 
-const letter = (coast: string, date: string, ...text: string[]): Paper =>
-  ({ id: `letter:${coast}`, kind: 'letter', from: 'Harbour Office', date, text });
-const page = (coast: string, from: string, date: string, ...text: string[]): Paper =>
-  ({ id: `page:${coast}`, kind: 'page', from, date, text });
+const letter = (coast: StampId, date: string, ...text: string[]): Paper =>
+  ({ id: `letter:${coast}`, kind: 'letter', coast, from: 'Harbour Office', date, text });
+const page = (coast: StampId, from: string, date: string, ...text: string[]): Paper =>
+  ({ id: `page:${coast}`, kind: 'page', coast, from, date, text });
 
 /** In the order they are come by. */
 export const PAPERS: readonly Paper[] = [

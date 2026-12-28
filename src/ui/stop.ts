@@ -3,7 +3,7 @@ import type { Actions } from '../app/view';
 import { choicesOf, purseOf, stopOf, type Run } from '../game/run';
 import { STOPS, type ChoiceId } from '../game/stops';
 import { attr, button, differ, h } from './dom';
-import { icon } from './dress';
+import { icon, scene, type IconName } from './dress';
 import { boundFor, marked, way } from './route';
 
 /** A sheet on which something is marked and then confirmed. */
@@ -29,11 +29,17 @@ export function forkSheet(run: Readonly<Run>, actions: Actions): Asking<number> 
   };
 }
 
+const PICTURE: Readonly<Record<ChoiceId, IconName>> = {
+  sleep: 'slack', watch: 'lamp', back: 'allHome', advance: 'oil', sell: 'oil', dress: 'growers', row: 'field', guide: 'bearings', still: 'derelict', pass: 'tide',
+};
+/** What changes hands there and then. The words of each answer say it as well. */
+const price = (oil: number): HTMLElement => h('span', { class: 'price', 'aria-hidden': 'true' }, icon('oil'), `${oil < 0 ? '\u2212' : '+'}${Math.abs(oil)}`);
+
 export function stopSheet(run: Readonly<Run>, actions: Actions): Asking<ChoiceId> {
   const stop = stopOf(run)!;
   const cards = choicesOf(run).map((c, i) => {
-    const el = button('gift', () => actions.chooseAnswer(c.choice), h('kbd', {}, String(i + 1)), h('strong', {}, c.name), h('span', {}, c.text),
-      ...(c.refusal === null ? [] : [h('em', {}, c.refusal)]));
+    const el = button('gift', () => actions.chooseAnswer(c.choice), h('kbd', {}, String(i + 1)), h('span', { class: 'plate' }, icon(PICTURE[c.choice])), h('strong', {}, c.name), h('span', {}, c.text),
+      ...(c.refusal !== null ? [h('em', {}, c.refusal)] : c.oil === 0 ? [] : [price(c.oil)]));
     el.disabled = c.refusal !== null;
     el.setAttribute('aria-keyshortcuts', String(i + 1));
     return { id: c.choice, name: c.name, pressed: attr(el, 'aria-pressed'), el };
@@ -42,9 +48,10 @@ export function stopSheet(run: Readonly<Run>, actions: Actions): Asking<ChoiceId
   const to = boundFor(run);
   return {
     parts: [
+      h('div', { class: 'scene' }, scene(stop)),
       h('h2', { tabindex: '-1' }, STOPS[stop].name),
-      h('div', { class: 'scene' }, icon(stop, 'emblem'), h('div', {}, h('p', { class: 'sentence' }, STOPS[stop].scene),
-        h('p', {}, `You have ${purseOf(run)} oil to begin ${to}.`))),
+      h('p', { class: 'sentence' }, STOPS[stop].scene),
+      h('p', { class: 'purse' }, icon('oil'), h('span', {}, `You have ${purseOf(run)} oil to begin ${to}.`)),
       h('div', { class: 'gifts', role: 'group', 'aria-label': 'Choose one', 'data-of': String(cards.length) }, ...cards.map((c) => c.el)),
       h('div', { class: 'decide' }, rest(actions), go),
     ],

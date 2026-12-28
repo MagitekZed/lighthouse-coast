@@ -1,6 +1,13 @@
 import type { Progress } from '../app/view';
 import { CAMPAIGN } from '../game/maps';
+import { STOP_IDS } from '../game/stops';
 import { allowedPrint, PRINTS, unlockedPrints } from './prints';
+
+type Pictures = Readonly<Record<string, string>>;
+/** The pictures alone: a whole theme brings the renderer with it. */
+const STAMPS = import.meta.glob<Pictures>('./*/stamps.ts', { eager: true, import: 'STAMPS' });
+const LEAVES = import.meta.glob<Pictures>('./*/leaves.ts', { eager: true, import: 'LEAVES' });
+const SCENES = import.meta.glob<Pictures>('./*/scenes.ts', { eager: true, import: 'SCENES' });
 
 const kept = (n: number): Progress => ({
   marks: Object.fromEntries(CAMPAIGN.slice(0, n).map((m) => [m.id, { kept: true, allHome: false, clockwork: false, steadyHand: false }])),
@@ -24,6 +31,18 @@ describe('prints', () => {
     for (const id of ['chart', 'engraved', '', undefined, null, 3]) expect(allowedPrint(id, kept(0))).toBe('linocut');
     expect(allowedPrint('chart', kept(CAMPAIGN.length))).toBe('chart');
     expect(allowedPrint('engraved', kept(CAMPAIGN.length))).toBe('linocut');
+  });
+  it.each(PRINTS.map((p) => p.id))('has a stamp and a drawing for every coast in %s, and a scene for every stop', (id) => {
+    const [stamps, leaves, scenes] = [STAMPS[`./${id}/stamps.ts`]!, LEAVES[`./${id}/leaves.ts`]!, SCENES[`./${id}/scenes.ts`]!];
+    const coasts = CAMPAIGN.map((m) => m.id);
+    expect(Object.keys(stamps).sort()).toEqual([...coasts].sort());
+    expect(Object.keys(leaves).sort()).toEqual([...coasts].sort());
+    expect(Object.keys(scenes).sort()).toEqual([...STOP_IDS].sort());
+    const all = [stamps, leaves, scenes].flatMap((set) => Object.values(set));
+    for (const art of all) expect(art).not.toMatch(/NaN|undefined|<text/);
+    // Several are on the page at once, so what one refers to must not be found in another.
+    const ids = all.flatMap((art) => [...art.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
+    expect(new Set(ids).size).toBe(ids.length);
   });
   it('says how to earn whatever is not free', () => {
     for (const p of PRINTS) expect(p.earned(kept(0)) || p.earn.length > 0).toBe(true);

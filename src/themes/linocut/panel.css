@@ -193,6 +193,7 @@
 .lc-ui .locked .no { color: #e9dcb8; }
 .lc-ui .sketch .wave { fill: #f4e9cf; }
 .lc-ui .veil { background: #07090bb0; }
+.lc-ui .veil:has(.arriving) { background: #07090bd9; }
 .lc-ui .dialog { width: 400px; gap: 10px; padding: 14px 18px 18px; }
 .lc-ui .dialog h2,
 .lc-ui .report h2 {
@@ -210,6 +211,9 @@
 .lc-ui .ships-tally dd { font-size: 50px; line-height: 0.95; }
 .lc-ui .ships-tally > :last-child dd { color: var(--danger); }
 .lc-ui .takings dd { font-size: 20px; }
+.lc-ui .report[data-offer] .news .takings { border-block: 4px dashed var(--ink); padding: 6px 0; }
+.lc-ui .voyage footer .go { background: #f4e9cf; }
+.lc-ui .crew strong { font: 400 1em Gouge, sans-serif; }
 /* The coast you leave, by night, with your own lamps burning on it. */
 .lc-ui .farewell .frame { border: 5px solid var(--ink); }
 .lc-ui .keepsake { --ink: #f4e9cf; --paper: #15130f; background: #07090b; border: 0; }
@@ -229,12 +233,61 @@
 .lc-ui .ahead .sketch { border: 4px solid var(--ink); }
 .lc-ui .ahead strong { font: 400 24px/1.1 Gouge, sans-serif; }
 /* On the map of the way only what can be chosen stands off the paper. */
+.lc-ui .seaway { background: #5aa0a0 padding-box; border: 12px solid transparent; border-image: var(--knife) 26 / 18px / 3px stretch; }
+/* Every card is cut from its own block, as the panels are. */
+.lc-ui .seaway .sheet, .lc-ui .gift:has(.plate) { border: 7px solid transparent; border-image: var(--knife) 26 / 14px stretch; background-clip: padding-box; }
+.lc-ui .seaway button.sheet:focus-visible { outline: 4px solid #fff4da; outline-offset: 2px; }
+.lc-ui .seaway .water { inset: 5px; width: calc(100% - 10px); height: calc(100% - 10px); }
+.lc-ui .seaway .water .wave { fill: #6fb0ae; }
+.lc-ui .seaway .sketch { border-bottom-width: 4px; }
 .lc-ui .seaway .sheet:not([data-state='open']) { box-shadow: none; }
-.lc-ui .seaway .sheet .words strong { font-size: 19px; }
-.lc-ui .seaway .sheet .no { min-width: 38px; font-size: 21px; padding: 6px 0; }
-.lc-ui .seaway button.sheet[aria-pressed='true'] { --paper: #15130f; background: #15130f; color: #f4e9cf; border-color: var(--flame); }
+.lc-ui .seaway .sheet .words strong { font-size: 21px; }
+.lc-ui .seaway .sheet .no { min-width: 38px; font-size: 21px; padding: 6px 0; border-width: 0 4px 4px 0; }
+.lc-ui .seaway button.sheet[data-state='open'] { box-shadow: none; filter: drop-shadow(5px 5px 0 var(--ink)); }
+.lc-ui .seaway button.sheet[aria-pressed='true'] { --paper: #15130f; background: #15130f; color: #f4e9cf; }
+.lc-ui .seaway button.sheet[aria-pressed='true'], .lc-ui .gift:has(.plate)[aria-pressed='true'] { border: 7px solid #cf3019; border-image: none; box-shadow: none; filter: drop-shadow(5px 5px 0 #15130f); }
+/* A block that was not used is struck through, as a printer cancels one. */
+.lc-ui .seaway [data-state='passed'] .view::after { background: repeating-linear-gradient(112deg, #5aa0a0 0 4px, #0000 4px 9px); }
+.lc-ui .seaway [data-state='passed'] .no { background: #8b7c5e; }
+.lc-ui .roads .marked { stroke: var(--flame); }
+.lc-ui .boat { filter: drop-shadow(2px 0 0 #f4e9cf) drop-shadow(-2px 0 0 #f4e9cf) drop-shadow(0 2px 0 #f4e9cf) drop-shadow(0 -2px 0 #f4e9cf); }
+.lc-ui .waters > span { background: #14363f; }
+.lc-ui .waters .tide { color: #7fc0bd; }
+.lc-ui .sign { --paper: #f2ab27; --colza: #fff3d6; background: #f2ab27; color: #15130f; border-bottom: 4px solid var(--ink); }
+.lc-ui .sign b { font: 400 16px/1.1 Gouge, sans-serif; }
+.lc-ui .voyage .terms strong { font: 400 19px/1.2 Gouge, sans-serif; }
+.lc-ui .purse .icon { width: 28px; height: 28px; }
+.lc-ui .price { font: 400 23px/1 Gouge, sans-serif; color: var(--danger); }
+.lc-ui .gift[aria-pressed='true'] .price { color: var(--colza); }
+/* Post, and the log it answers. */
+.lc-ui .envelope { background: #dcbf83 padding-box; border: 4px solid var(--ink); }
+.lc-ui .envelope::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(112deg, #15130f12 0 2px, transparent 2px 11px); }
+.lc-ui :is(.letter, .log) { border: 12px solid transparent; border-image: var(--frame) 26 fill / 21px / 5px stretch; background: none; }
+.lc-ui .letter { padding: 8px 26px; }
+.lc-ui .letter header { padding-bottom: 18px; background: linear-gradient(var(--ink) 0 6px, #0000 0 9px, var(--ink) 0) 0 100% / 100% 11px no-repeat; }
+.lc-ui :is(.letter, .log) header strong { font: 400 25px/1 Gouge, sans-serif; }
+.lc-ui .postmark :is(b, span) { font-family: Gouge, sans-serif; font-weight: 400; }
+.lc-ui .log { padding: 10px 18px 14px calc(var(--margin) + 14px); }
+/* The binding, cut in one with the margin's rule. */
+.lc-ui .log::before { left: -8px; width: calc(var(--margin) + 8px); opacity: 1; border: 0; border-right: 2px solid var(--flame); background: linear-gradient(90deg, var(--ink) 18px, #0000 0); }
+.lc-ui .log dt { color: var(--danger); font-weight: 800; }
+.lc-ui .drawing { border: 4px solid var(--ink); }
+.lc-ui .album { background: #15130f; border: 5px solid #f4e9cf; }
+/* The album lies open: two leaves of dark board, and the gutter between them. */
+.lc-ui .album .written { margin-block: 6px; background: linear-gradient(90deg, #0000 calc(50% - 9px), #07090b 0 calc(50% + 9px), #0000 0), #24555f; border: solid #5aa0a0; border-width: 4px 0; mask-image: none; padding-block: 18px; }
+.lc-ui .album h2 { font: 400 34px/1 Gouge, sans-serif; }
+.lc-ui .tab { font: 400 21px/1 Gouge, sans-serif; }
+/* A gift is a card, and its picture has the light behind it. */
+.lc-ui .gift .plate {
+  border-bottom: 4px solid var(--ink);
+  background: conic-gradient(from 3deg at 50% 56%, #6fb0ae 0 8deg, #0000 0 24deg, #6fb0ae 0 30deg, #0000 0 47deg, #6fb0ae 0 57deg, #0000 0 71deg, #6fb0ae 0 76deg, #0000 0 94deg, #6fb0ae 0 104deg, #0000 0 120deg, #6fb0ae 0 127deg, #0000 0 143deg, #6fb0ae 0 152deg, #0000 0 168deg, #6fb0ae 0 174deg, #0000 0 192deg, #6fb0ae 0 201deg, #0000 0 216deg, #6fb0ae 0 223deg, #0000 0 240deg, #6fb0ae 0 250deg, #0000 0 265deg, #6fb0ae 0 271deg, #0000 0 288deg, #6fb0ae 0 297deg, #0000 0 313deg, #6fb0ae 0 320deg, #0000 0 336deg, #6fb0ae 0 345deg, #0000 0), #5aa0a0;
+}
+.lc-ui .gift .plate .icon { --paper: #f4e9cf; color: #15130f; }
+.lc-ui .report[data-offer] .gift:has(.plate) kbd { left: 0; top: 0; min-width: 32px; padding: 5px 0; text-align: center; background: var(--flame); color: var(--on-magenta); border: solid var(--ink); border-width: 0 4px 4px 0; }
 .lc-ui :is(.route, .seaway) [data-state='lost'] .sketch { filter: brightness(0.35); }
 .lc-ui .report .sheet .words strong { font-size: 18px; }
+.lc-ui .report .scene { margin: -14px -18px 0; }
+.lc-ui .report .scene + h2 { margin-top: -12px; }
 /* Tighter furniture for small windows */
 @media (max-width: 1400px), (max-height: 760px) {
   .lc-ui { font-size: 16px; }
@@ -268,6 +321,21 @@
   .lc-ui .lantern { width: 20px; height: 28px; }
 }
 @media (max-width: 760px) {
+  .lc-ui :is(.letter, .log) header strong { font-size: 20px; }
+  .lc-ui :is(.letter, .log) { border-width: 9px; border-image-width: 16px; }
+  .lc-ui .letter { padding: 8px 14px; }
+  .lc-ui .letter header { padding-bottom: 15px; margin-bottom: 10px; }
+  .lc-ui .log::before { background: linear-gradient(90deg, var(--ink) 11px, #0000 0); }
+  .lc-ui .seaway .sheet, .lc-ui .gift:has(.plate) { border: 4px solid var(--ink); border-image: none; }
+  .lc-ui .seaway .sheet .no { min-width: 28px; font-size: 16px; padding: 3px 0; border-width: 0 3px 3px 0; }
+  .lc-ui .album .written { background: #24555f; }
+  .lc-ui .gift .plate { border-bottom: 0; border-right: 4px solid var(--ink); }
+  .lc-ui .album { border-width: 3px; }
+  .lc-ui .album h2 { font-size: 26px; }
+  .lc-ui .tab { font-size: 18px; }
+  .lc-ui .seaway { border: 4px solid var(--ink); border-image: none; }
+  .lc-ui .sign b { font-size: 14px; }
+  .lc-ui .seaway .sheet .words strong { font-size: 18px; }
   .lc-ui .hand-left { min-width: 0; }
   .lc-ui .conditions { display: flex; gap: 2px 14px; }
   .lc-ui .verdict { grid-area: 2 / 1; }
@@ -284,6 +352,14 @@
 }
 /* Short windows: the furniture gives way to the chart. */
 @media (max-height: 560px) {
+  .lc-ui .report .scene { margin: 0; border: 3px solid var(--ink); }
+  .lc-ui .report .scene + h2 { margin-top: -14px; }
+  .lc-ui .album h2 { font-size: 22px; }
+  .lc-ui .tab { font-size: 17px; }
+  .lc-ui .sign { border-bottom-width: 3px; }
+  .lc-ui .sign b { font-size: 12px; }
+  .lc-ui .voyage .terms strong { font-size: 14px; }
+  .lc-ui :is(.letter, .log) header strong { font-size: 19px; }
   .lc-ui .menu { bottom: 3%; }
   .lc-ui { font-size: 14px; }
   .lc-ui .hud { padding: 6px; }
@@ -327,7 +403,9 @@
   .lc-ui .takings > div { gap: 8px; align-items: center; }
   .lc-ui .books .takings { display: block; }
   .lc-ui .takings dd { font-size: 17px; }
-  .lc-ui .seaway .sheet { border-width: 3px; }
+  .lc-ui .seaway .sheet, .lc-ui .gift:has(.plate) { border: 3px solid var(--ink); border-image: none; }
+  .lc-ui .seaway { border: 4px solid var(--ink); border-image: none; }
+  .lc-ui .letter header { padding-bottom: 13px; }
   .lc-ui .seaway .sketch { border-bottom-width: 3px; }
   .lc-ui .seaway .sheet .no { min-width: 26px; font-size: 16px; padding: 3px 0; border-width: 0 3px 3px 0; }
   .lc-ui .seaway .sheet .words strong { font-size: 15px; }

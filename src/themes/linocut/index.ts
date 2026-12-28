@@ -6,6 +6,9 @@ import { loadFaces, scoped, type Theme } from '../theme';
 import { FACE } from './dial';
 import { loadGouge } from './gouge';
 import { ICONS, LANTERN } from './icons';
+import { LEAVES } from './leaves';
+import { SCENES } from './scenes';
+import { STAMPS } from './stamps';
 import compact from '../compact.css?inline';
 import panel from './panel.css?inline';
 import { poster, WAVES } from './poster';
@@ -23,5 +26,8 @@ export const theme: Theme = {
     dial: { face: FACE, lamp: { end: 64, step: 12, length: 16, marked: 24 }, arrival: [65, 77] },
     title: { box: '0 0 1440 900', fit: 'xMaxYMin meet', draw: poster },
     sketchSea: WAVES,
+    stamps: STAMPS,
+    leaves: LEAVES,
+    scenes: SCENES,
   },
 };

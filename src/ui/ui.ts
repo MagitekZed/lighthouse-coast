@@ -51,6 +51,8 @@ export function createUi(root: HTMLElement, actions: Actions, toScreen: (p: Vec2
   window.addEventListener('keydown', (e) => {
     if (!covered()) return;
     e.stopImmediatePropagation();
+    const leaf = lettersOpen ? { ArrowLeft: -1, ArrowRight: 1 }[e.key] : undefined;
+    if (leaf) letters.turn(leaf);
     if (e.key !== 'Escape') return;
     e.preventDefault();
     if (printsOpen) closePrints();

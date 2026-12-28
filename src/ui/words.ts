@@ -8,6 +8,7 @@ import { partnersOf } from '../game/light';
 import { sentBy, summaryOf, tradeOf, type Account, type Run } from '../game/run';
 import { TRADES, type TradeId } from '../game/crew';
 import type { GiftId } from '../game/gifts';
+import type { IconName } from './dress';
 import { askable, forfeit } from '../game/stops';
 import type { Watch } from '../app/watches';
 import type { Progress } from '../app/view';
@@ -283,11 +284,11 @@ const list = (parts: readonly string[]): string =>
   (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
 /** What a run is, before the first one. */
-export const RUN_TERMS: readonly string[] = [
-  `${inWords(RUN_LEGS.length)} coasts, ${inWords(RUN_LEGS[0]![0]!.nights.length).toLowerCase()} nights on each, by a way you choose. About 35 minutes. You can stop at any moment and carry on later.`,
-  `What you build stays behind, but the crew learn from it. The last dawn's oil sails on with you, up to ${RUN.carry} that you kept back, and what the harbour pays you.`,
-  'You take a gift before the first day, and one more after the first night on each coast.',
-  `Every coast gives you ${inWords(RUN.lanterns).toLowerCase()} fresh lanterns. Lose them all and the watch is over: a night can be kept again only if the crew has slept at Slack Water.`,
+export const RUN_TERMS: readonly { readonly icon: IconName | 'lantern'; readonly name: string; readonly means: string }[] = [
+  { icon: 'sloop', name: `${inWords(RUN_LEGS.length)} coasts`, means: `${inWords(RUN_LEGS[0]![0]!.nights.length)} nights on each, by a way you choose. About 35 minutes, and you can stop at any moment and carry on later.` },
+  { icon: 'lamp', name: 'What you build stays', means: `The crew learn from it. The last dawn's oil sails on, with up to ${RUN.carry} that you kept back and what the harbour pays you.` },
+  { icon: 'glass', name: 'Gifts', means: 'You take one before the first day, and one more after the first night on each coast.' },
+  { icon: 'lantern', name: `${inWords(RUN.lanterns)} lanterns a coast`, means: 'Lose them all and the watch is over. A night can be kept again only if the crew has slept at Slack Water.' },
 ];
 
 export const UNSAVED = 'This browser is not saving. Closing the page ends the watch.';
@@ -324,15 +325,15 @@ export function behindText(a: Account, built: readonly { readonly kind: BuildKin
   ];
 }
 
+/** The trades that still count for something: the great light takes no other lens. */
+export const tradesOf = (crew: readonly TradeId[], gifts: readonly GiftId[]): TradeId[] => crew.filter((id) => id !== 'lampwrights' || !gifts.includes('great'));
 /** Trades the crew has learnt, and what each is good for. */
-export const crewText = (crew: readonly TradeId[], gifts: readonly GiftId[]): string => crew
-  // The great light takes no other lens.
-  .filter((id) => id !== 'lampwrights' || !gifts.includes('great')).map((id) => `${TRADES[id].name}: ${TRADES[id].text.charAt(0).toLowerCase()}${TRADES[id].text.slice(1)}`).join(' ');
+export const crewText = (crew: readonly TradeId[], gifts: readonly GiftId[]): string => tradesOf(crew, gifts).map((id) => `${TRADES[id].name}: ${TRADES[id].text.charAt(0).toLowerCase()}${TRADES[id].text.slice(1)}`).join(' ');
 
-/** What a leg's ships would bring. */
-export function tradeText(leg: Leg, rules: Rules = RULES): string {
+/** How many ships a leg has, and what they would bring. */
+export function tradeText(leg: Leg, rules: Rules = RULES): readonly [string, string] {
   const { ships, oil } = tradeOf(leg, rules);
-  return `${plural(ships, 'ship')}, up to ${oil} oil`;
+  return [plural(ships, 'ship'), `up to ${oil} oil`];
 }
 /** Tide and weather of a coast's nights. */
 export const nightsText = (nights: readonly NightDef[], rules: Rules = RULES): string => nights.map((n, i) =>

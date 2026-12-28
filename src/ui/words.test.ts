@@ -205,7 +205,7 @@ describe('words that gifts change', () => {
     expect([tideText(swift), tideText(swift, having('siren'))]).toEqual(['Tide runs south, steady', 'Tide runs south, strong']);
     expect(nightsText([swift], having('siren'))).toContain('tide runs south, strong');
     const leg = newRun(1).ways[3]![0]!;
-    expect(tradeText(leg, having('siren'))).toBe(`${tradeOf(leg).ships} ships, up to ${2 * tradeOf(leg).oil} oil`);
+    expect(tradeText(leg, having('siren'))).toEqual([`${tradeOf(leg).ships} ships`, `up to ${2 * tradeOf(leg).oil} oil`]);
   });
 
   it('counts the seconds of hand, and the ones that come free', () => {
@@ -274,7 +274,7 @@ describe('words for a run', () => {
   it('sums up a coast that may come next', () => {
     const leg = newRun(1).ways[3]![0]!;
     const { ships, oil } = tradeOf(leg);
-    expect(tradeText(leg)).toBe(`${ships} ships, up to ${oil} oil`);
+    expect(tradeText(leg)).toEqual([`${ships} ships`, `up to ${oil} oil`]);
     expect(nightsText(leg.nights).match(/Night \d: \d+ ships, tide runs [a-z-]+, [a-z]+, (clear air|fog|gale)\./g)).toHaveLength(3);
   });
 
