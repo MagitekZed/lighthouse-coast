@@ -135,8 +135,11 @@ function shoalNotice(shoals: readonly Shoal[], night: number): HintDef | null {
 }
 
 /** A run holds out gifts before its first day, and at the first dawn on every coast. */
-const runOffers = (map: MapDef, taken: readonly Taken[]): GiftId[] =>
-  (map.run ? offersOf(map.run.seed, [...map.run.gifts, ...taken.map((t) => t.id as GiftId)]) : []);
+function runOffers({ run }: MapDef, here: readonly Taken[]): GiftId[] {
+  if (!run) return [];
+  const { taken, turns } = run.offered ?? { taken: run.gifts, turns: [] };
+  return offersOf(run.seed, [...taken, ...here.map((t) => t.id as GiftId)], turns);
+}
 
 function snapshotOf(s: Omit<Session, 'dayStart'>): Snapshot {
   return structuredClone({

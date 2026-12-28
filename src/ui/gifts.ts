@@ -93,6 +93,14 @@ export function createWaiting(actions: Actions): Part {
 }
 export const waiting = (s: Readonly<Session>, view: Readonly<View>): boolean => s.boons.length > 0 && Boolean(view.aside);
 
+/** What was carried off the wreck for this coast, until it is put to use. A crew that does as much already never brings it. */
+function salvageOf({ rules, map, buildings }: Readonly<Session>): Peg[] {
+  const { crew } = map.run!;
+  const found = rules.firstLens && !crew.includes('lampwrights') && !buildings.some((b) => b.freeLens) ? 'The first lens you fit on this coast is free.'
+    : rules.firstBuoy && !crew.includes('bellfounders') && !buildings.some((b) => b.kind === 'buoy') ? 'The first bell buoy you lay on this coast is free.' : null;
+  return found ? [{ id: `hull ${found}`, icon: 'hull', name: 'From the wreck', text: found }] : [];
+}
+
 /** Something that goes with a run: a gift, what the crew brings, or what was agreed at a stop. */
 interface Peg { readonly id: string; readonly icon: IconName; readonly name: string; readonly text: string }
 
@@ -110,10 +118,11 @@ function pegsOf(s: Readonly<Session>, view: Readonly<View>): Peg[] {
       text: [trades, dream ? 'They slept at Slack Water: once, after a bad night, you may wake and keep it again.' : ''].filter(Boolean).join(' '),
     }] : []),
     ...(oath ? [{ id: `quay ${oath}`, icon: 'quay' as const, name: STOPS.quay.name, text: oath }] : []),
+    ...salvageOf(s),
     ...(s.map.run.letGo ? [{ id: 'derelict', icon: 'derelict' as const, name: 'The derelict', text: DERELICT }] : []),
   ];
 }
-/** A gift before setting out and one on every coast, the crew, the man on the quay and the ship that was let go. */
+/** A gift before setting out and one on every coast, the crew, what was agreed at the stop before this coast, and the ship that was let go. */
 const PEGS = RUN_LEGS.length + 1 + 3;
 
 export interface Shelf extends Part {

@@ -16,6 +16,15 @@ export const firstLight: MapDef = {
   ],
   meadows: [],
   reefs: [{ x: 620, y: 640, r: 32 }, { x: 662, y: 660, r: 18 }, { x: 960, y: 626, r: 26 }],
+  banks: [
+    // Bells may come here on a run. These lie too far apart for a few of them to keep the whole lane.
+    { x: 474, y: 516, r: 16 }, { x: 490, y: 531, r: 21 }, { x: 506, y: 546, r: 26 },
+    { x: 312, y: 636, r: 16 }, { x: 327, y: 631, r: 21 }, { x: 342, y: 626, r: 26 }, { x: 359, y: 614, r: 27 }, { x: 376, y: 602, r: 28 },
+    { x: 978, y: 498, r: 22 }, { x: 991, y: 501, r: 25 }, { x: 1004, y: 504, r: 28 },
+    // And this one is just out of hearing.
+    { x: 744, y: 630, r: 22 }, { x: 760, y: 625, r: 28 }, { x: 776, y: 620, r: 35 }, { x: 796, y: 616, r: 28 }, { x: 816, y: 612, r: 22 },
+    { x: 108, y: 664, r: 18 }, { x: 124, y: 660, r: 24 }, { x: 140, y: 656, r: 30 }, { x: 160, y: 659, r: 27 }, { x: 180, y: 662, r: 24 },
+  ],
   harbour: { col: 31, row: 11 },
   lanes: [{ name: 'Landfall', points: pts(0, 600, 260, 610, 560, 570, 860, 545, 1060, 530, 1210, 480) }],
   nights: [
@@ -40,6 +49,7 @@ export const firstLight: MapDef = {
     { night: 0, when: 'aground', text: 'She is aground. Hold the light on her until she floats free.' },
     { night: 1, when: 'day', text: 'Ships will ground at each red circle tonight. Build a lighthouse on low land near one.', at: { x: 600, y: 860 } },
     { night: 1, when: 'placed', text: 'The number by a circle is the share of ships grounding there. Turn the lamp to change it.', at: { x: 620, y: 600 } },
+    { night: 1, when: 'today', text: 'The water is shallow along the shores and over the sandbanks. It does ships no harm.', at: { x: 780, y: 624 } },
     { night: 1, when: 'night', text: 'A ship that sees a light keeps her course for as far as the line ahead of her.' },
     { night: 2, when: 'day', text: 'The current has shifted. Turn your lamps to meet it: aiming afresh costs nothing.' },
     { night: 2, when: 'day', text: 'Long dashes are where ships lose their course but pass clear of the rock.' },

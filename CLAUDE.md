@@ -33,7 +33,7 @@ src/
   game/               the simulation
     tuning.ts         every number            types.ts     shared types
     rules.ts          what a coast plays by: read by night, forecast, prices, fields, pay and bots
-    world.ts          map -> geometry         geometry.ts  polygons, line of sight
+    world.ts          map -> land and depths  geometry.ts  polygons, line of sight
     light.ts          what is lit             ships.ts     how a ship sails, drifts, grounds
     signals.ts        what a ship sees and hears now: one step for night, forecast and bots
     night.ts          one night               forecast.ts  the chart's verdict on tonight
@@ -60,6 +60,7 @@ src/
     stop.ts           choosing the way on, and what is asked at a stop
     story.ts          a letter in its envelope, a leaf of the log, and the album both are kept in
     challenge.ts      what a challenge is, before the first one, and how one ended
+    testkit.ts        a stand-in page, for tests of what reaches the DOM
     notes.ts          the first-time notes, of a run and of uncharted water, and when each counts as read
     gifts.ts          the gifts held out, and the shelf of those taken
   themes/             prints.ts (which exist, how each is earned, loading), theme.ts (the interface)
@@ -67,7 +68,7 @@ src/
     compact.css       where the furniture goes on small windows, for every theme
     chart/            the Sea Chart, earned by keeping every campaign coast
   audio/              the coast plays itself
-tools/                solver (solve.ts, runs.ts, lab.ts), its keepers, bots and planner, map previews
+tools/                solver (solve.ts, runs.ts, lab.ts), its keepers, bots and planner, spread.ts (shares its work between processes), bells.ts (where bots moor their bells), map previews
 dev/                  render.html and ui.html harnesses (dev server only); ?print=chart picks a print
 spikes/               the original prototypes, kept for history; not built
 ```
@@ -79,12 +80,12 @@ spikes/               the original prototypes, kept for history; not built
 | `npm run build` | Typecheck, then build to `dist` |
 | `npm run typecheck` / `lint` / `test` | Run all three before committing |
 | `npm run solve <coast> [runs] [seedSet]` | Bots play a coast start to finish and check the shipping gates |
-| `npm run solve run [runs] [seedSet] [keeper] [road]` | Bots sail whole runs of The Long Watch. A run takes about 8 s, and the gates need all keepers and 50 runs or more; name one keeper (`builder`, `hands`, `grower`) for a quick look, and a road (`first`, `second`, `chance`) to force the forks |
-| `npm run solve gifts [runs] [seedSet] [keeper] [gift]` | What each gift is worth: the same runs with it alone and with none. All of it takes the better part of an hour on one core, so name a keeper and a gift and run several side by side |
-| `npm run solve stops [runs] [seedSet] [keeper] [answer]` | The same for each answer at a stop |
+| `npm run solve run [runs] [seedSet] [keeper] [road]` | Bots sail whole runs of The Long Watch. A run takes about 8 s, and the gates need all keepers and 50 runs or more; name one keeper (`builder`, `hands`, `grower`) for a quick look, and a road (`first`, `second`, `chance`, or a water to sail for: `fair`, `rough`, `uncharted`) to force the forks. `-j4` anywhere on the line shares this, and the next three, between four processes |
+| `npm run solve gifts [runs] [seedSet] [keeper] [gift]` | What each gift is worth: the same runs with it alone and with none. All of it takes the better part of an hour on one core, so name a keeper and a gift, or use `-j4` |
+| `npm run solve stops [runs] [seedSet] [keeper] [answer]` | The same for each answer at a stop. Every year is steered to that stop. The pilot's `ask` is left out: it only helps to choose the way |
 | `npm run solve deals <coast> [from] [count] [seedSet]` | Bots play the deals of a challenge from the seed `from` on, each 18 times, and say which are fair. 30 to 60 s a deal: run ranges and coasts side by side. For `from`, `3,5,8` tries those and `listed` all that are played now |
 | `npm run solve alike <coast> [deals] [seedSet]` | How often what kept one listed deal clean would keep another, and the same for the campaign's own nights. 1 to 5 min a coast |
-| `npm run solve coast-of-run <coast> <leg> [years] [seedSet] [flip]` | One coast of a run by itself on one leg, or `every` coast that may stand there: the quick way to tune one. A flip is `plain`, `across`, `down` or `round` |
+| `npm run solve coast-of-run <coast> <leg> [years] [seedSet] [flip] [water]` | One coast of a run by itself on one leg, or `every` coast that may stand there: the quick way to tune one. A flip is `plain`, `across`, `down` or `round`; a water is `fair`, `rough`, `uncharted` or `all` |
 | `npx vite-node tools/preview.ts <dir> [coast]` | PNG previews of the maps |
 
 ## Rules of thumb
@@ -110,6 +111,11 @@ spikes/               the original prototypes, kept for history; not built
   on. All those of one leg must stay about as hard and as rich as each other, on ordinary water and on a siren
   coast's. An answer at a stop is kept as what it does, in oil; everything else a run brings to a coast is worked out
   again from its books (`chartOf`).
+- What the map of a run may tell is asked of `isSeen` (`run.ts`) and nowhere else. A place still hidden must never reach the DOM with more
+  than its water, not even in a label or an id (`route.test.ts` looks for it).
+- Every coast of a run must play in each water its leg may bring, with the stops' tides and ships on top. The bearings of one way stand
+  about 25 degrees apart, or two nights may draw the same tide.
+- A stop that changes what gifts are held out does it by a `Turn` (`gifts.ts`): offers are worked out from the gifts taken, not those held.
 - Read a run's legs through `waysOf` or `legOf` (`run.ts`), never `run.ways`: a ship that was let go is only on the former.
 - A run's charts may be turned over (`flip.ts`). Outlines are roughened first and turned after, so a turned coast is
   the exact mirror. Anything new on a chart, or with a bearing or a compass point in its name, must turn with it.
@@ -117,7 +123,7 @@ spikes/               the original prototypes, kept for history; not built
   never share a save or a cached picture with the campaign.
 - A challenge (`challengeOf`) follows from the campaign coast and a seed alone, and shoals and arrivals from that same seed. Only seeds in
   `maps/deals.ts` are played, and a seed is only fair for the rules it was tried under. **Make the list again** when any of these change: `deal.ts` or
-  `DEAL`, a campaign map, a price, pay, a lens or mirror, or how ships sail. For each coast run `npm run solve deals <coast> 1 56 1`, run the fair
+  `DEAL`, a campaign map (its banks too, where it has bells), a price, pay, a lens or mirror, or how ships sail. For each coast run `npm run solve deals <coast> 1 56 1`, run the fair
   ones again on another seed set, and list at least 24 that were fair both times, with the channels opening in every order
   (on The Old Station that takes some 500 seeds): about an hour and a half with 12 processes. `tools/deals.test.ts`
   only catches deals that are unsound, not unfair.
@@ -129,6 +135,19 @@ spikes/               the original prototypes, kept for history; not built
   up: use `cellsOf` and `worksAt` (`world.ts`), and never write the offset again.
 - Coastlines are authored coarse and roughened at load, so collision, shadow and picture share
   one shape.
+- Bells lie only in shallow water: `World.shallows`, worked out by `shoalness` (`world.ts`), which the picture asks too (`Field.shoal`). It is
+  shallow within `SHELF` of a shore, or a map's own `shelf`, and on its `banks` (circles; those that overlap are one bank). Rock makes nothing shallow.
+  A pointer near the edge of a bank is helped to the shallow square beside its own by `mooringAt`, which only the controller asks.
+- **Placing a bank.** A cell counts by its centre, so a bank needs one inside it, in open water. Keep it off the land. Draw it with circles some
+  18 apart whose sizes change little by little, or in the Sea Chart it looks like a cloud. Redrawn round the same cells, it changes nothing in play. Some must be useful most
+  years, some now and then and some hardly ever, or shallow water comes to mean "lay a bell". A bank lies on every leg and flip its coast is used on, so
+  measure all of them: `npm run solve coast-of-run every <leg>` ends with a line for each coast, with bells a stay and how often each bank had one
+  (`tools/bells.ts`), and `npm run solve <coast>` says the same of the campaign's nights. The builders should lay about 1.5 on average
+  (`npm run solve run` says how many with and without the two gifts that lean on bells),
+  and the coasts of a leg must stay as hard as each other.
+- A bank or shelf that changes on Haar, The Old Station, The Shifting Bar or The Equinox changes what their challenges can be kept with: make
+  those deals again. The other campaign coasts have no bells, so there it touches only the run.
+- A test that needs a bell in a certain place sets `shelf: 2000`, as `coast()` in `testkit.ts` does, and does not count on a bank.
 - Keep to about 10 lamps and 18 ships.
 - Changed something shared in `render/` or `ui/`? Look at it in both prints.
 - Hints, cards and labels must be true in every print: name what a thing is, not its colour or hatching.

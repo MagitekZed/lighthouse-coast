@@ -115,7 +115,7 @@ export function horn(pen: Pen, { x, y }: Vec2, earshot: number, { out, loud }: C
 }
 
 export const spot = (pen: Pen, x: number, y: number, water: boolean): void =>
-  pen.disc(x, y, water ? 2.4 : 4, water ? INK.key : INK.yellow, water ? 0.6 : 1);
+  pen.disc(x, y, water ? 2.4 * pen.stature : 4, water ? INK.key : INK.yellow, water ? 0.6 : 1);
 
 /** A ring of short cuts round it. */
 export function risen(pen: Pen, x: number, y: number, r: number): void {

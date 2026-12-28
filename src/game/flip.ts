@@ -36,14 +36,14 @@ export function flipName(flip: Flip, text: string): string {
   });
 }
 
-type Chart = Pick<MapDef, 'blurb' | 'land' | 'ridges' | 'meadows' | 'reefs' | 'harbour' | 'lanes' | 'labels'>;
+type Chart = Pick<MapDef, 'blurb' | 'land' | 'ridges' | 'meadows' | 'reefs' | 'shelf' | 'banks' | 'harbour' | 'lanes' | 'labels'>;
 /** Everything that lies on a chart, turned with it. Its names stay upright. */
-export function flipChart(flip: Flip, { blurb, land, ridges, meadows, reefs, harbour, lanes, labels }: Chart): Chart & Pick<MapDef, 'flip'> {
+export function flipChart(flip: Flip, { blurb, land, ridges, meadows, reefs, shelf, banks, harbour, lanes, labels }: Chart): Chart & Pick<MapDef, 'flip'> {
   const [sides, ends] = TURNS[flip];
   return {
     flip, blurb: flipName(flip, blurb),
     land: land.map((p) => flipPoints(flip, p)), ridges: ridges.map((p) => flipPoints(flip, p)), meadows: meadows.map((p) => flipPoints(flip, p)),
-    reefs: flipPoints(flip, reefs), harbour: flipCell(flip, harbour),
+    reefs: flipPoints(flip, reefs), ...(shelf !== undefined && { shelf }), ...(banks && { banks: flipPoints(flip, banks) }), harbour: flipCell(flip, harbour),
     lanes: lanes.map((l) => ({ ...l, name: flipName(flip, l.name), points: flipPoints(flip, l.points) })),
     labels: labels.map((l) => ({
       ...flipPoint(flip, l), text: flipName(flip, l.text), ...(l.angle === undefined ? {} : { angle: sides === ends ? l.angle : -l.angle }),

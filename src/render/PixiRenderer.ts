@@ -33,6 +33,8 @@ const CLEAR = [0, 0, 0, 0] as const;
 const FLIP_TIME = 0.5;
 /** Dusk and dawn for those who asked for less motion. */
 const FADE_TIME = 0.9;
+/** The shallows come forward over this long once a buoy is in hand. */
+const MOOR_TIME = 0.2;
 /** What stands in the first row or the last may reach over the frame. */
 const inner = (y: number): boolean => y > CELL && y < WORLD_H - CELL;
 /** What stands up from the chart is drawn over its edge where it is near one. */
@@ -79,6 +81,7 @@ export class PixiRenderer implements IRenderer {
     uAir: { value: new Float32Array(2), type: 'vec2<f32>' },
     uKeep: { value: 0, type: 'f32' },
     uFine: { value: 1, type: 'f32' },
+    uMoor: { value: 0, type: 'f32' },
   });
   private readonly mask = target(true);
   private ghosts: [RenderTexture, RenderTexture] = [target(), target()];
@@ -195,11 +198,13 @@ export class PixiRenderer implements IRenderer {
     this.sea(s, run, still);
 
     const day = s.phase === 'day';
+    const mooring = day && view.screen === 'play' && (view.tool === 'buoy' || view.ghost?.kind === 'buoy');
+    const u = this.frame.uniforms;
+    u.uMoor = Math.max(0, Math.min(1, (u.uMoor as number) + (mooring ? dt : -dt) / MOOR_TIME));
     const plan = day && view.screen === 'play' ? planInHand(s, view, this.reach) : null;
     print.cast(s.world, day ? null : s.night, plan?.kind === 'light' ? plan.light : null, moment);
     this.renderer.render({ container: this.lightRoot, target: this.mask, clear: true, clearColor: [...CLEAR] });
     print.extra?.(this.renderer);
-    const u = this.frame.uniforms;
     u.uKeep = still || s.night !== this.night ? 0 : Math.exp(-run * view.speed * print.fade);
     if (s.night !== this.night) {
       this.night = s.night;

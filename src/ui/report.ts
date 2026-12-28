@@ -3,7 +3,7 @@ import { offering, reportWait, runInPlay, type Actions, type Progress } from '..
 import { isBest, watchOf } from '../app/watches';
 import type { NightReport, Session } from '../game/session';
 import type { ChoiceId } from '../game/stops';
-import { canWake, giftsOf, lastLeg, summaryOf, type Run } from '../game/run';
+import { canWake, crewOf, giftsOf, lastLeg, summaryOf, type Run } from '../game/run';
 import { CAMPAIGN } from '../game/maps';
 import { challengeSheet, dareNews, lostChallengeSheet } from './challenge';
 import { button, differ, h, showDialog, sureButton, text, type Part } from './dom';
@@ -12,7 +12,7 @@ import { crewList, giftList, offerSheet, waiting, type Offer } from './gifts';
 import { counted } from './hud';
 import { leavingSheet, type LeavingSheet } from './leaving';
 import { framed, waitingPrints } from './prints';
-import { voyage } from './route';
+import { way } from './route';
 import { MARKS } from './screens';
 import { keepsake } from './sketch';
 import { forkSheet, stopSheet, type Asking } from './stop';
@@ -123,8 +123,10 @@ function endSheet(run: Readonly<Run>, progress: Readonly<Progress>, actions: Act
       tally([['Ships home', String(home)], ['Oil earned', String(earned)], ['Ships lost', String(lost)]], 'ships-tally'),
       ...(best ? [h('p', { class: 'best' }, yours ? 'Your best watch yet' : `Best so far: ${watchText(best)}`)] : [])),
     giftList(giftsOf(run), 'You carried'),
-    ...crewList(run.session.map.run!.crew, giftsOf(run)),
-    voyage(run),
+    ...crewList(crewOf(run), giftsOf(run)),
+    // Nothing is hidden any more, so there is also what might have been.
+    h('h3', {}, 'The way you took, and what you passed by'),
+    way(run, null).el,
     h('div', { class: 'pair' }, button('primary', () => actions.newRun(), 'Begin another watch'), button('plain', () => actions.openTitle(), 'Title')),
   ];
 }

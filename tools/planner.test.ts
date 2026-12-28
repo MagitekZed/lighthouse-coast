@@ -2,7 +2,7 @@
 import { forecastNight } from '../src/game/forecast';
 import { FLIPS } from '../src/game/flip';
 import { withGift, type GiftId } from '../src/game/gifts';
-import { drawLeg, RUN_LEGS, runCoast, withDerelict } from '../src/game/maps/run';
+import { drawLeg, planOf, RUN_LEGS, runCoast, withConvoy, withDerelict } from '../src/game/maps/run';
 import { holdLight, makeNight, releaseLight, type Arrival } from '../src/game/night';
 import { rng } from '../src/game/rng';
 import { chartOf, newRun } from '../src/game/run';
@@ -13,18 +13,18 @@ import { at, building, calm, coast, reefAt, run, until } from '../src/game/testk
 import { COLS, DT, GIFT, ROWS, TAU } from '../src/game/tuning';
 import type { MapDef, ShipKind } from '../src/game/types';
 import { buildWorld } from '../src/game/world';
-import { Hand, strike } from './bots';
+import { Hand, strike, work } from './bots';
 import { Chart, expected, outlook, standingNow } from './planner';
 
 const { ways } = newRun(4);
 const legs = ways.flatMap((coasts, leg) => coasts.map((_, i) => chartOf({ ways, path: ways.map(() => i), leg, accounts: [], answers: [] })));
 
 /** Every coast a run may end on, for one that let the Rich Ship go: a derelict sails there too. */
-const lasts = RUN_LEGS.at(-1)!.map((c, i) => runCoast(withDerelict(drawLeg(c, RUN_LEGS.length - 1, 'rich', rng(4), FLIPS[i]!)), 0, [], { seed: 1, gifts: [], crew: [], pledge: null, letGo: true }));
+const lasts = RUN_LEGS.at(-1)!.map((c, i) => runCoast(withDerelict(drawLeg(c, RUN_LEGS.length - 1, 'rough', rng(4), FLIPS[i]!)), 0, [], { seed: 1, gifts: [], crew: [], pledge: null, letGo: true }));
 
-/** A coast of a run with these gifts, and a few lamps and bells set down by chance near its lanes. */
+/** A coast of a run with these gifts, and a few lamps and bells set down by chance near its lanes. It is shallow all over, so that where they fall does not hang on where a bank lies. */
 function furnished(map: MapDef, gifts: readonly GiftId[], seed: number): Session {
-  const s = newSession({ ...map, startOil: 500, nights: [map.nights.at(-1)!], run: { ...map.run!, leg: 1, gifts } });
+  const s = newSession({ ...map, shelf: 2000, startOil: 500, nights: [map.nights.at(-1)!], run: { ...map.run!, leg: 1, gifts } });
   const r = rng(seed);
   for (const [kind, count] of [['lamp', 2], ['buoy', 1]] as const) {
     for (let tries = 0, n = 0; tries < 6000 && n < count; tries++) {
@@ -69,6 +69,48 @@ describe('the bots\' table of a night', () => {
     expect(outlook(s)).toEqual(forecastNight(s.world, [], s.def, s.rules));
   });
 
+  it('is all a keeper has on the first night of a run\'s uncharted coast too, and never again on a lane that ships have sailed', () => {
+    const coast = RUN_LEGS[1]!.find((c) => c.opens.length === 3)!;
+    const s = newSession(runCoast(drawLeg(coast, 1, 'uncharted', rng(3), 'plain'), 200, [], { seed: 1, gifts: [], crew: [], pledge: null }));
+    s.boons = [];
+    const byTable = (def = s.def): number => new Chart(s.world, def, s.rules, 8).judge(standingNow(s)).trouble;
+    expect(s.forecast).toMatchObject({ trouble: 0, uncharted: [0] });
+    expect(expected(s)).toBeCloseTo(byTable());
+    expect(expected(s)).toBeGreaterThan(1);
+    // And it is enough to build by.
+    const before = outlook(s).trouble;
+    work(s, 'builder', rng(1), 0.01);
+    expect(outlook(s).trouble).toBeLessThan(before - 1);
+    lightLamps(s);
+    until(s, 'dawn');
+    s.boons = [];
+    beginDay(s);
+    expect(s.forecast.uncharted).toEqual([1]);
+    const fresh = s.def.ships.filter((c) => c.lane === 1);
+    expect(fresh.length).toBeGreaterThan(0);
+    expect(expected(s)).toBeCloseTo(s.forecast.trouble + byTable({ ...s.def, ships: fresh }));
+  });
+
+  it('counts the ships that follow from the Anchorage, and the shoals that have risen since yesterday', () => {
+    const moving = RUN_LEGS.flatMap((coasts, leg) => coasts.filter((c) => c.chart.shoals).map((c) => ({ c, leg })));
+    expect(moving.length).toBeGreaterThan(0);
+    for (const { c, leg } of moving) {
+      const plain = drawLeg(c, leg, 'fair', rng(6), 'plain');
+      const led = withConvoy(plain, 1, 'freighter', 4);
+      expect(planOf(led)).toBe(c);
+      const s = newSession({ ...runCoast(led, 200, [], { seed: 1, gifts: [], crew: [], pledge: null }), lives: 99 });
+      s.boons = [];
+      lightLamps(s);
+      until(s, 'dawn');
+      s.boons = [];
+      beginDay(s);
+      expect(s.shoals.length).toBeGreaterThan(0);
+      const table = new Chart(s.world, s.def, s.rules, 0, 32).judge([]).trouble;
+      expect(Math.abs(table - s.forecast.trouble) / s.forecast.ships).toBeLessThan(0.1);
+      expect(s.forecast.ships).toBe(plain.nights[1]!.ships.reduce((n, x) => n + x.count, 0) + 4);
+    }
+  });
+
   it('agrees with it on a night with a derelict, with and without gifts that tell on her', () => {
     for (const gifts of [[], ['horn', 'siren', 'bearings', 'fields', 'two']] as GiftId[][]) {
       const { bias, each } = apart(gifts, lasts);
@@ -84,9 +126,9 @@ describe('the bots\' table of a night', () => {
   }, 60_000);
 
   it('sees the rock that strong water carries a ship to once she has been lit past the first', () => {
-    const leg = drawLeg(RUN_LEGS[1]!.find((c) => c.chart.id === 'first-light')!, 1, null, rng(5), 'plain');
-    // A bell at the first gate, and water that sets south from there to the small island.
-    const s = newSession(runCoast({ ...leg, nights: [{ ...leg.nights[0]!, currentDir: Math.PI * 0.98 / 2 }] }, 200, [], { seed: 1, gifts: ['siren'], crew: [], pledge: null }));
+    const leg = drawLeg(RUN_LEGS[1]!.find((c) => c.chart.id === 'first-light')!, 1, 'fair', rng(5), 'plain');
+    // A bell at the first gate, wherever the shallows are, and water that sets south from there to the small island.
+    const s = newSession({ ...runCoast({ ...leg, nights: [{ ...leg.nights[0]!, currentDir: Math.PI * 0.98 / 2 }] }, 200, [], { seed: 1, gifts: ['siren'], crew: [], pledge: null }), shelf: 2000 });
     s.boons = [];
     expect(place(s, 'buoy', at(8, 15))).not.toBeNull();
     expect(s.forecast.trouble).toBeGreaterThan(4);
@@ -103,7 +145,7 @@ describe('the bots\' table of a night', () => {
   });
 
   it('knows that strong water leaves a lost ship at the edge of the chart, where a lamp may still find her', () => {
-    const w = buildWorld(coast({ reefs: [{ x: 1100, y: 985, r: 20 }], run: { leg: 1, from: 'test', seed: 5, gifts: ['siren'], crew: [], pledge: null } }));
+    const w = buildWorld(coast({ reefs: [{ x: 1100, y: 985, r: 20 }], run: { leg: 1, from: 'test', water: 'fair', seed: 5, gifts: ['siren'], crew: [], pledge: null } }));
     const lamp = building('lamp', at(32, 17), -Math.PI / 2);
     const [def, rules] = [calm({ currentSpeed: 34 }), withGift(RULES, 'siren')];
     // By itself its light comes too late for any of them, but all lie within reach of the hand.
@@ -160,7 +202,7 @@ describe('the bots looking ahead', () => {
 
   it('lets a ship strike for the pay, but never one that pays nothing', () => {
     const takes = (kind: ShipKind): boolean => {
-      const s = newSession(coast({ reefs: reefAt(10), nights: [calm({ ships: [{ lane: 0, kind, count: 1 }] })], run: { leg: 1, from: 'test', seed: 5, gifts: ['luck'], crew: [], pledge: null } }));
+      const s = newSession(coast({ reefs: reefAt(10), nights: [calm({ ships: [{ lane: 0, kind, count: 1 }] })], run: { leg: 1, from: 'test', water: 'fair', seed: 5, gifts: ['luck'], crew: [], pledge: null } }));
       s.boons = [];
       s.buildings.push(building('lamp', at(17, 5), 2.5));
       lightLamps(s);

@@ -1,13 +1,13 @@
 // What may be built where, and what it costs. Pure: callers apply the result.
 import type { BuildKind, Building, Cell } from './types';
 import {
-  COLS, JETTY_COST, LENS, MAX_BUOYS, MAX_LAMPS, TRACK_COST,
+  COLS, JETTY_COST, LENS, MAX_LAMPS, TRACK_COST,
 } from './tuning';
 import { RULES, type Rules } from './rules';
 import { cellIndex, cellsOf, inBounds, type World } from './world';
 
 export type Refusal =
-  | 'water' | 'land' | 'ridge' | 'reef' | 'taken' | 'meadow' | 'harbour' | 'crowded' | 'too-many' | 'oil' | 'chart'
+  | 'water' | 'land' | 'ridge' | 'reef' | 'deep' | 'taken' | 'meadow' | 'harbour' | 'crowded' | 'too-many' | 'oil' | 'chart'
   // The foot may stand here, but the lantern above it may not.
   | 'top' | 'shadow' | 'overhead'
   | 'only';
@@ -16,7 +16,8 @@ export const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   water: 'Needs dry land',
   land: 'Buoys float: place it on the water',
   ridge: 'Too steep to build on',
-  reef: 'Too shallow here',
+  reef: 'Rocks are in the way',
+  deep: 'Buoys need shallow water',
   taken: 'Something stands here already',
   meadow: 'Colza only grows on meadow',
   harbour: 'Keep the harbour clear',
@@ -108,7 +109,8 @@ export function siteRefusal(w: World, buildings: readonly Building[], kind: Buil
   if (ground === 'ridge') return 'ridge';
   if (kind === 'buoy') {
     if (ground !== 'water') return 'land';
-    return buildings.filter((b) => b.kind === 'buoy').length >= MAX_BUOYS ? 'too-many' : null;
+    if (!w.shallows.has(k)) return 'deep';
+    return buildings.filter((b) => b.kind === 'buoy').length >= rules.mostBuoys ? 'too-many' : null;
   }
   if (ground !== 'land') return 'water';
   if (kind === 'field' && !w.meadowCells.has(k)) return 'meadow';

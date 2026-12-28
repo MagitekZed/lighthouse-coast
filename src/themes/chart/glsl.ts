@@ -1,4 +1,4 @@
-import { WORLD_H, WORLD_W } from '../../game/tuning';
+import { SHELF, WORLD_H, WORLD_W } from '../../game/tuning';
 import { HEAD, penFrag, PLATE } from '../../render/glsl';
 
 // How much of the night plate has been taken away at this pixel: by a beam, by its
@@ -26,14 +26,14 @@ export const CHART_FRAG = /* glsl */ `${HEAD}
 in vec2 vCss;
 in vec2 vUv;
 out vec4 frag;
-uniform sampler2D uField;  // signed distances: land, ridge, reef, meadow
+uniform sampler2D uField;  // signed distances: land, ridge, reef, and last meadow on land, the edge of the shallows at sea
 uniform sampler2D uNoise;
 uniform sampler2D uType;   // r: lettering, g: clearing around it, b: names
 uniform vec4 uTide;        // direction xy, speed, distance drifted
 uniform vec2 uAir;         // time, fog
 ${SUN}
 const vec2 WORLD = vec2(${WORLD_W}.0, ${WORLD_H}.0);
-vec3 field3(vec2 p) { return tex(uField, clamp(p, vec2(1.0), WORLD - 1.0) / WORLD).rgb; }
+vec4 field4(vec2 p) { return tex(uField, clamp(p, vec2(1.0), WORLD - 1.0) / WORLD); }
 
 float pxw;
 float slope(float d) { return max(length(vec2(dFdx(d), dFdy(d))), pxw * 0.5); }
@@ -43,6 +43,16 @@ float line(float d, float hw) {
   return clamp(max(hp, 0.5) - abs(d) / slope(d) + 0.5, 0.0, 1.0) * min(1.0, hp / 0.5);
 }
 float over(float d) { return clamp(d / slope(d) + 0.5, 0.0, 1.0); }
+/** To the edge of the shallows. The last channel is the meadow's up to the shore, so there it is made up. */
+float shoalOf(vec4 f) { return f.r < 3.0 ? f.r - ${SHELF}.0 : f.a; }
+/** Sand: grains strewn at random, one to a cell, in as many cells as there is sand for. */
+float grains(vec2 w, float cell, float sand) {
+  vec2 q = w / cell, id = floor(q);
+  vec4 h = tex(uNoise, (id * vec2(61.0, 23.0) + 0.5) / 256.0);
+  vec4 k = tex(uNoise, (id.yx * vec2(47.0, 91.0) + 7.5) / 256.0);
+  float d = length(q - id - 0.25 - 0.5 * vec2(h.a, k.a)) * cell;
+  return clamp((0.75 - d) / pxw + 0.5, 0.0, 1.0) * step(tex(uNoise, (id * vec2(13.0, 57.0) + 3.5) / 256.0).a, sand);
+}
 
 void main() {
   vec2 w = (vCss - uView.yz) / uView.x;
@@ -51,8 +61,9 @@ void main() {
   float outside = length(w - inside);
   // Beyond the neat line the coast wanders on, so a wide window never shows a bar.
   vec2 at = inside + (tex(uNoise, w / 420.0).rg - 0.5) * min(outside, 60.0) * 0.75;
-  vec4 f = tex(uField, clamp(at, vec2(1.0), WORLD - 1.0) / WORLD);
-  float land = f.r, ridge = f.g, reef = f.b, meadow = f.a;
+  vec4 f = field4(at);
+  // But only the land does. The shallows and the rocks end soon after the line, or they would run on down the page.
+  float land = f.r, ridge = f.g, reef = f.b + outside * 2.0, meadow = f.a;
 
   vec4 nz = tex(uNoise, w / 512.0);
   vec4 nf = tex(uNoise, w / 150.0);
@@ -63,22 +74,33 @@ void main() {
   float pen = smoothstep(0.42, 0.62, m);
 
   // ── Water ──
-  float off = min(land, reef + 3.0);
+  // The deeper, the darker. The edge of the shallows is drawn just where the rule has it. Rocks stand up out of deep water and tint nothing.
+  float shoal = shoalOf(f) + outside * 2.0;
   // Averaged a little, or the middle of every channel would show as a crease.
-  float round4 = off;
+  float round4 = shoal;
   if (uFine > 0.5) {
-    vec3 n1 = field3(at + vec2(34.0, 0.0)), n2 = field3(at - vec2(34.0, 0.0));
-    vec3 n3 = field3(at + vec2(0.0, 34.0)), n4 = field3(at - vec2(0.0, 34.0));
-    round4 = (min(n1.r, n1.b) + min(n2.r, n2.b) + min(n3.r, n3.b) + min(n4.r, n4.b)) * 0.25;
+    round4 = (shoalOf(field4(at + vec2(34.0, 0.0))) + shoalOf(field4(at - vec2(34.0, 0.0)))
+      + shoalOf(field4(at + vec2(0.0, 34.0))) + shoalOf(field4(at - vec2(0.0, 34.0)))) * 0.25 + outside * 2.0;
   }
-  float bed = mix(off, round4, 0.85 * smoothstep(20.0, 60.0, off)) + (nz.r - 0.5) * 46.0 * smoothstep(4.0, 60.0, off);
-  float c1 = bed - 17.0 - nf.g * 9.0, c2 = bed - 62.0, c3 = bed - 128.0;
+  float bed = mix(shoal, round4, 0.85 * smoothstep(10.0, 50.0, shoal)) + (nz.r - 0.5) * 46.0 * smoothstep(10.0, 60.0, shoal);
+  float c1 = shoal + 30.0 + nf.g * 12.0, c2 = shoal, c3 = bed - 74.0;
   float a1 = over(c1), a2 = over(c2), a3 = over(c3);
-  vec3 dWater = mix(mix(hex(0xB4D7DF), hex(0xD2E6E8), a1), hex(0xE1EDEC), a2);
-  dWater = mix(dWater, hex(0xEAF1EF), a3);
-  vec3 nWater = mix(mix(hex(0x1D4A54), hex(0x173E4A), a1), hex(0x143945), a2);
+  vec3 dWater = mix(mix(hex(0xF1F2E4), hex(0xE3EEE8), a1), hex(0xBBDAE0), a2);
+  dWater = mix(dWater, hex(0xA9CFD9), a3);
+  // Under a beam it is the light that tells, so there the deep is hardly tinted.
+  dWater = mix(dWater, mix(mix(hex(0xFAF8EA), hex(0xF3F5EA), a1), mix(hex(0xDCE9E6), hex(0xD5E5E4), a3), a2), lit * (1.0 - day));
+  vec3 nWater = mix(mix(hex(0x1D4A54), hex(0x1A4450), a1), hex(0x143945), a2);
   nWater = mix(nWater, hex(0x123440), a3);
-  float contour = max(line(c1, 0.5), max(line(c2, 0.5) * 0.8, line(c3, 0.5) * 0.55));
+  float edge = line(c2, 0.7);
+  float contour = max(edge, max(line(c1, 0.5) * 0.45, line(c3, 0.5) * 0.5));
+  float sand = uFine > 0.5 && shoal < 0.0 ? grains(w, 7.0, 0.5 * smoothstep(0.0, -30.0, shoal)) : 0.0;
+
+  // With a buoy in hand the shallows come forward and the deep draws back.
+  float moor = uMoor * (1.0 - a2), rest = uMoor * a2;
+  dWater = mix(dWater, mix(hex(0xFBF6DF), hex(0xF6F3DC), a1), moor);
+  dWater = mix(dWater, hex(0x8FBCC9), rest * 0.75);
+  edge = max(edge, line(c2, 1.1) * uMoor);
+  contour = max(edge, contour * (1.0 - rest * 0.6));
 
   // ── Shore ──
   float shore = min(land - 3.0 - nf.r * 11.0, reef);
@@ -124,7 +146,7 @@ void main() {
   vec4 h = tex(uNoise, (id * vec2(37.0, 17.0) + 0.5) / 256.0);
   vec2 local = (g - id - 0.5) * vec2(112.0, 62.0) - (h.rg - 0.5) * vec2(40.0, 32.0);
   vec2 centre = w - along * local.x - across * local.y;
-  vec3 ground = field3(centre);
+  vec4 ground = field4(centre);
   float len = clamp(uTide.z * 1.5, 5.0, 38.0);
   float shaft = length(vec2(max(abs(local.x) - len, 0.0), local.y));
   vec2 b = local - vec2(len, 0.0);
@@ -133,7 +155,7 @@ void main() {
   float tick = clamp((0.42 + uTide.z * 0.017 - min(shaft, barb)) / pxw + 0.5, 0.0, 1.0);
   tick *= smoothstep(10.0, 26.0, min(ground.r, ground.b)) * step(0.01, uTide.z) * sea;
   // A stroke wears thin toward its tail, so it reads as moving even in a still.
-  tick *= 0.35 + 0.65 * smoothstep(-len, len, local.x);
+  tick *= (0.35 + 0.65 * smoothstep(-len, len, local.x)) * (1.0 - 0.5 * rest);
 
   // ── Moonless shimmer: engraved ripples, only where there is light to catch ──
   float rip = sin(w.y * 0.62 + nz.b * 26.0 + sin(w.x * 0.031 + uAir.x * 0.7) * 1.6 + uAir.x * 0.5);
@@ -144,7 +166,9 @@ void main() {
   vec3 type = tex(uType, vUv).rgb;
   float clearing = 1.0 - type.g * 0.85;
   float coast = line(land, 1.25);
-  dCol = mix(dCol, hex(0x6E9AA6), contour * sea * 0.75 * clearing);
+  dCol = mix(dCol, hex(0x7C8F7E), sand * sea * 0.6 * clearing);
+  nCol = mix(nCol, hex(0x4F7F86), sand * sea * 0.35 * clearing);
+  dCol = mix(dCol, mix(hex(0x5F8F9D), hex(0x2F6C80), edge * uMoor), contour * sea * 0.85 * clearing);
   nCol = mix(nCol, hex(0x3A6B76), contour * sea * 0.62 * clearing);
   dCol = mix(dCol, hex(0x5F7D5C), shoreLine * 0.8);
   nCol = mix(nCol, hex(0x4F8478), shoreLine * 0.6);

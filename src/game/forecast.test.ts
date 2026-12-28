@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Building, ShipKind } from './types';
 import { PERIOD } from './tuning';
-import { forecastNight, isSettled } from './forecast';
+import { forecastNight, isSettled, unchartedLanes } from './forecast';
 import { CAMPAIGN } from './maps';
 import { beginDay, lightLamps, newSession, place, rehearse, resumeSession, retryNight, saveSession, type Session } from './session';
 import { buildWorld } from './world';
@@ -126,6 +126,16 @@ describe('uncharted water', () => {
     expect(retryNight(s).forecast.uncharted).toEqual([1]);
     // Whoever asks for the truth still gets it.
     expect(forecastNight(s.world, [], s.def, s.rules).lanes.map((l) => l.lane)).toEqual([0, 1]);
+  });
+
+  it('is what the rules say it is: lanes that open later, every lane not sailed yet, or all of them every night', () => {
+    /** So many ships down each lane, night by night. A convoy of none is nobody sailing. */
+    const nights = [[2, 0, 1], [2, 3, 0], [1, 1, 1], [0, 1, 0, 4]].map((ships) => calm({ ships: ships.map((count, lane) => ({ lane, kind: 'sloop' as const, count })) }));
+    const lanes = (uncharted: 'none' | 'new' | 'unsailed' | 'all'): number[][] => nights.map((def, i) => unchartedLanes({ nights }, i, def, { uncharted }));
+    expect(lanes('none')).toEqual([[], [], [], []]);
+    expect(lanes('new')).toEqual([[], [1], [], [3]]);
+    expect(lanes('unsailed')).toEqual([[0, 2], [1], [], [3]]);
+    expect(lanes('all')).toEqual([[0, 2], [0, 1], [0, 1, 2], [1, 3]]);
   });
 
   it('never lets the coast be called settled', () => {

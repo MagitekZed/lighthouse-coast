@@ -1,4 +1,4 @@
-// The four odd meetings between two coasts, cut on blocks of 800 by 240. A narrow sheet may
+// The odd meetings between two coasts, cut on blocks of 800 by 240. A narrow sheet may
 // crop them to their middle, so whatever matters stands between 130 and 670.
 import type { StopId } from '../../game/stops';
 
@@ -242,4 +242,226 @@ function rich(): string {
     + block(level(600, 100, 200, 84, 8, 240, 11, 4) + level(420, 190, 340, 12, 4, 240, 7, 8), SEA);
 }
 
-export const SCENES: Readonly<Record<StopId, string>> = { slack: slack(), quay: quay(), seed: seed(), rich: rich() };
+/** A ship's lantern standing on its foot at x, y. */
+const lit = (x: number, y: number, k: number): string => placed(x, y, `scale(${k})`, block('M-15 0L-13 -28L-19 -31L-11 -37L-6 -46L6 -46L11 -37L19 -31L13 -28L15 0Z', NIGHT) + block('M-10 -6L-9 -28L9 -28L10 -6Z', LAMP) + block('M-4 -6L-3 -26L3 -26L4 -6Z', HOT));
+
+function pilot(): string {
+  const [X, Y] = [216, 128];
+  const coat = knife('288 190 294 146 316 126 362 112 440 112 480 124 504 146 512 190', 2);
+  const beard = knife('355 60 362 74 382 80 418 80 438 74 446 60 452 88 446 116 432 136 418 142 402 158 388 144 370 138 354 116 348 88', 4);
+  const smoke = 'M556 66L566 50L560 36L572 22L566 8L574 -10L594 -10L584 8L590 24L576 38L580 52L564 68Z';
+  const rolls = run(12, (i) => {
+    const [x, y] = [606 + (i % 4) * 36, 32 + Math.floor(i / 4) * 40];
+    return wild(i + 2) < 0.22 ? '' : placed(x, y, `rotate(${Math.round(80 * wild(i))})`, block('M-13 -5L-5 -13L6 -13L13 -5L13 6L5 13L-6 13L-13 5Z', i % 3 ? PAPER : COLZA) + block('M-8 -3L-3 -8L4 -8L8 -3L8 4L3 8L-2 4L3 3L3 -2L-2 -3L-4 1L-8 3Z', NIGHT));
+  });
+  const sheet = knife('262 176 556 174 598 190 660 250 128 250 226 190', 6);
+  const lands = 'M250 190L286 184L300 189L290 197L300 204L276 212L262 206L244 210L232 203ZM404 181L440 180L462 186L450 192L460 199L432 203L414 196L396 193ZM500 199L532 194L560 201L570 212L546 217L530 212L512 216L496 208ZM392 216L426 213L446 221L440 231L410 233L388 227Z';
+  const track = [[384, 232, -170], [364, 228, -166], [466, 190, 22], [484, 199, 26], [580, 205, -24], [598, 197, -22], [484, 224, 172], [464, 227, 172]].map(([x, y, deg]) => cut(x!, y!, deg!, 17, 7)).join('');
+  return block('M0 0H800V240H0Z', NIGHT) + block(burst(X, Y, 0, 640, 22, 90, 6), DEEP) + block(burst(X, Y, 10, 380, 24, 58, 12) + knife('300 70 370 -10 520 -10 540 60 520 150 320 150', 3), MID) + block(burst(X, Y, 30, 250, 20, 11, 24), SEA)
+    // Every coast he has sailed, rolled up.
+    + block(knife('578 6 748 4 752 134 580 136', 3), NIGHT) + block('M584 50L748 48L748 53L584 55ZM584 90L748 88L748 93L584 95ZM584 130L750 128L750 135L584 137ZM580 6L587 6L588 136L581 136ZM744 4L751 4L752 134L745 134Z', RED) + rolls
+    + block('M0 172L800 168V240H0Z', RED) + block('M0 170L800 166L800 173L0 177Z', NIGHT) + block(cut(20, 200, 2, 180, 5) + cut(700, 190, 178, 90, 4) + cut(790, 218, 181, 130, 5) + cut(60, 226, 0, 60, 4), NIGHT)
+    + block(burst(X, Y, 20, 104, 28, 12, 8), LAMP)
+    + `<g transform="translate(-4 -2)">${block(coat, LAMP)}</g>` + block(coat, DEEP, round(5)) + block(teeth(506, 188, 480, 122, 8, 26, 3), NIGHT)
+    + block('M372 116L346 124L356 158L388 188L398 188ZM430 116L456 124L446 158L414 188L404 188Z', MID, round(4)) + block('M330 150L338 148L340 156L331 158ZM334 170L342 168L344 176L335 178ZM468 150L476 148L478 156L469 158ZM464 170L472 168L474 176L465 178Z', COLZA)
+    // His head, and all that beard.
+    + block('M358 44L354 74L372 92L430 92L446 74L442 44Z', PAPER, round(7)) + block('M352 56L344 58L343 72L352 78ZM448 56L456 58L457 72L448 78Z', PAPER, round(4))
+    + block(beard, PAPER, round(6)) + block(run(9, (i) => cut(364 + i * 9, 108 + 12 * Math.sin((i / 8) * Math.PI) - 6 * wild(i), 104 - i * 3.6, 18 + 16 * wild(i * 3) + 10 * Math.sin((i / 8) * Math.PI), 4.6)), MID)
+    + block('M386 95L400 91L414 95L410 106L400 109L390 106Z', NIGHT)
+    + block('M400 84L386 80L368 86L352 100L372 99L388 96L400 90L412 96L428 99L448 100L432 86L414 80Z', PAPER, round(4))
+    + block('M396 54L390 76L395 83L405 83L410 76L404 54Z', COLZA, round(3))
+    + block('M366 66L374 61L386 63L387 67L375 66L367 70ZM434 66L426 61L414 63L413 67L425 66L433 70Z', NIGHT) + block('M360 58L372 50L390 53L388 58L374 57ZM440 58L428 50L410 53L412 58L426 57Z', PAPER, round(3))
+    + block('M348 40L340 22L360 6L400 0L442 6L462 22L452 40Z', NIGHT) + block('M350 21L366 10L398 6L370 16L356 32Z', LAMP) + block('M348 34L452 34L450 46L350 46Z', RED) + block('M344 46L400 42L456 46L466 56L432 52L400 51L368 52L334 56Z', NIGHT) + block('M392 30L400 22L408 30L408 40L400 46L392 40Z', COLZA, round(3))
+    // One hand on the chart, the other busy with the story.
+    + block(sheet, PAPER, round(8)) + block(lands, MID) + block(track, RED) + block('M598 188L612 184L686 250L650 250L588 192Z', PAPER, round(6)) + block('M602 191L668 250L664 250L598 194Z', NIGHT)
+    + block('M296 142L276 158L262 180L278 196L322 204L334 188L306 176L322 160Z', DEEP, round(5)) + block('M320 206L326 186L334 188L328 208Z', RED, round(3)) + block('M328 190L346 188L362 194L390 199L390 204L368 204L374 209L360 214L342 213L326 206Z', PAPER, round(5)) + block('M348 200L366 204L348 204Z', NIGHT)
+    + block('M492 134L512 150L526 168L546 164L552 122L530 120L524 138L506 126Z', DEEP, round(5)) + block('M528 122L527 113L553 114L553 124Z', RED, round(3))
+    + block('M530 116L524 98L528 84L538 80L552 82L558 92L554 116Z', PAPER, round(5)) + block('M526 92L542 94L541 97L526 96ZM526 101L542 102L541 105L528 104Z', NIGHT)
+    + block('M550 90L520 78L496 70L494 74L518 84L546 98Z', NIGHT) + block('M544 70L568 70L566 92L556 100L546 94Z', RED, round(5)) + block('M546 70L552 64L562 64L566 70Z', LAMP) + block(smoke, SEA)
+    + lit(X, 172, 1.25);
+}
+
+function hull(): string {
+  const side = knife('172 34 188 40 206 58 250 78 302 92 356 100 350 116 372 124 356 140 380 150 358 166 376 178 352 192 366 208 290 210 244 202 212 180 190 138 176 88', 3);
+  // Where her planks are gone the ribs stand by themselves, and few of them whole.
+  const rib = (i: number): string => {
+    const x = 392 + i * 37;
+    const top = [92, 66, 0, 0, 60, 82, 104][i]!;
+    if (!top) return knife(`${x - 2} 212 ${x - 13} 186 ${x - 14} ${184 - i} ${x - 9} ${189 - i} ${x - 5} ${178 - i} ${x - 1} 190 ${x + 12} 212`, i);
+    const lean = 8 + i * 2.6;
+    return knife(`${x} 212 ${x - 13} 176 ${x - 10} 134 ${x + lean - 6} ${top + 6} ${x + lean + 2} ${top - 7} ${x + lean + 7} ${top + 8} ${x + 3} 136 ${x} 174 ${x + 14} 212`, i);
+  };
+  const far = run(8, (i) => knife(`${370 + i * 36} 200 ${386 + i * 36} 160 ${388 + i * 36} ${112 + 14 * wild(i)} ${395 + i * 36} ${110 + 14 * wild(i)} ${394 + i * 36} 162 ${380 + i * 36} 204`));
+  const cask = (x: number, y: number, turn: number, k: number): string => placed(x, y, `rotate(${turn}) scale(${k})`, block('M-26 -14L-12 -19L12 -19L26 -14L28 0L26 14L12 19L-12 19L-26 14L-28 0Z', RED, round(7)) + block('M-17 -18L-12 -19L-10 0L-12 19L-17 17L-15 0ZM17 -18L12 -19L14 0L12 19L17 17L20 0Z', NIGHT) + block('M-9 -14L10 -14L10 -10L-8 -10Z', COLZA));
+  const keeper = placed(692, 198, 'scale(1.2)', block('M-14 20L-12 -10L-6 -20L8 -20L14 -10L15 20L6 20L2 4L-3 20Z', DEEP, round(5)) + block('M-7 -19L-8 -33L0 -38L9 -33L8 -19Z', PAPER, round(4)) + block('M-11 -29L-7 -42L4 -46L13 -39L13 -29Z', RED, round(4)) + block('M-8 -12L-28 -14L-28 -6L-8 -2Z', DEEP, round(4)));
+  return block('M0 0H800V240H0Z', MID) + block('M0 0H800V10L560 22L330 8L110 26L0 16Z', DEEP) + block(level(0, 8, 800, 40, 7, 330, 9, 3), DEEP) + block(level(0, 36, 800, 54, 9, 300, 9, 15), SEA)
+    + block('M0 92L300 94L800 91V112H0Z', NIGHT) + block(level(0, 95, 800, 12, 7, 240, 3, 8), SEA) + block(level(0, 103, 800, 8, 5, 300, 6, 2), PAPER)
+    // The bar, and what water the tide has left on it.
+    + block(knife('-10 118 120 109 330 113 560 108 810 114 810 250 -10 250', 5), COLZA) + block(level(0, 124, 800, 110, 26, 90, 3.4, 9), NIGHT)
+    + block(knife('20 150 80 142 140 146 156 153 110 160 40 160', 2) + knife('676 140 742 133 800 138 800 152 730 150', 2) + knife('60 214 160 206 230 212 250 222 170 232 80 228', 6), NIGHT) + block(knife('32 151 80 145 132 149 142 153 108 157 46 157', 2) + knife('690 140 742 136 800 141 800 148 734 147', 2) + knife('76 215 160 209 222 214 236 221 170 228 90 225', 6), SEA)
+    + block(knife('196 198 260 190 650 194 700 206 640 222 520 226 300 224 220 214', 3), NIGHT)
+    + block(knife('330 98 420 114 520 118 600 108 652 90 652 130 636 176 612 206 340 210', 4), NIGHT) + block(far, DEEP)
+    // What is worth carrying off.
+    + block(knife('424 116 536 110 536 119 424 125', 2), RED, round(4)) + block('M478 118L486 118L486 128L478 128Z', RED) + placed(482, 124, 'scale(1.1)', block('M-7 0L7 0L13 8L17 28L25 38L-25 38L-17 28L-13 8Z', LAMP, round(5)) + block('M-5 38L5 38L3 46L-3 46Z', LAMP) + block('M-19 29L19 29L21 33L-21 33ZM-3 5L-8 9L-11 26L-7 26Z', NIGHT))
+    + block([0, 1, 2, 3, 4, 5, 6].map(rib).join(''), PAPER, round(6)) + block(run(7, (i) => cut(386 + i * 37, 200, -98, 50, 4)), MID)
+    + block(knife('612 74 666 52 676 56 672 118 656 172 634 208 616 208 626 176 612 158 630 132 616 112 628 94', 3), RED, round(8)) + block(cut(664, 88, 164, 44, 6) + cut(664, 122, 168, 34, 6) + cut(656, 158, 170, 30, 6), NIGHT)
+    + block(knife('200 204 330 208 640 206 640 218 330 222 214 216', 7), RED, round(6))
+    + block(side, RED, round(10)) + block([[190, 74, 350, 122, 9], [196, 104, 352, 142, 6], [204, 136, 360, 164, 6], [220, 168, 356, 186, 7]].map(([x, y, u, v, w]) => cut(x!, y!, (Math.atan2(v! - y!, u! - x!) * 180) / Math.PI, Math.hypot(u! - x!, v! - y!), w!)).join('') + 'M262 116L292 124L290 140L272 138L258 128ZM226 152L246 156L244 166L230 162Z', NIGHT)
+    + block('M160 24L176 20L190 42L186 90L198 138L220 182L250 206L230 208L202 184L180 140L170 90L172 48Z', NIGHT) + block(cut(180, 38, -152, 96, 9), NIGHT)
+    // A stump of mast, and the last of a sail.
+    + block('M296 96L286 20L298 14L302 22L310 18L316 100Z', NIGHT) + block('M244 34L352 22L353 29L245 41Z', NIGHT) + block('M302 30L348 25L342 48L334 42L330 66L320 52L312 74L306 54Z', PAPER, round(5))
+    + cask(560, 208, 12, 0.94) + cask(322, 210, -5, 0.94) + placed(-34, 0, '', block('M412 212L430 208L474 208L492 212L476 218L426 218Z', NIGHT) + block('M424 212L427 186L434 168L450 161L466 168L473 186L476 212Z', SEA, round(7)) + block('M436 168L464 168L467 173L433 173ZM431 178L469 178L470 182L430 182ZM426 200L474 200L475 204L426 204Z', NIGHT) + block('M438 186L462 186L464 196L436 196Z', HOT, round(4)) + block('M440 167L450 163L455 165L444 169ZM429 191L434 186L433 199L428 199Z', PAPER))
+    + block(burst(656, 196, 12, 46, 16, 9, 5), LAMP) + lit(656, 214, 0.72) + keeper;
+}
+
+function chandler(): string {
+  const kinds = [
+    ['M-13 0L-11 -25L-17 -28L-9 -34L-5 -42L5 -42L9 -34L17 -28L11 -25L13 0Z', 'M-8 -5L-7 -25L7 -25L8 -5Z'],
+    ['M-12 0L-10 -6L-18 -14L-18 -26L-9 -36L-5 -42L5 -42L9 -36L18 -26L18 -14L10 -6L12 0Z', 'M-6 -7L-13 -15L-13 -25L-6 -32L6 -32L13 -25L13 -15L6 -7Z'],
+    ['M-10 0L-10 -40L-14 -43L-6 -50L6 -50L14 -43L10 -40L10 0Z', 'M-6 -5L-6 -39L6 -39L6 -5Z'],
+  ] as const;
+  const one = (x: number, y: number, k: number, kind: number, on: boolean): string => (on ? block(burst(x, y - 20 * k, 14 * k, 46 * k, 11, 10 * k, x), LAMP) : '')
+    + placed(x, y, `scale(${k})`, block(kinds[kind]![0], on ? NIGHT : MID, on ? '' : round(4)) + block(kinds[kind]![1], on ? LAMP : DEEP) + (on ? block('M-3 -8L-2 -24L2 -24L3 -8Z', HOT) : block('M-5 -12L3 -26L6 -26L-3 -10Z', SEA)));
+  const hung = [[40, 0.9, 0, 1], [96, 1, 1, 1], [150, 0.8, 2, 0], [206, 1.1, 0, 1], [268, 0.9, 1, 1], [532, 0.95, 0, 1], [594, 1.05, 2, 1], [650, 0.85, 1, 0], [706, 1, 0, 1], [762, 0.9, 1, 1]] as const;
+  const stood = [[28, 1, 1, 0], [84, 1, 0, 1], [140, 1.05, 1, 1], [196, 0.95, 2, 0], [618, 0.95, 0, 0], [666, 1.05, 0, 1], [724, 1, 2, 1], [778, 0.9, 1, 0]] as const;
+  const spec = 'M-12 -5L-5 -11L5 -11L12 -5L12 5L5 11L-5 11L-12 5Z';
+  return block('M0 0H800V240H0Z', NIGHT) + block(burst(400, 100, 0, 560, 30, 60, 5), DEEP) + block(burst(400, 90, 30, 250, 26, 34, 14), MID)
+    + hung.map(([x, k, kind, on], i) => block(`M${x - 1.5} 0L${x + 1.5} 0L${x + 1.5} 20L${x - 1.5} 20Z`, COLZA) + one(x, 58 + (i % 3) * 7, k, kind, on === 1)).join('')
+    + block('M0 154L284 151L284 160L0 163ZM516 151L800 154L800 163L516 160Z', RED, round(6))
+    + stood.map(([x, k, kind, on]) => one(x, 151, k, kind, on === 1)).join('')
+    // The man himself, with a lantern in one hand and what he would give for yours in the other.
+    + block(knife('330 206 324 150 344 124 380 112 420 112 456 124 476 150 470 206'), PAPER, round(8)) + block('M362 118L380 112L420 112L438 118L446 206L354 206Z', RED, round(5)) + block('M388 112L400 136L412 112Z', PAPER) + block('M397 136L403 136L404 206L396 206Z', NIGHT) + block('M408 146L414 146L414 152L408 152ZM408 164L414 164L414 170L408 170Z', COLZA)
+    + block('M362 60L368 32L384 20L416 20L432 32L438 60L434 90L416 112L400 118L384 112L366 90Z', PAPER, round(8)) + block('M362 70L352 64L350 48L358 36L368 34L366 52ZM438 70L448 64L450 48L442 36L432 34L434 52Z', SEA, round(4))
+    + placed(384, 62, '', block(spec, NIGHT) + block('M-8 -3L-3 -7L4 -7L8 -3L8 4L3 7L-4 7L-8 3Z', LAMP) + block('M-6 -1L-1 -6L2 -6L-5 3Z', HOT)) + placed(416, 62, '', block(spec, NIGHT) + block('M-8 -3L-3 -7L4 -7L8 -3L8 4L3 7L-4 7L-8 3Z', LAMP) + block('M-6 -1L-1 -6L2 -6L-5 3Z', HOT)) + block('M394 60L406 60L406 63L394 63ZM370 48L380 44L394 47L393 51L380 49ZM430 48L420 44L406 47L407 51L420 49ZM384 26L402 24L396 28ZM382 34L410 31L400 36Z', NIGHT)
+    + block('M396 64L392 80L400 85L408 80L404 64Z', PAPER, round(3)) + block('M400 88L386 84L370 92L358 84L362 98L378 102L400 95L422 102L438 98L442 84L430 92L414 84Z', NIGHT) + block('M388 101L412 101L406 107L394 107Z', RED)
+    + block(burst(262, 128, 24, 92, 24, 12, 3), LAMP)
+    + block('M340 128L322 152L304 172L276 170L276 186L312 192L346 168Z', PAPER, round(6)) + block('M460 128L478 152L496 172L524 172L524 188L488 192L454 168Z', PAPER, round(6)) + block(cut(332, 150, 128, 30, 5) + cut(468, 150, 52, 30, 5), MID)
+    + block('M0 194L800 192V240H0Z', RED) + block('M0 190L800 187L800 197L0 200Z', COLZA, round(6)) + block(run(9, (i) => cut(30 + i * 94, 204, 90 + 3 * wild(i), 40, 4)), NIGHT)
+    + placed(262, 164, 'scale(1.35)', block('M-15 0L-13 -28L-19 -31L-11 -37L-6 -46L6 -46L11 -37L19 -31L13 -28L15 0Z', NIGHT) + block('M-10 -6L-9 -28L9 -28L10 -6Z', LAMP) + block('M-4 -6L-3 -26L3 -26L4 -6Z', HOT))
+    + block('M282 164L262 164L240 166L236 172L250 176L256 182L282 186Z', PAPER, round(5)) + block('M518 170L536 170L550 176L566 174L570 180L552 188L520 188Z', PAPER, round(5))
+    + [[552, 172], [549, 165], [554, 158], [550, 151]].map(([x, y]) => block(`M${x! - 17} ${y}L${x! - 12} ${y! - 5}L${x! + 12} ${y! - 5}L${x! + 17} ${y}L${x! + 12} ${y! + 5}L${x! - 12} ${y! + 5}Z`, COLZA, round(5))).join('');
+}
+
+function yard(): string {
+  // Seen a little from ahead: the near side of each frame bows one way, and the far side the other.
+  const frame = (i: number): readonly [number, number, number, number] => {
+    const t = i / 8;
+    return [214 + i * 35, 192 + t * 10, 20 + 22 * Math.sin((0.2 + 0.8 * t) * Math.PI * 0.62), 140 - 34 * Math.sin(t * Math.PI) + 4 * wild(i)];
+  };
+  const arm = (i: number, way: number, w: number): string => {
+    const [x, y, wide, high] = frame(i);
+    const at = (u: number, v: number, off: number): string => `${r(x + way * u * wide + off)} ${r(y - v * high)}`;
+    const [out, back] = [[[0, 0], [0.7, 0.16], [1, 0.42], [1, 0.74], [0.86, 1]], [[0.86, 1], [1, 0.74], [1, 0.42], [0.62, 0.2], [0, 0]]];
+    return `M${out!.map(([u, v]) => at(u!, v!, -w / 2)).join('L')}L${back!.map(([u, v]) => at(u!, v!, w / 2)).join('L')}Z`;
+  };
+  const nine = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+  const skin = (lo: number, hi: number): string => {
+    const at = (i: number, v: number): string => { const [x, y, wide, high] = frame(i); return `${r(x - wide * (v < 0.4 ? 0.25 + v * 1.9 : 1) - 3)} ${r(y - v * high)}`; };
+    return `M${nine.map((i) => at(i, lo)).join('L')}L${[...nine].reverse().map((i) => at(i, hi)).join('L')}Z`;
+  };
+  const caps = nine.map((i) => { const [x, y, wide, high] = frame(i); return [x - wide * 0.86, x + wide * 0.86].map((a) => `M${r(a - 8)} ${r(y - high + 3)}L${r(a - 5)} ${r(y - high - 5)}L${r(a + 4)} ${r(y - high - 6)}L${r(a + 8)} ${r(y - high + 2)}Z`).join(''); }).join('');
+  const prop = (x: number, y: number, u: number, v: number): string => { const n = 4.4; return `M${x - n} ${y}L${u - n} ${v}L${u + n} ${v}L${x + n} ${y}Z`; };
+  const flakes = run(46, (i) => { const [x, y, s] = [800 * wild(i * 7 + 1), 226 * wild(i * 3 + 2), 1.6 + 2 * wild(i)]; return `M${r(x - s)} ${r(y)}L${r(x)} ${r(y - s)}L${r(x + s)} ${r(y)}L${r(x)} ${r(y + s)}Z`; });
+  return block('M0 0H800V240H0Z', DEEP) + block(level(0, 6, 800, 60, 8, 330, 10, 4), NIGHT) + block(level(0, 70, 800, 70, 10, 280, 9, 11), MID)
+    + block(knife('-10 160 -10 132 60 118 120 128 190 112 280 126 420 116 540 128 640 112 720 122 810 108 810 160', 2), NIGHT) + block('M0 146L800 142V240H0Z', NIGHT) + block(level(0, 150, 260, 36, 7, 130, 5, 6), MID)
+    // Snow over everything, and the ways running down through it to the water.
+    + block(knife('150 206 240 180 420 166 560 160 810 156 810 250 60 250', 4), PAPER) + block(level(300, 176, 520, 58, 9, 120, 4, 7), SEA)
+    + block(knife('70 226 200 204 560 210 640 206 646 216 560 222 210 218 84 240', 2), NIGHT) + block(run(9, (i) => `M${196 + i * 48} 206L${206 + i * 48} 206L${200 + i * 48} 224L${188 + i * 48} 224Z`), NIGHT)
+    // The shed. There is still somebody in.
+    + block(knife('566 176 566 104 694 100 694 176', 2), RED, round(8)) + block(run(5, (i) => `M${588 + i * 22} 104L${591 + i * 22} 104L${591 + i * 22} 174L${588 + i * 22} 174Z`), NIGHT) + block(burst(630, 136, 20, 54, 18, 9, 4), LAMP) + block('M612 118L648 117L648 154L612 154Z', LAMP, round(8)) + block('M627 118L632 118L632 154L627 154ZM612 133L648 133L648 137L612 137Z', NIGHT)
+    + block('M664 34L682 33L682 72L664 72Z', RED, round(6)) + block(knife('546 108 574 66 684 60 716 102 700 110 640 105 600 112', 3), PAPER, round(8)) + block('M660 38L662 28L684 27L687 37Z', PAPER) + block(cut(590, 80, 116, 26, 4) + cut(620, 76, 112, 32, 4) + cut(660, 74, 82, 30, 4), SEA) + block('M676 24L684 8L678 -10L700 -10L694 10L686 26Z', MID)
+    // Shores, frames, and as far as the planks had got.
+    + block(prop(160, 214, 200, 110) + prop(196, 222, 236, 122) + prop(250, 226, 286, 128), COLZA, round(5))
+    + block(nine.map((i) => arm(i, 1, 9)).join(''), NIGHT) + block(nine.map((i) => arm(i, 1, 4)).join(''), MID)
+    + nine.map((i) => block(arm(i, -1, 11), COLZA, round(6))).join('') + block(caps, PAPER)
+    + block(skin(0.02, 0.18) + skin(0.21, 0.36) + skin(0.39, 0.52), RED, round(4)) + block(knife('180 188 214 196 520 206 560 200 560 212 510 216 210 208', 2), RED, round(6))
+    + block('M184 196L166 160L156 110L152 40L160 28L170 38L172 104L184 154L204 192Z', RED, round(7)) + block('M150 40L154 24L168 24L173 38Z', PAPER)
+    + block(prop(330, 232, 352, 138) + prop(420, 232, 436, 136) + prop(492, 230, 506, 140), COLZA, round(6))
+    + block('M500 210L532 164L536 60L550 56L558 66L556 170L536 214Z', RED, round(7)) + block('M533 62L536 50L552 48L560 64Z', PAPER)
+    // A saw, left on its horse.
+    + block('M590 222L604 190L612 190L600 222ZM628 222L616 190L624 190L640 222ZM658 220L670 188L678 188L668 220ZM696 220L682 188L690 188L706 220ZM592 186L702 182L702 191L592 195Z', NIGHT) + block('M590 187L600 180L640 181L700 176L705 182L592 188Z', PAPER) + block('M602 168L676 146L684 170L678 169L676 175L670 172L667 178L661 174L658 180L652 176L649 182L643 178L640 184L634 180L631 186L625 182L622 187Z', SEA, round(4)) + block('M674 144L688 134L706 134L716 144L714 160L700 172L684 172ZM688 146L690 160L698 160L704 152L701 145Z', COLZA, `${round(5)} fill-rule="evenodd"`)
+    + block(flakes, PAPER);
+}
+
+function waiting(): string {
+  /** A sail rolled up tight along its yard, and tied. */
+  const furled = (m: number, y: number, w: number): readonly [string, string, string] => {
+    const n = Math.round(w / 11);
+    const at = (i: number): number => m - w / 2 + (w * i) / n;
+    return [`M${r(m - w / 2 - 9)} ${y - 1}L${m} ${y - 4}L${r(m + w / 2 + 9)} ${y - 2}L${r(m + w / 2 + 9)} ${y + 2}L${r(m - w / 2 - 9)} ${y + 3}Z`,
+      `M${r(at(0))} ${y + 1}L${r(at(n))} ${y}L${run(n, (i) => `${r(at(n - i - 0.5))} ${r(y + 9 + 2 * wild(i + m))}L${r(at(n - i - 1))} ${y + 7}L`)}${r(at(0))} ${y + 2}Z`,
+      run(n - 1, (i) => `M${r(at(i + 1) - 1.6)} ${y - 1}L${r(at(i + 1) + 1.6)} ${y - 1}L${r(at(i + 1) + 1)} ${y + 10}L${r(at(i + 1) - 1)} ${y + 10}Z`)];
+  };
+  /** A ship lying to her anchor, seen from the side with her bow to the left. */
+  const ship = (x: number, y: number, k: number, trim: string): string => {
+    const masts = [[-60, 118, 52], [6, 136, 60], [68, 108, 46]] as const;
+    const yards = masts.flatMap(([m, h, w]) => [furled(m, -h + 14, w), furled(m, -h + 48, w * 1.3)]);
+    return placed(x, y, `scale(${k})`, block(masts.map(([m, h]) => `M${m - 4} -20L${m - 2.4} ${-h - 10}L${m + 2.4} ${-h - 10}L${m + 4} -20ZM${m} ${-h + 4}L${m + 27} -24L${m + 30} -24L${m + 2} ${-h + 4}ZM${m} ${-h + 44}L${m - 24} -28L${m - 21} -28L${m + 2} ${-h + 48}Z`).join('') + 'M-182 -66L-104 -36L-104 -26L-183 -61ZM-180 -64L-62 -116L-62 -113L-176 -62ZM-142 -48L-61 -80L-61 -77L-138 -46Z', NIGHT)
+      + block(yards.map((f) => f[0]).join(''), NIGHT) + block(yards.map((f) => f[1]).join(''), PAPER, round(5)) + block(yards.map((f) => f[2]).join(''), NIGHT)
+      + block('M-118 -42L-98 -38L-54 -28L40 -26L74 -30L80 -46L122 -52L118 -18L106 18L-84 18L-103 -4Z', NIGHT) + block('M-108 -26L-52 -15L40 -13L115 -28L112 -19L40 -3L-54 -5L-104 -15Z', trim)
+      + (k > 0.6 ? block('M86 -42L95 -43L94 -34L85 -33ZM100 -44L110 -45L109 -36L99 -35Z', HOT) : ''));
+  };
+  const cable = (x: number, y: number, u: number, v: number, w: number): string => `M${x} ${y}L${u} ${v}L${u + w * 1.4} ${v}L${x + w} ${y + 2}Z`;
+  return block('M0 0H800V240H0Z', COLZA) + block(burst(302, 160, 40, 560, 30, 44, 5, 180, 360), LAMP)
+    + block('M0 0H800V8L620 20L420 10L250 24L90 14L0 24Z', NIGHT) + block(level(0, 6, 800, 34, 7, 300, 8, 2), NIGHT) + block(level(0, 36, 800, 104, 11, 240, 8, 13), RED)
+    + block('M256 166L259 138L275 118L296 110L318 112L336 124L347 142L349 166Z', HOT)
+    + block(knife('-10 168 -10 146 60 134 120 148 176 150 214 168', 3) + knife('590 168 640 148 710 138 752 146 810 128 810 168', 3), RED)
+    + ship(196, 162, 0.3, RED) + ship(690, 162, 0.44, RED)
+    + block('M0 166L800 164V240H0Z', DEEP) + block(level(0, 172, 800, 66, 15, 190, 5, 5), NIGHT) + block(level(254, 169, 96, 66, 15, 84, 5, 7), LAMP) + block(level(0, 178, 800, 60, 9, 120, 3, 21), SEA)
+    + ship(212, 184, 0.62, COLZA) + ship(482, 194, 1.12, RED)
+    + block(cable(143, 178, 104, 208, 2.6) + cable(366, 186, 304, 233, 4), PAPER, round(4))
+    // One of them has found something to do meanwhile.
+    + block('M582 142L648 118L649 120L584 146ZM647 119L649 119L649 206L647 206Z', NIGHT) + placed(118, 24, 'scale(.8 .84)', block('M572 142L574 130L584 128L592 134L592 144L580 152Z', MID, round(4)) + block('M576 130L574 119L579 114L588 114L591 121L588 130Z', PAPER, round(3)) + block('M571 121L574 112L583 107L592 112L595 119L583 120Z', RED, round(3)))
+    + block(level(120, 194, 180, 8, 4, 130, 4, 3) + level(360, 215, 250, 10, 5, 190, 5, 4), NIGHT)
+    // The post that shows how far the water has still to come.
+    + block('M680 250L681 92L688 82L706 82L713 92L714 250Z', PAPER, round(8)) + block(run(6, (i) => `M681 ${100 + i * 26}L713 ${99 + i * 26}L713 ${111 + i * 26}L681 ${112 + i * 26}Z`), RED) + block('M680 164L714 163L714 214L680 214Z', NIGHT) + block('M686 166L708 165L708 175L686 176ZM686 190L708 189L708 200L686 201Z', MID) + block('M660 214L686 209L722 209L744 215L712 221L676 220Z', SEA) + block('M676 222L718 221L716 240L678 240Z', DEEP);
+}
+
+function anchorage(): string {
+  const [X, Y] = [402, 178];
+  /** A ship's bows, seen from the water under them. */
+  const bows = (x: number, y: number, k: number, side: string, trim: string, sails: string, near = false): string => {
+    const head = (a: number): string => placed(a, -66 + Math.abs(a) * 0.14, '', block('M-5 8L-6 -5L-2 -10L4 -9L6 -4L5 8Z', PAPER, round(4)) + block('M-7 -4L-5 -11L1 -14L7 -10L8 -4Z', a % 3 ? MID : COLZA, round(3)));
+    return placed(x, y, `scale(${k})`, block('M-4 -50L-3 -190L3 -190L4 -50ZM-62 -100L0 -106L62 -100L62 -95L0 -99L-62 -95ZM-50 -144L0 -149L50 -144L50 -140L0 -143L-50 -140ZM-58 -50L-4 -128L-2 -126L-50 -48ZM58 -50L4 -128L2 -126L50 -48Z', NIGHT)
+      + block('M-56 -98L0 -103L56 -98L50 -87L38 -92L24 -86L10 -92L-4 -86L-20 -92L-34 -86L-48 -90ZM-44 -142L0 -146L44 -142L38 -133L24 -137L10 -132L-6 -137L-22 -132L-36 -136Z', sails, round(4))
+      + (near ? [-45, -25, 22, 39, 57].map(head).join('') : '')
+      + block('M-72 -50L-40 -57L0 -62L40 -57L72 -50L68 -18L50 26L22 64L-22 64L-50 26L-68 -18Z', side, round(8))
+      + block('M-70 -40L-40 -46L0 -51L40 -46L70 -40L69 -31L0 -41L-69 -31Z', trim) + block('M-65 -12L-34 -20L0 -24L34 -20L65 -12L62 -6L0 -17L-62 -6ZM-52 20L0 8L52 20L48 27L0 15L-48 27Z', NIGHT) + (near ? block(teeth(72, -48, 24, 64, 9, 26, x), NIGHT) : '')
+      + block('M-34 -36L-22 -38L-22 -28L-34 -26ZM34 -36L22 -38L22 -28L34 -26Z', NIGHT) + block('M-30 -28L-27 -28L-32 64L-38 64Z', NIGHT)
+      + block('M-7 -66L7 -66L5 64L-5 64Z', NIGHT) + block('M-6 -46L-5 -84L5 -84L6 -46Z', trim, round(5)) + block('M-9 -86L-4 -94L4 -94L9 -86L5 -78L-5 -78Z', trim, round(5)) + block('M-4 -86L0 -90L4 -86L0 -82Z', NIGHT));
+  };
+  return block('M0 0H800V240H0Z', NIGHT) + block(burst(X, Y, 0, 620, 30, 74, 9, 180, 360), DEEP) + block(burst(X, Y, 10, 270, 26, 40, 4, 180, 360), MID)
+    + [[58, 128, 0.62], [232, 124, 0.56], [318, 118, 0.5], [486, 118, 0.5], [574, 124, 0.56], [744, 128, 0.62]].map(([x, y, k]) => bows(x!, y!, k!, DEEP, NIGHT, MID)).join('')
+    + [[146, 146, 0.84], [404, 122, 0.72], [660, 146, 0.84]].map(([x, y, k]) => bows(x!, y!, k!, MID, DEEP, SEA)).join('')
+    + block('M0 176L800 174V240H0Z', NIGHT) + block(waves(186, 3, 18, 4), DEEP)
+    + bows(272, 154, 1.12, RED, COLZA, PAPER, true) + bows(538, 154, 1.12, SEA, PAPER, PAPER, true)
+    + block(level(200, 222, 400, 10, 6, 150, 5, 6), MID) + block(level(330, 208, 150, 30, 10, 100, 5, 3), LAMP)
+    // Somebody has come out to them with a light.
+    + block(burst(X, Y - 6, 18, 86, 26, 11, 7), LAMP) + block('M399 214L399 164L405 164L405 214Z', NIGHT)
+    + block('M424 218L422 200L430 190L444 187L456 192L462 204L462 218Z', MID, round(5)) + block('M432 188L431 176L437 170L447 170L452 177L450 188Z', PAPER, round(4)) + block('M426 180L430 168L441 162L452 166L456 179L442 182Z', RED, round(4))
+    + lit(X, Y + 14, 0.8) + block(knife('352 204 420 214 500 208 490 234 372 236'), RED, round(8)) + block(knife('360 212 420 221 496 216 494 221 420 227 364 218'), NIGHT);
+}
+
+function opposite(): string {
+  /** A light with its keeper out on the gallery, from the lantern down. */
+  const tower = (wall: string, band: string, glass: string, flame: string, coat: string): string => block('M-30 62L30 62L46 240L-46 240Z', wall, round(8)) + block('M-34 92L34 88L37 122L-38 128ZM-42 160L42 155L45 190L-46 196Z', band) + block('M29 60L36 60L52 240L22 240L16 60Z', NIGHT)
+    + block('M-24 34L-24 -20L24 -20L24 34Z', glass, round(8)) + block('M-10 30L-13 4L0 -16L13 4L10 30Z', flame) + block('M-11 -20L-7 -20L-7 34L-11 34ZM7 -20L11 -20L11 34L7 34Z', NIGHT) + block('M-33 -18L-22 -36L0 -50L22 -36L33 -18ZM-4 -48L-3 -62L3 -62L4 -48Z', band, round(7))
+    + block('M-56 46L82 46L82 54L36 58L28 68L-28 68L-36 58L-56 54Z', NIGHT) + block('M-54 24L80 24L80 27L-54 27ZM-54 24L-51 24L-51 48L-54 48ZM-36 24L-33 24L-33 48L-36 48ZM36 24L39 24L39 48L36 48ZM77 24L80 24L80 48L77 48Z', NIGHT)
+    + block('M46 48L44 14L50 2L60 -2L70 3L74 16L74 48Z', coat, round(5)) + block('M53 -2L51 -14L56 -20L66 -20L70 -13L68 -2Z', PAPER, round(4)) + block('M47 -11L51 -22L60 -28L70 -24L75 -11L62 -9Z', band, round(4)) + block('M66 6L82 -8L88 -28L96 -26L92 -4L76 18Z', coat, round(4)) + block('M87 -27L85 -36L88 -44L98 -44L100 -35L96 -25Z', PAPER, round(4));
+  const [X, Y, U, V] = [258, 92, 562, 98];
+  const stars = run(26, (i) => { const [x, y, s] = [800 * wild(i * 7 + 3), 96 * wild(i * 3 + 1), 1.6 + 1.7 * wild(i)]; return Math.abs(x - U) < 64 || Math.abs(x - X) < 120 ? '' : `M${r(x - s * 1.6)} ${r(y)}L${r(x)} ${r(y - s)}L${r(x + s * 1.6)} ${r(y)}L${r(x)} ${r(y + s)}Z`; });
+  return block('M0 0H800V240H0Z', NIGHT) + block(burst(X, Y, 0, 330, 26, 60, 3), DEEP) + block(burst(X, Y, 20, 190, 22, 30, 10), MID) + block(burst(U, V, 0, 170, 22, 30, 8), DEEP)
+    + block(stars, PAPER)
+    // It stands on nothing, and the water shows it all the same.
+    + block(burst(U, V, 8, 56, 24, 7, 12), HOT) + placed(U, V, 'scale(-.46 .46)', tower(SEA, MID, HOT, PAPER, MID)) + block('M0 146L800 144V240H0Z', NIGHT) + block('M300 145L800 143L800 145L520 147Z', MID)
+    + block(level(300, 154, 200, 80, 14, 130, 4, 6) + level(640, 154, 160, 80, 9, 130, 4, 3), DEEP) + block(level(326, 152, 84, 84, 13, 80, 5, 8), LAMP)
+    + block(level(U - 14, 152, 28, 84, 15, 62, 5, 5), HOT) + block(level(U - 26, 156, 52, 80, 9, 60, 3, 12), SEA)
+    + block(burst(X, Y, 26, 132, 30, 13, 5), LAMP)
+    + block(knife('50 250 84 216 150 196 200 186 322 190 352 212 394 226 406 250', 4), DEEP, round(8)) + block(teeth(394, 226, 322, 190, 7, 22, 2), NIGHT)
+    + placed(X, Y, '', tower(PAPER, RED, LAMP, HOT, MID));
+}
+
+export const SCENES: Readonly<Record<StopId, string>> = {
+  slack: slack(), quay: quay(), seed: seed(), rich: rich(), pilot: pilot(), hull: hull(), chandler: chandler(), yard: yard(),
+  waiting: waiting(), anchorage: anchorage(), opposite: opposite(),
+};

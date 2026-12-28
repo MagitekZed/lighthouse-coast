@@ -50,7 +50,7 @@ const inUse = (def: NightDef): Set<number> => new Set(def.ships.filter((c) => c.
 /** The lanes in use tonight that are uncharted. What counts is where ships have sailed: some lanes open without saying so. */
 export function unchartedLanes({ nights }: Pick<MapDef, 'nights'>, night: number, def: NightDef, { uncharted }: Pick<Rules, 'uncharted'>): number[] {
   if (uncharted === 'none' || (uncharted === 'new' && night === 0)) return [];
-  const sailed = new Set(uncharted === 'new' ? nights.slice(0, night).flatMap((n) => [...inUse(n)]) : []);
+  const sailed = new Set(uncharted !== 'all' ? nights.slice(0, night).flatMap((n) => [...inUse(n)]) : []);
   return [...inUse(def)].filter((lane) => !sailed.has(lane)).sort((a, b) => a - b);
 }
 

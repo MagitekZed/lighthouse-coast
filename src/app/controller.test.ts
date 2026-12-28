@@ -2,7 +2,7 @@
 // belongs to the campaign. No browser: the page is a handful of stubs.
 import { vi } from 'vitest';
 import { json } from '../game/testkit';
-import { place, saveSession, setFacing, takeBoon, type Session } from '../game/session';
+import { beginDay, lightLamps, place, saveSession, setFacing, takeBoon, type Session } from '../game/session';
 import type { GiftId } from '../game/gifts';
 import { CELL, COLS, ROWS, TAU } from '../game/tuning';
 import type { Building, Emitter } from '../game/types';
@@ -13,11 +13,11 @@ import { DEALS } from '../game/maps/deals';
 import { challengeId } from '../game/deal';
 import { Controller } from './controller';
 import type { Dresser } from './dresser';
-import { loadRun, openSlots } from './save';
+import { loadRun, openSlots, readRun } from './save';
 import { letterFor, pageFor } from './story';
-import { choicesOf, crewOf, legOf, newRun, saveRun } from '../game/run';
+import { aheadOf, answerStop, chooseCoast, choicesOf, crewOf, leaveCoast, legOf, newRun, saveRun, stepRun, type Run } from '../game/run';
 import { rng } from '../game/rng';
-import type { ChoiceId } from '../game/stops';
+import { STOP_IDS, type ChoiceId, type StopId } from '../game/stops';
 import type { IAudio, IRenderer, IUi } from './view';
 
 const disk = new Map<string, string>();
@@ -87,7 +87,7 @@ const choose = (c: Controller): void => {
 const key = (k: string, more: object = {}): void => page.get('keydown')!({ key: k, code: k === ' ' ? 'Space' : k, preventDefault: () => {}, ...more });
 const mouse = (type: string, x: number, y: number, more: object = {}): void =>
   chart.get(type)!({ pointerId: 1, pointerType: 'mouse', button: 0, clientX: x, clientY: y, preventDefault: () => {}, ...more });
-/** Take up the run, or begin one at this coast of its first two. */
+/** Take up the run, or begin one at this coast of its first three. */
 const begin = (c: Controller, i = 0): void => {
   c.actions.playRun();
   if (c.view.screen !== 'watch') return;
@@ -126,6 +126,141 @@ function keepCoast(c: Controller): void {
   }
 }
 
+describe('a run put away and taken up again', () => {
+  /** A coast that is kept with no ship at sea, a gift taken wherever one is held out. */
+  const keep = (r: Run, look: (r: Run) => void): void => {
+    const gift = (): void => { if (r.session.boons[0]) { look(r); takeBoon(r.session, r.session.boons[0]); } };
+    for (;;) {
+      gift();
+      look(r);
+      lightLamps(r.session);
+      r.session.night = { ...r.session.night!, arrivals: [] };
+      while (r.session.phase === 'dusk' || r.session.phase === 'night') stepRun(r, 1 / 20);
+      gift();
+      look(r);
+      if (r.session.phase === 'won') return;
+      beginDay(r.session);
+    }
+  };
+  const same = (r: Run): void => {
+    const saved = json(saveRun(r));
+    const again = readRun(json(saved));
+    expect(again, `${r.stage} ${r.session.phase} ${r.calls.join()} ${r.answers.map((a) => a.choice).join()}`).not.toBeNull();
+    expect(json(saveRun(again!))).toEqual(saved);
+    expect([again!.session.rules, again!.session.map, again!.session.forecast]).toEqual([r.session.rules, r.session.map, r.session.forecast]);
+  };
+  /** On the way to the second coast, by this stop. */
+  const at = (stop: StopId): Run => {
+    const drawn = newRun(11);
+    const r: Run = { ...drawn, ways: drawn.ways.map((places, leg) => places.map((p) => ({ ...p, roads: p.roads.map((x) => (leg === 0 ? { ...x, stop } : x)) }))) };
+    chooseCoast(r, 0);
+    keep(r, () => {});
+    leaveCoast(r);
+    chooseCoast(r, 0);
+    return r;
+  };
+
+  it('is the same at every stage of a whole run', () => {
+    const r = newRun(11);
+    const stages = new Set<string>();
+    const look = (x: Run): void => { stages.add(`${x.stage} ${x.session.phase}`); same(x); };
+    look(r);
+    for (;;) {
+      chooseCoast(r, aheadOf(r).length - 1);
+      look(r);
+      if (r.stage === 'stop') { answerStop(r, choicesOf(r).find((c) => c.refusal === null)!.choice); look(r); }
+      keep(r, look);
+      leaveCoast(r);
+      look(r);
+      if (r.stage === 'over') break;
+    }
+    expect([...stages].sort()).toEqual(['coast dawn', 'coast day', 'coast won', 'leaving won', 'over won', 'setting-out day', 'stop won']);
+    expect(r.calls).toHaveLength(3);
+  }, 60_000);
+
+  it('is the same at every stop, after every answer, and in the night that follows', () => {
+    for (const stop of STOP_IDS) {
+      const r = at(stop);
+      same(r);
+      const choices = json(choicesOf(r));
+      expect(choicesOf(readRun(json(saveRun(r)))!), stop).toEqual(choices);
+      for (const c of choices.filter((x) => x.refusal === null)) {
+        const there = readRun(json(saveRun(r)))!;
+        expect(answerStop(there, c.choice), c.choice).toBe(true);
+        same(there);
+        lightLamps(there.session);
+        for (let i = 0; i < 400; i++) stepRun(there, 1 / 20);
+        same(there);
+      }
+    }
+  }, 60_000);
+
+  it('is refused where the way, the stops or the answers are not what they were', () => {
+    const r = at('opposite');
+    answerStop(r, 'swap');
+    const good = json(saveRun(r));
+    expect(readRun(json(good))).not.toBeNull();
+    const elsewhere = STOP_IDS.find((s) => !r.ways[0]![0]!.roads.some((x) => x.stop === s))!;
+    const harms: Record<string, (d: ReturnType<typeof JSON.parse>) => void> = {
+      'a road that leads nowhere': (d) => { d.ways[1][2].roads[0].to = 9; },
+      'a road that leads back over the edge': (d) => { d.ways[1][2].roads[1].to = -1; },
+      'a road without an end': (d) => { delete d.ways[1][2].roads[0].to; },
+      'a place with no road on': (d) => { d.ways[1][2].roads = []; },
+      'a place whose roads are lost': (d) => { delete d.ways[2][0].roads; },
+      'a road beyond the last coast': (d) => { d.ways[3][0].roads = [{ to: 0, stop: 'quay' }]; },
+      'water nobody knows': (d) => { d.ways[2][0].water = 'mud'; },
+      'water by a name that every object has': (d) => { d.ways[2][0].water = 'toString'; },
+      'no water': (d) => { delete d.ways[1][3].water; },
+      'a stop nobody knows, on a road not taken': (d) => { d.ways[1][3].roads[0].stop = 'tavern'; },
+      'a call nobody knows': (d) => { d.calls = ['tavern']; },
+      'a call that no road there makes': (d) => { d.calls = [elsewhere]; d.answers[0].stop = elsewhere; },
+      'no calls': (d) => { d.calls = []; },
+      'a call too many': (d) => { d.calls.push('quay'); },
+      'calls that are lost': (d) => { delete d.calls; },
+      'an answer to another stop': (d) => { d.answers[0].stop = elsewhere; },
+      'a place that no road taken leads to': (d) => { d.path[1] = 3; },
+      'a gift sent that nobody knows': (d) => { d.answers[0].gives = 'anchor'; },
+      'a gift come back that nobody knows': (d) => { d.answers[0].takes = 'toString'; },
+      'a trade that nobody knows': (d) => { d.answers[0].learns = 'pirates'; },
+      'a gift in the books that nobody knows': (d) => { d.accounts[0].gifts = ['anchor']; },
+      'a leg short': (d) => { d.ways = d.ways.slice(0, 1); },
+    };
+    for (const [what, harm] of Object.entries(harms)) {
+      const d = json(good);
+      harm(d);
+      expect(readRun(d), what).toBeNull();
+    }
+  });
+});
+
+describe('a buoy in hand', () => {
+  it('goes to the shallow square beside the one pointed at, and only once', () => {
+    const c = visit();
+    c.actions.playMap(CAMPAIGN.find((m) => m.id === 'haar')!);
+    wait(c);
+    c.actions.putAway();
+    // On the sand off the Skerries, in a square whose middle is deep.
+    const at = [676, 596] as const;
+    expect(c.current.world.shallows.has(14 * COLS + 16)).toBe(false);
+    c.actions.chooseTool('buoy');
+    mouse('pointermove', ...at);
+    expect(c.view.ghost).toMatchObject({ kind: 'buoy', cell: { col: 17, row: 14 }, quote: { refusal: null } });
+    mouse('pointerdown', ...at);
+    mouse('pointerup', ...at);
+    expect(c.current.buildings.map((b) => [b.kind, b.cell])).toEqual([['buoy', { col: 17, row: 14 }]]);
+    // The second half of a double press finds that square taken, and looks for no other.
+    c.current.oil = 99;
+    mouse('pointerdown', ...at);
+    mouse('pointerup', ...at);
+    expect(c.current.buildings).toHaveLength(1);
+    expect(c.view.ghost?.quote.refusal).toBe('taken');
+    // A lighthouse is still judged by the square under the pointer.
+    c.actions.chooseTool('lamp');
+    mouse('pointermove', ...at);
+    expect(c.view.ghost).toMatchObject({ cell: { col: 16, row: 14 }, quote: { refusal: 'water' } });
+  });
+});
+
 describe('a run in the controller', () => {
   it('refuses a save whose damage would only show later', () => {
     const c = visit();
@@ -138,7 +273,7 @@ describe('a run in the controller', () => {
     c.actions.lightLamps();
     c.advance(20);
     page.get('pagehide')!({});
-    const slot = 'lighthouse-coast:4:run:4';
+    const slot = 'lighthouse-coast:4:run:5';
     const good = disk.get(slot)!;
     expect(kept()).not.toBeNull();
     const damage = (harm: (d: ReturnType<typeof JSON.parse>) => void): void => {
@@ -156,8 +291,17 @@ describe('a run in the controller', () => {
     damage((d) => { d.path[1] = 7; });
     damage((d) => { d.answers = []; });
     damage((d) => { d.answers[0].oil = null; });
+    for (const field of ['oil', 'sends', 'choice']) for (const bad of [undefined, 'length']) damage((d) => { d.answers[0][field] = bad; });
+    damage((d) => { d.answers[0].learns = 'pirates'; });
+    damage((d) => { Object.assign(d.answers[0], { gives: d.accounts[0].gifts[0], takes: d.accounts[0].gifts[0] }); });
+    for (const field of ['fields', 'carried']) for (const bad of [undefined, 'two']) damage((d) => { d.accounts[0][field] = bad; });
+    damage((d) => { delete d.seed; });
+    damage((d) => { delete d.ways[3][0].seed; });
+    damage((d) => { d.ways[1][1].roads[0].to = 'length'; });
+    for (const bad of [undefined, 'fast']) damage((d) => { d.ways[3][0].nights[1].currentSpeed = bad; });
+    damage((d) => { d.ways[3][0].nights[1].weather = 'snow'; });
     damage((d) => { delete d.woken; });
-    damage((d) => { d.ways[2][1].stop = 'tavern'; });
+    damage((d) => { d.ways[1][1].roads[0].stop = 'tavern'; });
     damage((d) => { d.ways[3][0].coast = 'atlantis'; });
     damage((d) => { d.ways[2][0].flip = 'sideways'; });
     damage((d) => { d.ways[3][0].leg = 0; });
@@ -166,12 +310,15 @@ describe('a run in the controller', () => {
     // With a Dream in hand the morning has to be one that can be woken to.
     const dreamt = JSON.parse(good);
     Object.assign(dreamt.answers[0], { stop: 'slack', choice: 'sleep' });
+    dreamt.calls = ['slack'];
+    dreamt.ways[0][dreamt.path[0]].roads.find((x: { to: number }) => x.to === dreamt.path[1]).stop = 'slack';
     disk.set(slot, JSON.stringify(dreamt));
     expect(kept()).not.toBeNull();
     damage((d) => { delete d.session.morning.buildings; });
     for (const field of ['oil', 'lives', 'nightIndex']) damage((d) => { d.session.morning[field] = null; });
-    damage((d) => { d.answers = dreamt.answers; d.session.morning.reports = [null]; });
-    damage((d) => { d.answers = dreamt.answers; d.session.morning.reports = [{ night: 0, home: 1 }]; });
+    const { ways, calls, answers } = dreamt;
+    damage((d) => { Object.assign(d, { ways, calls, answers }); d.session.morning.reports = [null]; });
+    damage((d) => { Object.assign(d, { ways, calls, answers }); d.session.morning.reports = [{ night: 0, home: 1 }]; });
     damage((d) => { d.accounts[0].crew = ['pirates']; });
     damage((d) => { d.stage = 'stop'; });
     damage((d) => { d.session.night.ships[0] = null; });
@@ -357,8 +504,9 @@ describe('a run in the controller', () => {
       wait(c);
       c.actions.sailOn();
       expect(run(c).stage).toBe('setting-out');
-      c.actions.chooseCoast(2);
+      c.actions.chooseCoast(3);
       expect(c.view.fork).toBeNull();
+      c.actions.chooseCoast(2);
       c.actions.chooseCoast(0);
       c.actions.chooseCoast(1);
       c.actions.sailOn();
@@ -380,7 +528,8 @@ describe('a run in the controller', () => {
       expect(c.view.fork).toBe(1);
       key('1');
       key('Enter');
-      expect(run(c)).toMatchObject({ stage: 'stop', path: [1, 0], leg: 0 });
+      const [road] = run(c).ways[0]![1]!.roads;
+      expect(run(c)).toMatchObject({ stage: 'stop', path: [1, road!.to], calls: [road!.stop], leg: 0 });
       expect(c.view).toMatchObject({ fork: null, answer: null, choosing: false });
       // The other half of a double press gives no answer.
       const choices = choicesOf(run(c));
@@ -411,7 +560,8 @@ describe('a run in the controller', () => {
       again.actions.sailOn();
       const third = visit();
       third.actions.resume();
-      expect(run(third)).toMatchObject({ stage: 'stop', path: [1, 1] });
+      const road = run(third).ways[0]![1]!.roads[1]!;
+      expect(run(third)).toMatchObject({ stage: 'stop', path: [1, road.to], calls: [road.stop] });
       expect(third.view.answer).toBeNull();
       wait(third);
       third.actions.chooseAnswer(choicesOf(run(third)).find((x) => x.refusal === null)!.choice);
@@ -420,7 +570,7 @@ describe('a run in the controller', () => {
       expect(kept()).toMatchObject({ stage: 'coast', leg: 1 });
     });
 
-    it('goes straight on where there is one road', () => {
+    it('asks for a road to the last coast too, where both lead to the same place by different stops', () => {
       const c = left();
       onward(c);
       for (let k = 0; k < 2; k++) {
@@ -431,19 +581,24 @@ describe('a run in the controller', () => {
       }
       c.actions.skipCount();
       wait(c);
-      expect(c.view.fork).toBe(0);
       c.actions.lookAhead();
+      expect([c.view.fork, run(c).stage]).toEqual([null, 'leaving']);
+      const [one, other] = aheadOf(run(c));
+      expect([one!.to, other!.to, one!.stop === other!.stop]).toEqual([0, 0, false]);
+      c.actions.chooseCoast(1);
+      wait(c);
+      c.actions.sailOn();
       expect(run(c)).toMatchObject({ stage: 'stop', leg: 2 });
-      expect(run(c).path).toHaveLength(4);
+      expect([run(c).path.length, run(c).calls[2]]).toEqual([4, other!.stop]);
     });
 
     /** On the second coast with a Dream in hand, and one lantern. */
     const asleep = (): Controller => {
       for (let seed = 1; ; seed++) {
         const r = newRun(seed);
-        const road = r.ways[1]!.findIndex((l) => l.stop === 'slack');
+        const road = r.ways[0]![0]!.roads.findIndex((x) => x.stop === 'slack');
         if (road < 0) continue;
-        disk.set('lighthouse-coast:4:run:4', JSON.stringify(saveRun(r)));
+        disk.set('lighthouse-coast:4:run:5', JSON.stringify(saveRun(r)));
         const c = visit();
         setOut(c);
         keepCoast(c);
@@ -1223,11 +1378,11 @@ describe('a run in the controller', () => {
       setOut(c);
       expect(progress().last).toBe('run');
       expect(disk.get(slot)).toBe(before);
-      const sailing = disk.get('lighthouse-coast:4:run:4');
+      const sailing = disk.get('lighthouse-coast:4:run:5');
       c.actions.playChallenge(second);
       expect(dealt(c)).toBe(seed);
       win(c);
-      expect(disk.get('lighthouse-coast:4:run:4')).toBe(sailing);
+      expect(disk.get('lighthouse-coast:4:run:5')).toBe(sailing);
       expect(c.view.run!.stage).toBe('coast');
     });
 
@@ -1283,12 +1438,12 @@ describe('a run in the controller', () => {
   it('starts clean from a damaged slot', () => {
     const c = visit();
     setOut(c);
-    const good = JSON.parse(disk.get('lighthouse-coast:4:run:4')!);
+    const good = JSON.parse(disk.get('lighthouse-coast:4:run:5')!);
     for (const bad of ['', '{', '5', '[]', '{}', 'null', JSON.stringify({ ...good, leg: 9 }), JSON.stringify({ ...good, accounts: 3 }),
       JSON.stringify({ ...good, session: { ...good.session, oil: null } }), JSON.stringify({ ...good, session: { ...good.session, phase: 'night', night: null } }),
       JSON.stringify({ ...good, ways: [] }), JSON.stringify({ ...good, session: null }),
       JSON.stringify({ ...good, ways: good.ways.map((ls: object[], i: number) => (i === 2 ? ls.map((l) => ({ ...l, lanes: 'x' })) : ls)) })]) {
-      disk.set('lighthouse-coast:4:run:4', bad);
+      disk.set('lighthouse-coast:4:run:5', bad);
       const d = visit();
       expect(d.view.run).toBeNull();
       setOut(d);

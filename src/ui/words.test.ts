@@ -12,7 +12,7 @@ import { settle, type Pledge } from '../game/stops';
 import { TRADE_IDS, withTrade } from '../game/crew';
 import {
   BADGES, badgeLines, cleanAtStake, goneText, isWarning, spoiledText, verdictText,
-  behindText, isSafe, buoyText, burnText, DERELICT, compass, convoy, crewText, dawnText, fedLamps, feedText, fieldText, lampText, nightsText, oathText, pledgeText, tradeText, endText, farewellText, forecastText, handText, mirrorText, nightText, pairText, priceText, quoteText, rehearsalText, sparesText, takingsOf, tideText,
+  behindText, bonusText, waterText, isSafe, buoyText, burnText, DERELICT, compass, convoy, crewText, dawnText, fedLamps, feedText, fieldText, lampText, nightsText, oathText, pledgeText, tradeText, endText, farewellText, forecastText, handText, mirrorText, nightText, pairText, priceText, quoteText, rehearsalText, sparesText, takingsOf, tideText,
   tomorrowText, weatherText,
 } from './words';
 
@@ -72,6 +72,7 @@ describe('words', () => {
     expect(quoteText({ ...q, refusal: null })).toBe('32 oil with track');
     expect(quoteText({ ...q, refusal: 'oil' })).toBe('Not enough oil, this costs 32');
     expect(quoteText({ ...q, refusal: 'ridge' })).toBe('Too steep to build on');
+    expect(quoteText({ ...q, refusal: 'deep' })).toBe('Buoys need shallow water');
   });
 
   it('tells the worst news of the night first', () => {
@@ -129,7 +130,7 @@ describe('words of a challenge', () => {
   });
 
   it('tells how many ships take each channel, where there is more than one, and never on another coast', () => {
-    const said = (m: typeof map, ...ships: NightDef['ships']): string => verdictText({ map: m, def: { ...night, ships }, forecast: forecast(0, 0, 6) });
+    const said = (m: typeof map, ...ships: NightDef['ships']): string => verdictText({ map: m, def: { ...night, ships }, forecast: forecast(0, 0, 6), rules: RULES });
     expect(said(dealt, ...night.ships)).toBe('All uncharted: 3 ships in the Orrin Gate and 3 in Orrin Sound.');
     expect([said(dealt, night.ships[2]!), said(map, ...night.ships)]).toEqual(Array(2).fill('The chart says nothing of tonight'));
   });
@@ -161,7 +162,7 @@ describe('words that gifts change', () => {
     expect(mirrorText(RULES, false)).toBe('No lamp reaches this spot, so the mirror stays dark.');
     expect(mirrorText(having('hall', 'afterglow'), true)).toBe('Throws light onward whenever a lamp or another mirror strikes it, and glows for 4 seconds after.');
     expect(mirrorText(having('hall'), false)).toContain('No light reaches');
-    expect(buoyText(RULES, false)).toBe('Ships within earshot keep their course, even in fog.');
+    expect(buoyText(RULES, false)).toBe('Moored in shallow water. Ships within earshot keep their course, even in fog.');
     expect(buoyText(having('bells'), true)).toContain('twice as far for 5 seconds');
     expect(buoyText(having('bells'), false)).toContain('No light reaches this spot');
     expect(weatherText('fog', RULES)).toContain('fall short');
@@ -276,6 +277,22 @@ describe('words for a run', () => {
     const { ships, oil } = tradeOf(leg);
     expect(tradeText(leg)).toEqual([`${ships} ships`, `up to ${oil} oil`]);
     expect(nightsText(leg.nights).match(/Night \d: \d+ ships, tide runs [a-z-]+, [a-z]+, (clear air|fog|gale)\./g)).toHaveLength(3);
+  });
+
+  it('says what each water means, and what it adds to every ship\'s pay', () => {
+    expect([bonusText('fair'), bonusText('rough'), bonusText('uncharted')]).toEqual(['', `every ship brings ${RUN.waters.rough} more`, `every ship brings ${RUN.waters.uncharted} more`]);
+    expect(waterText('rough')).toBe(`Worse weather, ${bonusText('rough')}`);
+    // A siren coast pays the whole of it over again.
+    expect(bonusText('uncharted', GIFTS.siren.rules as Rules)).toBe(`every ship brings ${RUN.waters.uncharted * GIFTS.siren.rules.payTimes!} more`);
+  });
+
+  it('counts the ships of each channel where nothing is charted yet, but not for whoever has given up their charts', () => {
+    const { map } = newRun(1).session;
+    const lane = (name: string) => ({ name, opens: 0, points: [] });
+    const said = (rules: Rules, f = forecast(0, 0, 6)): string => verdictText({ map: { ...map, lanes: [lane('The Gate'), lane('The Sound')], run: { ...map.run!, water: 'uncharted' } }, def: night, forecast: f, rules });
+    expect(said({ ...RULES, uncharted: 'unsailed' })).toBe('All uncharted: 3 ships in the Gate and 3 in the Sound.');
+    expect(said({ ...RULES, uncharted: 'all' })).toBe('The chart says nothing of tonight');
+    expect(said({ ...RULES, uncharted: 'unsailed' }, forecast(0, 3, 3))).toBe('No trouble on charted water. 3 more sail uncharted water.');
   });
 
   it('says what each trade is good for', () => {

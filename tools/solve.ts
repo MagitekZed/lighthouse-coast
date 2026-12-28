@@ -3,9 +3,10 @@
 //   npx vite-node tools/solve.ts run [runs] [seedSet] [keeper] [road]   whole runs of The Long Watch, see runs.ts
 //   npx vite-node tools/solve.ts gifts [runs] [seedSet] [keeper] [gift]   what each gift of a run is worth
 //   npx vite-node tools/solve.ts stops [runs] [seedSet] [keeper] [answer]   what each answer at a stop is worth
-//   npx vite-node tools/solve.ts coast-of-run <mapId> <leg> [years] [seedSet] [flip]   one coast of a run by itself, see lab.ts
+//   npx vite-node tools/solve.ts coast-of-run <mapId> <leg> [years] [seedSet] [flip] [water]   one coast of a run by itself, see lab.ts
 //   npx vite-node tools/solve.ts deals <mapId> [from] [count] [seedSet]   which deals of a challenge are fair, see deals.ts
 //   npx vite-node tools/solve.ts alike <mapId> [deals] [seedSet]   how often what kept one deal clean would keep another, see deals.ts
+// Runs, gifts, stops and coast-of-run are shared between four processes with `-j4`, between two with `-j2`, and so on.
 // Seed sets are other years at sea: a number tuned on one set has to hold on the next.
 import type { Building, MapDef } from '../src/game/types';
 import { DT } from '../src/game/tuning';
@@ -15,9 +16,11 @@ import { beginDay, lightLamps, newSession, step, takeBoon } from '../src/game/se
 import type { BoonId } from '../src/game/endless';
 import { Hand, plant, work, type Bot } from './bots';
 import { compareDeals, tryDeals } from './deals';
+import { bellLine, moorings } from './bells';
 import { tryCoast } from './lab';
 import { expected, outlook } from './planner';
 import { solveRuns, weighGifts, weighStops } from './runs';
+import { HAND, lendHand, letGo, useHands } from './spread';
 
 export interface Outcome {
   readonly won: boolean;
@@ -27,6 +30,7 @@ export interface Outcome {
   /** `woke` and `trouble` are the truth on every lane; `unknown` is how many ships sail where the bot could not see it. */
   readonly days: readonly { readonly oil: number; readonly dusk: number; readonly woke: number; readonly trouble: number; readonly ships: number; readonly unknown: number; readonly lost: number; readonly held: number; readonly stood: readonly Building[] }[];
   readonly built: string;
+  readonly bells: ReturnType<typeof moorings>;
 }
 
 const GIFTS: readonly BoonId[] = ['patron', 'crews', 'wicks', 'casks', 'lantern', 'arms'];
@@ -68,7 +72,7 @@ export function play(map: MapDef, bot: Bot, seed: number, opts: Ways = {}): Outc
   }
   return {
     won: s.phase === 'won', nights: s.reports.length, lives: s.lives,
-    lost: s.reports.reduce((sum, x) => sum + x.lost, 0), days, built: summary(s.buildings),
+    lost: s.reports.reduce((sum, x) => sum + x.lost, 0), days, built: summary(s.buildings), bells: moorings(map, s.buildings),
   };
 }
 
@@ -117,6 +121,7 @@ export function judge(map: MapDef, runs: number, log: (line: string) => void = (
     return `${nights.reduce((n, d) => n + d.lost, 0)} of ${nights.reduce((n, d) => n + d.ships, 0)}`;
   };
   if ([...builder, ...hands].some((o) => o.days.some((d) => d.unknown > 0))) log(`  lost on nights with uncharted water: builder ${opening(builder)}, hands ${opening(hands)}`);
+  if (map.unlocks.includes('buoy')) log(`  builder ${bellLine(map, builder.map((o) => o.bells))}`);
   log('  trouble is the truth on every lane, charted or not');
   const index = CAMPAIGN.indexOf(map);
   const pct = (x: number): string => `${Math.round(x * 100)}%`;
@@ -138,27 +143,33 @@ export function judge(map: MapDef, runs: number, log: (line: string) => void = (
   ];
 }
 
-function main(): void {
-  const id = process.argv[2];
-  const seedSet = Number(process.argv[4] ?? 0);
-  const show = (name: string, solve: () => readonly Verdict[]): void => {
+async function main(): Promise<void> {
+  const shares = /^-j(\d+)$/;
+  const args = process.argv.slice(2).filter((a) => !shares.test(a));
+  useHands(Number(process.argv.map((a) => shares.exec(a)?.[1]).find((n) => n !== undefined) ?? 1));
+  const id = args[0];
+  const seedSet = Number(args[2] ?? 0);
+  const show = async (name: string, solve: () => readonly Verdict[] | Promise<readonly Verdict[]>): Promise<void> => {
     const t = performance.now();
     console.log(name);
-    const verdicts = solve();
+    const verdicts = await solve();
     for (const v of verdicts) console.log(`${v.pass ? ' ok ' : 'FAIL'} ${v.gate}: ${v.detail}`);
     console.log(`${((performance.now() - t) / 1000).toFixed(0)} s`);
     if (verdicts.some((v) => !v.pass)) process.exitCode = 1;
   };
-  if (id === 'gifts') return weighGifts(Number(process.argv[3] ?? 12), seedSet, process.argv[5], process.argv[6]);
-  if (id === 'stops') return weighStops(Number(process.argv[3] ?? 12), seedSet, process.argv[5], process.argv[6]);
-  if (id === 'coast-of-run') return tryCoast(process.argv[3] ?? '', Number(process.argv[4]) - 1, Number(process.argv[5] ?? 4), Number(process.argv[6] ?? 0), process.argv[7]);
-  if (id === 'deals') return tryDeals(process.argv[3] ?? '', process.argv[4] ?? '1', Number(process.argv[5] ?? 6), Number(process.argv[6] ?? 0));
-  if (id === 'alike') return compareDeals(process.argv[3] ?? '', Number(process.argv[4] ?? 12), Number(process.argv[5] ?? 0));
-  if (id === 'run') return show('The Long Watch', () => solveRuns(Number(process.argv[3] ?? 12), seedSet, process.argv[5], process.argv[6]));
+  if (id === HAND) return lendHand();
+  if (id === 'gifts') return weighGifts(Number(args[1] ?? 12), seedSet, args[3], args[4]);
+  if (id === 'stops') return weighStops(Number(args[1] ?? 12), seedSet, args[3], args[4]);
+  if (id === 'coast-of-run') return tryCoast(args[1] ?? '', Number(args[2]) - 1, Number(args[3] ?? 4), Number(args[4] ?? 0), args.slice(5));
+  if (id === 'deals') return tryDeals(args[1] ?? '', args[2] ?? '1', Number(args[3] ?? 6), Number(args[4] ?? 0));
+  if (id === 'alike') return compareDeals(args[1] ?? '', Number(args[2] ?? 12), Number(args[3] ?? 0));
+  if (id === 'run') return show('The Long Watch', () => solveRuns(Number(args[1] ?? 12), seedSet, args[3], args[4]));
   for (const map of id ? [mapById(id)] : [...CAMPAIGN, LONG_WATCH]) {
     if (!map) throw new Error(`No coast called ${id}`);
-    show(map.name, () => judge(map, Number(process.argv[3] ?? 6), console.log, seedSet));
+    await show(map.name, () => judge(map, Number(args[1] ?? 6), console.log, seedSet));
   }
 }
 
-if (!process.env['VITEST']) main();
+if (!process.env['VITEST']) {
+  await main().finally(letGo);
+}

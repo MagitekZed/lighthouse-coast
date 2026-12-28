@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { BuildKind, LensKind, MapDef } from './types';
 import { COLS, DT, ROWS, TAU } from './tuning';
 import { CAMPAIGN, LONG_WATCH } from './maps';
+import { drawLeg, RUN_LEGS, runCoast } from './maps/run';
 import { chartOf, newRun } from './run';
 import { rng } from './rng';
 import {
@@ -13,7 +14,7 @@ import { at, building, coast, decline, json, until } from './testkit';
 import { worksAt } from './world';
 
 const { ways } = newRun(4);
-/** Every coast a run might sail to, on both sides of each fork. */
+/** Every coast a run might sail to, whichever way it takes. */
 const legs = ways.flatMap((coasts, leg) => coasts.map((_, i) => chartOf({ ways, path: ways.map(() => i), leg, accounts: [], answers: [] })));
 /** One hard night on each chart, with every tool to hand. */
 const NIGHTS: [string, MapDef][] = [...CAMPAIGN, LONG_WATCH, ...legs].map((m) => [m.id, {
@@ -168,6 +169,38 @@ describe('a day, a dawn and a last dawn put down and taken up again', () => {
     expect(u.notice).toEqual(s.notice);
     expect(saveSession(u)).toEqual(saveSession(s));
   });
+
+  it('goes on step for step over all three nights of a run\'s coast whose sands move', () => {
+    RUN_LEGS.forEach((coasts, leg) => coasts.filter((c) => c.chart.shoals).forEach((c) => {
+      const drawn = drawLeg(c, leg, leg % 2 === 0 ? 'rough' : 'uncharted', rng(leg));
+      const map = { ...runCoast(drawn, 400, [], { seed: 1, gifts: [], crew: [], pledge: null }), lives: 99 };
+      /** One step on, by night or into the next morning. */
+      const on = (s: Session): void => {
+        if (s.phase === 'dawn') beginDay(decline(s));
+        else if (s.phase === 'day') lightLamps(s);
+        else { steer(s); step(s, DT); }
+      };
+      const s = decline(newSession(map, drawn.seed));
+      furnish(s, 3);
+      const saves: SavedSession[] = [];
+      for (let i = 0; s.phase !== 'won' && i < 200_000; i++) {
+        if (s.phase === 'day' || s.phase === 'dawn' || i % 2503 === 1000) saves.push(json(saveSession(s)));
+        on(s);
+      }
+      expect(s.phase).toBe('won');
+      expect(s.shoals.map((x) => x.from)).toEqual([1, 2, 2]);
+      // Put down before, between and after they rose, and in the dark each time.
+      for (const risen of [0, 1, 3]) for (const phase of ['day', 'night']) {
+        expect(saves.some((x) => x.shoals.length === risen && x.phase === phase), `${risen} by ${phase}`).toBe(true);
+      }
+      for (const saved of saves) {
+        const t = resumeSession(map, saved);
+        while (t.phase !== 'won') on(t);
+        expect(JSON.stringify(saveSession(t))).toBe(JSON.stringify(saveSession(s)));
+        expect(t.world.reefs).toEqual(s.world.reefs);
+      }
+    }));
+  }, 120_000);
 
   it('shares nothing with the save it came from', () => {
     const s = newSession(coast(), 3);

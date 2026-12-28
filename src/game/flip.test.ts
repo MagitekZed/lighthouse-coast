@@ -16,7 +16,7 @@ const NO_TERMS = { seed: 1, gifts: [], crew: [], pledge: null } as const;
 const TURNED = FLIPS.filter((f) => f !== 'plain');
 /** One leg of each coast is enough: how it lies does not hang on what sails there. */
 const COASTS = [...new Map(RUN_LEGS.flatMap((cs, leg) => cs.map((c) => [c.chart.id, { name: c.chart.name, c, leg }] as const))).values()];
-const chart = (c: RunCoast, leg: number, flip: Flip): MapDef => runCoast(drawLeg(c, leg, null, rng(5), flip), 500, [], NO_TERMS);
+const chart = (c: RunCoast, leg: number, flip: Flip): MapDef => runCoast(drawLeg(c, leg, 'rough', rng(5), flip), 500, [], NO_TERMS);
 const all = (count: number): number[] => Array.from({ length: count }, (_, i) => i);
 /** Every cell of the chart with the one it changes places with. */
 const cells = (flip: Flip) => all(COLS * ROWS).map((k) => {
@@ -139,6 +139,17 @@ describe.each(COASTS)('$name turned over', ({ c, leg }) => {
       for (const l of map.labels) expect(`${l.text} ${side(l.text, l.x, l.y)}`).toBe(`${l.text} true`);
       for (const l of map.lanes) expect(`${l.name} ${side(l.name, l.points[0]!.x, l.points[0]!.y)}`).toBe(`${l.name} true`);
     });
+  });
+
+  it('is shallow in the same places, cell for cell, on every leg it may stand on', () => {
+    RUN_LEGS.forEach((coasts, k) => coasts.filter((x) => x.chart.id === c.chart.id).forEach((x) => {
+      const was = buildWorld(chart(x, k, 'plain')).shallows;
+      expect(was.size).toBeGreaterThan(0);
+      for (const flip of TURNED) {
+        const now = buildWorld(chart(x, k, flip)).shallows;
+        expect([...now].sort((a, b) => a - b), `${flip} on leg ${k}`).toEqual(cells(flip).filter(({ k: from }) => was.has(from)).map(({ other }) => cellIndex(other)).sort((a, b) => a - b));
+      }
+    }));
   });
 
   it('is never taken for the same coast lying another way, or standing on another leg', () => {

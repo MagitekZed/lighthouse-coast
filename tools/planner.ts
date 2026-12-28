@@ -616,7 +616,7 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
     if (!next.every((b) => b.id !== null || legal(next, b))) continue;
     // Whatever else the game says about buoys (it costs nothing to ask).
     const bells = next.filter((b) => b.kind === 'buoy').map(asBuilt);
-    if (bells.some((b, i) => next.length > now.length && quote(w, bells.slice(0, i), Infinity, 'buoy', b.cell).refusal)) continue;
+    if (bells.some((b, i) => next.length > now.length && quote(w, bells.slice(0, i), Infinity, 'buoy', b.cell, s.rules).refusal)) continue;
     const spend = cost(next);
     if (spend > 0 && spend + burn(next) + style.reserve > s.oil) continue;
     const e2 = energy(next);

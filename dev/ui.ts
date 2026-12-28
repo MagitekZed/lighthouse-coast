@@ -13,7 +13,8 @@ import {
 } from '../src/game/session';
 import type { GiftId } from '../src/game/gifts';
 import { aheadOf, answerStop, chooseCoast, choicesOf, giveIn, leaveCoast, newRun, stepRun, wake, type Run } from '../src/game/run';
-import type { ChoiceId } from '../src/game/stops';
+import type { ChoiceId, StopId } from '../src/game/stops';
+import type { Place } from '../src/game/maps/run';
 import { COLS, DT, ROWS, WORLD_H, WORLD_W } from '../src/game/tuning';
 import { createUi } from '../src/ui/ui';
 import { FIRST_PRINT, PRINTS } from '../src/themes/prints';
@@ -122,10 +123,17 @@ function morning(...ids: GiftId[]): void {
   session.clock = 4;
   for (const id of ids) hand(id);
 }
-/** Bring a run to a stop of this kind, wherever on some way there is one. */
-function calling(stop: string): void {
+/** The places a run comes to that always takes the first road. */
+const firstWay = (run: Run): Place[] => run.ways.reduce<Place[]>((way, places) => [...way, places[way.at(-1)?.roads[0]!.to ?? 0]!], []);
+const seedWhere = (test: (way: Place[]) => boolean): number => {
+  let seed = 1;
+  while (!test(firstWay(newRun(seed)))) seed++;
+  return seed;
+};
+/** Bring a run to a stop of this kind, once two coasts are kept. */
+function calling(stop: StopId): void {
   for (let seed = 1; ; seed++) {
-    const i = newRun(seed).ways[2]!.findIndex((l) => l.stop === stop);
+    const i = firstWay(newRun(seed))[1]!.roads.findIndex((x) => x.stop === stop);
     if (i < 0) continue;
     sail(1, seed);
     leaveCoast(view.run!);
@@ -135,15 +143,30 @@ function calling(stop: string): void {
 }
 /** A run that let the Rich Ship go on its first road, at the last dawn of its `leg`th coast. */
 function letGo(leg: number): void {
-  let seed = 1;
-  while (newRun(seed).ways[1]![0]!.stop !== 'rich') seed++;
-  sail(leg, seed, 'still');
+  sail(leg, seedWhere((way) => way[0]!.roads[0]!.stop === 'rich'), 'still');
+}
+/** A run whose map the Old Pilot has marked on its first road, at the last dawn of its `leg`th coast. */
+function mapped(leg: number): void {
+  sail(leg, seedWhere((way) => way[0]!.roads[0]!.stop === 'pilot'), 'ask');
+}
+/** On the first morning of the second coast, with one of these carried off the wreck. */
+function salvaged(choice: ChoiceId): void {
+  sail(0, seedWhere((way) => way[0]!.roads[0]!.stop === 'hull'));
+  leaveCoast(view.run!);
+  // A crew that has learnt as much would leave it where it lies.
+  Object.assign(view.run!.accounts[0]!, { crew: [] });
+  onward(view.run!, choice);
+  session.clock = 4;
+}
+/** On the first morning of a run whose first coast lies in this water. */
+function inWater(water: Place['water']): void {
+  view.run = newRun(seedWhere((way) => way[0]!.water === water));
+  onward(view.run);
+  session.boons = [];
 }
 /** On the last coast, with all that a run can have on its shelf: the ship it let go, a wager, a crew and five gifts. */
 function laden(): void {
-  let seed = 1;
-  while (newRun(seed).ways[1]![0]!.stop !== 'rich' || newRun(seed).ways[3]![0]!.stop !== 'quay') seed++;
-  sail(2, seed, 'still');
+  sail(2, seedWhere((way) => way[0]!.roads[0]!.stop === 'rich' && way[2]!.roads[0]!.stop === 'quay'), 'still');
   leaveCoast(view.run!);
   onward(view.run!, 'back');
   session.clock = 4;
@@ -268,6 +291,10 @@ const STATES: Record<string, () => void> = {
   'dawn-gifts': () => { session = newSession({ ...endless, lives: 8 }); session.lives = 60; for (let i = 0; i < 3; i++) { if (i === 2) session.lives = 6; if (i > 0) beginDay(session); if (i === 0) furnish(); lightLamps(session); until('dawn', 4.5); } },
   'watch-new': () => { view.screen = 'watch'; view.run = newRun(3); },
   'watch-marked': () => { STATES['watch-new']!(); view.fork = 1; },
+  'watch-stop': () => { calling('yard'); view.screen = 'watch'; },
+  'watch-leaving': () => { sail(0); leaveCoast(view.run!); view.screen = 'watch'; },
+  'watch-pilot': () => { mapped(1); leaveCoast(view.run!); onward(view.run!); view.screen = 'watch'; },
+  'watch-over': () => { STATES['run-lost']!(); view.screen = 'watch'; },
   'watch-waiting': () => { veteran(); sail(1); leaveCoast(view.run!); onward(view.run!); view.screen = 'watch'; progress.watches = [{ coasts: 4, home: 71, lost: 3 }, { coasts: 2, home: 30, lost: 9 }]; },
   'title-watch': () => { veteran(); morning(); view.screen = 'title'; },
   'title-watch-last': () => { veteran(); progress.last = 'run'; morning(); view.screen = 'title'; },
@@ -304,8 +331,24 @@ const STATES: Record<string, () => void> = {
   'night-free-dry': () => { holding('lash', 'free'); session.night!.oil = session.oil = 0; },
   'run-dawn': () => { STATES['offer-dawn']!(); session.boons = []; },
   'run-last-dawn': () => { sail(0); },
+  landfall: () => { inWater('uncharted'); },
+  'day-uncharted': () => { inWater('uncharted'); session.clock = 4; },
+  'day-salvage': () => { salvaged('bell'); },
+  'card-salvage': () => { salvaged('lens'); lampAnywhere(1); pick('lamp'); },
+  'fork-2': () => { sail(0); leaveCoast(view.run!); view.choosing = true; },
+  'fork-2-marked': () => { STATES['fork-2']!(); view.fork = 1; },
+  'fork-last': () => { sail(2); leaveCoast(view.run!); view.choosing = true; },
+  'fork-last-marked': () => { STATES['fork-last']!(); view.fork = 1; },
+  'fork-pilot': () => { mapped(1); leaveCoast(view.run!); view.choosing = true; },
   fork: () => { sail(1); leaveCoast(view.run!); view.choosing = true; },
   'fork-marked': () => { STATES['fork']!(); view.fork = 0; },
+  'stop-pilot': () => { calling('pilot'); },
+  'stop-hull': () => { calling('hull'); },
+  'stop-chandler': () => { calling('chandler'); },
+  'stop-yard': () => { calling('yard'); },
+  'stop-waiting': () => { calling('waiting'); },
+  'stop-anchorage': () => { calling('anchorage'); },
+  'stop-opposite': () => { calling('opposite'); },
   'stop-slack': () => { calling('slack'); },
   'stop-quay': () => { calling('quay'); view.answer = 'back'; },
   'stop-seed': () => { calling('seed'); },
@@ -321,6 +364,8 @@ const STATES: Record<string, () => void> = {
   'dawn-quay': () => { calling('quay'); answerStop(view.run!, 'advance'); session = view.run!.session; session.lives = 40; lightLamps(session); until('dawn', 5.5); session.lives = 3; session.boons = []; },
   'shelf-7': () => { calling('quay'); answerStop(view.run!, 'back'); session = view.run!.session; session.clock = 4; for (const id of ['glass', 'lash'] as const) hand(id); },
   'shelf-all': () => { laden(); },
+  'leaving-2': () => { sail(0); leaveCoast(view.run!); view.count = 0; },
+  'left-2': () => { sail(0); leaveCoast(view.run!); },
   'left-last': () => { sail(2); leaveCoast(view.run!); },
   leaving: () => { sail(1); leaveCoast(view.run!); view.count = 0; },
   left: () => { sail(1); leaveCoast(view.run!); },

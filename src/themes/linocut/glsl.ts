@@ -21,7 +21,7 @@ export const CHART_FRAG = /* glsl */ `${HEAD}
 in vec2 vCss;
 in vec2 vUv;
 out vec4 frag;
-uniform sampler2D uField;  // signed distances: land, ridge, reef, meadow
+uniform sampler2D uField;  // signed distances: land, ridge, reef, and last meadow on land, the edge of the shallows at sea
 uniform sampler2D uNoise;
 uniform sampler2D uType;   // r: lettering, g: clearing around it, b: how deep the land is cut
 uniform sampler2D uPeaks;  // high ground: rg which way each plane faces, b which ink it prints in
@@ -71,6 +71,40 @@ float shock(vec2 w, vec4 p) {
   return p.w * max(0.0, 1.0 - abs(d - p.z) / (16.0 + p.z * 0.16));
 }
 
+/**
+ * Ripples of sand seen through shallow water: coverage of short cuts that lie still while the
+ * waves run over the deep. They are never cut as rings, which mean rocks. Between 1 cuts others,
+ * thicker, in the rows between.
+ */
+float ripples(vec2 w, float bend, float between) {
+  // Coarser on a small chart, where fine cuts would only be grey.
+  float k = clamp(0.72 / uView.x, 1.0, 2.0);
+  vec2 q = vec2(w.x * 0.97 + w.y * 0.24, w.y * 0.97 - w.x * 0.24) / k;
+  q.y += (bend - 0.5) * 34.0 + between * 5.5;
+  float row = floor(q.y / 11.0);
+  float c = q.x / 40.0 + fract(sin(row * 12.99 + between) * 43758.5);
+  float some = fract(sin(row * 78.23 + floor(c) * 37.72) * 43758.5);
+  float u = abs(fract(c) - 0.5) * 2.0;
+  float bow = (fract(q.y / 11.0) - 0.5) * 11.0 + 3.0 * u * u - 1.0;
+  return over((mix(0.9, 2.1, some) * (1.0 + 0.7 * between) * (1.0 - u * u / mix(0.35, 0.95, some)) - abs(bow)) * k) * step(0.34, some);
+}
+
+/** How high a point stands on the long flat cuts that the shallows break up into: 1 along the middle of one, 0 between two. */
+float slivers(vec2 w, float bend) {
+  float k = clamp(0.72 / uView.x, 1.0, 2.0);
+  vec2 q = vec2(w.x * 0.97 + w.y * 0.24, w.y * 0.97 - w.x * 0.24) / k;
+  q.y += (bend - 0.5) * 34.0;
+  float best = 0.0;
+  for (int i = 0; i < 2; i++) {
+    float v = q.y / 13.0 + float(i) * 0.5, row = floor(v);
+    float c = q.x / 58.0 + fract(sin(row * 41.31 + float(i) * 7.7) * 43758.5);
+    float some = fract(sin(row * 53.17 + floor(c) * 19.19 + float(i) * 3.1) * 43758.5);
+    float u = abs(fract(c) - 0.5) * 2.0;
+    best = max(best, (1.0 - abs(fract(v + 0.10 * u * u) - 0.5) * 2.0) * (1.0 - u * u) * (0.55 + 0.45 * some));
+  }
+  return best;
+}
+
 void main() {
   vec2 w = (vCss - uView.yz) / uView.x;
   pxw = 1.0 / uView.w;
@@ -115,6 +149,19 @@ void main() {
   float soft = pxw / R * 0.9;
   float deep = smoothstep(26.0, 150.0, off + (nz.r - 0.5) * 60.0);
   float still = type.g;
+  // A bottom falls away by degrees, so the colour wanders and breaks up into slivers on its way out. With a buoy in
+  // hand it draws together and ends just where the rule does, but for slips of the knife.
+  float shoal = f.a + mix((nz.b - 0.5) * 32.0 + (ns.b - 0.5) * 6.0, (nz.b - 0.5) * 2.8 + (ns.b - 0.5) * 1.2, uMoor);
+  float inner = mix(-15.0, -4.0, uMoor), outer = mix(23.0, 4.0, uMoor);
+  float shallow = shoal < inner ? 1.0 : 0.0;
+  if (shoal >= inner && shoal < outer) {
+    float cut = uMoor < 1.0 ? mix(slivers(w, nz.r), 0.5, uMoor) : 0.5;
+    shallow = over((cut - (shoal - inner) / (outer - inner)) * mix(6.0, 8.0, uMoor));
+  }
+  // The heart of a bank, away from any shore, nearly dries: there the sand itself shows.
+  float heart = max(shoal + 13.0, 74.0 - land);
+  float dry = heart < 0.0 ? ripples(w, nz.r, 1.0) * (1.0 - still) * over(-heart) : 0.0;
+  float sand = shoal < inner ? ripples(w, nz.r, 0.0) * (1.0 - still) * over(inner - shoal - 3.0) : 0.0;
 
   // By day the sea is a surface to plan on: a line or two of white water round every
   // hazard, a few crests gathering near it, and open water left almost whole.
@@ -129,8 +176,11 @@ void main() {
   float hs = carved + swell * 0.2 + max(pa, pb) * 0.55 + mask.a * 0.16 - 0.8 * (1.0 - smoothstep(28.0, 46.0, off));
   // Crests are flat near their tops, so the edge is found from how fast the height really changes.
   float keen = clamp(fwidth(hs) * 0.75, 0.012, soft);
-  float crest = smoothstep(-keen, keen, hs - mix(mix(1.12, 0.94, gather), 0.84, near)) * (1.0 - still);
-  dSea = mix(hex(0x5AA0A0), mix(hex(0x8CC0B7), hex(0xF4E9CF), smoothstep(0.30, 0.42, near)), crest);
+  float crest = smoothstep(-keen, keen, hs - mix(mix(1.12, 0.94, gather), 0.84, near)) * (1.0 - still) * (1.0 - shallow);
+  vec3 open = mix(hex(0x5AA0A0), hex(0x4B8F94), uMoor);
+  dSea = mix(open, mix(hex(0x8CC0B7), hex(0xF4E9CF), smoothstep(0.30, 0.42, near)), crest * (1.0 - 0.45 * uMoor));
+  vec3 sandy = mix(mix(hex(0xA6D0B5), hex(0xC4DDBE), uMoor), hex(0xF1E3B9), dry);
+  dSea = mix(dSea, mix(sandy, open, sand * 0.85), shallow);
   dSea = mix(dSea, hex(0xF4E9CF), max(ring1, ring2 * 0.75) * (1.0 - still));
   float foam = 1.0 - over(min(slipped - 5.0 - nf.r * 9.0, reef - 1.0));
   dSea = mix(dSea, hex(0xF4E9CF), foam);
@@ -139,7 +189,7 @@ void main() {
   if (byNight) {
   float nCut = smoothstep(-soft, soft, hgt - mix(0.78, 0.90, deep) + trail * 0.42 - still);
   vec3 nInk = mix(mix(hex(0x22505A), hex(0x14363F), deep), hex(0xB86F18), 0.5 * smoothstep(0.20, 0.23, trail) + 0.5 * smoothstep(0.46, 0.49, trail));
-  nSea = mix(hex(0x080C10), nInk, nCut);
+  nSea = mix(mix(hex(0x080C10), hex(0x0C181D), shallow), nInk, nCut);
   float wash = 1.0 - over(abs(slipped - 3.4) - 1.5 * smoothstep(0.30, 0.52, ns.r));
   nSea = mix(nSea, hex(0x6FA7A6), wash);
   }
@@ -223,9 +273,11 @@ void main() {
 
   // ── Fog: long flat cuts lying across everything ──
   if (uAir.y > 0.004) {
+    // Thinner where it would hide by day what a buoy needs to know.
+    float thin = 1.0 - 0.4 * max(uMoor, shallow * (1.0 - isLand) * day);
     vec2 fp = w + vec2(uAir.x * 7.0, 0.0);
     float bank = tex(uNoise, fp / vec2(1500.0, 520.0)).r * 0.6 + tex(uNoise, (fp + 200.0) / vec2(900.0, 260.0)).g * 0.4;
-    float dens = smoothstep(0.32, 0.74, bank) * uAir.y * (1.0 - 0.8 * lit);
+    float dens = smoothstep(0.32, 0.74, bank) * uAir.y * (1.0 - 0.8 * lit) * thin;
     float slat = saw(w.y / 11.0 + (tex(uNoise, fp / vec2(620.0, 130.0)).b - 0.5) * 2.4);
     float bars = smoothstep(-0.10, 0.10, dens * mix(0.66, 0.80, day) - slat) * step(0.02, dens);
     col = mix(col, mix(hex(0x2A434A), hex(0xE9E2CF), day), bars * (1.0 - max(type.r, 0.0)) * 0.82);

@@ -4,7 +4,7 @@
 // World space is continuous, y-down, 1600 x 1000 units. Buildings snap to 40u cells.
 
 import type { Rules } from './rules';
-import type { GiftId } from './gifts';
+import type { GiftId, Offered } from './gifts';
 import type { TradeId } from './crew';
 import type { Pledge } from './stops';
 import type { Dealt } from './deal';
@@ -117,6 +117,12 @@ export interface Reef {
   readonly y: number;
   readonly r: number;
 }
+/** Sand near the surface: no danger to a ship, and somewhere a buoy can be moored. */
+export interface Bank {
+  readonly x: number;
+  readonly y: number;
+  readonly r: number;
+}
 /** A reef the sea has thrown up since the first night. */
 export interface Shoal extends Reef {
   /** Night index it first appeared. */
@@ -132,6 +138,8 @@ export interface LaneDef {
 /** How a chart lies: as it was drawn, turned over left to right, top to bottom, or both. */
 export type Flip = 'plain' | 'across' | 'down' | 'round';
 export type Weather = 'clear' | 'fog' | 'gale';
+/** What kind of water a coast of a run lies in. It is all that is known of a coast further off than the next. */
+export type WaterId = 'fair' | 'rough' | 'uncharted';
 export interface Convoy {
   readonly lane: number;
   readonly kind: ShipKind;
@@ -182,10 +190,13 @@ export interface RunTerms {
   readonly leg: number;
   /** The campaign coast it was made from. */
   readonly from: string;
+  readonly water: WaterId;
   /** Draws the run's gifts. */
   readonly seed: number;
   /** Gifts it arrives with. */
   readonly gifts: readonly GiftId[];
+  /** What was held out to it so far, once something agreed on the way has changed that; else it follows from `gifts`. */
+  readonly offered?: Offered;
   /** Trades the crew has learnt. */
   readonly crew: readonly TradeId[];
   /** What was agreed on the quay about the ships that touch bottom on its first nights. */
@@ -205,6 +216,10 @@ export interface MapDef {
   /** Flat inland ground where colza grows. */
   readonly meadows: readonly Polygon[];
   readonly reefs: readonly Reef[];
+  /** How far from any shore the water is shallow, where that is not the usual `SHELF`. Rock stands up out of deep water. */
+  readonly shelf?: number;
+  /** Shallow water anywhere else. Those that overlap make one bank. */
+  readonly banks?: readonly Bank[];
   /** Harbour: the root of every track. Must be on land beside the water. */
   readonly harbour: Cell;
   readonly lanes: readonly LaneDef[];

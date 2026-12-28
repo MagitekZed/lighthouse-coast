@@ -64,13 +64,15 @@ export function laneDistance(w: World, x: number, y: number): number {
   return d;
 }
 
-/** The openest water for a compass `r` across the middle, or none if the coast is too crowded for one. */
+/** The openest water for a compass `r` across the middle, off the sandbanks, or none if the coast is too crowded for one. */
 export function roseSpot(w: World, f: Field, names: readonly Name[], r: number, gap: number, clear: (x: number, y: number) => boolean = () => true): Vec2 | null {
   let best: Vec2 | null = null;
   let score = 0;
   for (let y = 110; y <= WORLD_H - 110; y += 20) {
     for (let x = 110; x <= WORLD_W - 110; x += 20) {
       const room = Math.min(sample(f.land, x, y), sample(f.reef, x, y), laneDistance(w, x, y));
+      // Its rim may touch one, but no more.
+      if ((w.map.banks ?? []).some((b) => Math.hypot(b.x - x, b.y - y) < b.r + r * 0.8)) continue;
       if (room < r + gap || !clear(x, y) || !clearOfNames(names, x, y, r + 6)) continue;
       const s = Math.min(room, 150) - Math.hypot(x - WORLD_W / 2, y - WORLD_H / 2) * 0.02;
       if (s > score) {

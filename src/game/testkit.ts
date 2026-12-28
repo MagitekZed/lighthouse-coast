@@ -20,7 +20,8 @@ export const coast = (over: Partial<MapDef> = {}): MapDef => ({
     [{ x: -10, y: -10 }, { x: 1610, y: -10 }, { x: 1610, y: 700 }, { x: 1530, y: 700 }, { x: 1500, y: 300 }, { x: -10, y: 300 }],
   ],
   ridges: [], meadows: [[{ x: 400, y: 40 }, { x: 800, y: 40 }, { x: 800, y: 200 }, { x: 400, y: 200 }]],
-  reefs: [], harbour: { col: 39, row: 5 },
+  // Shallow all over, so that a bell may be laid wherever a test wants one.
+  reefs: [], shelf: 2000, harbour: { col: 39, row: 5 },
   lanes: [{ name: 'Lane', points: [{ x: 0, y: 500 }, { x: 750, y: 500 }, { x: 1480, y: 500 }] }],
   nights: [calm(), calm(), calm()],
   startOil: 200, stipend: 10, lives: 5, unlocks: ['lamp', 'mirror', 'buoy', 'field', 'twin', 'long'],

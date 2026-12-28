@@ -27,7 +27,7 @@ const COASTS = RUN_LEGS.flatMap((cs, leg) => cs.map((c) => ({ name: c.chart.name
 describe('the last night of a run that let her go', () => {
   /** That night by itself, with these gifts aboard, a few of everything built and little oil left. */
   function lastNight(c: RunCoast, flip: Flip, gifts: readonly GiftId[], seed: number): Session {
-    const leg = withDerelict(drawLeg(c, LAST, 'rich', rng(seed), flip));
+    const leg = withDerelict(drawLeg(c, LAST, FLIPS.indexOf(flip) % 2 === 0 ? 'rough' : 'uncharted', rng(seed), flip));
     const map = runCoast(leg, 500, [], { seed: 1, gifts, crew: [], pledge: null, letGo: true });
     const s = newSession({ ...map, lives: 99, nights: [map.nights.at(-1)!] }, 3);
     const r = rng(seed);
@@ -64,8 +64,6 @@ describe('the last night of a run that let her go', () => {
 
   it.each(LASTS.filter((_, i) => i % 3 === 1))('goes on step for step, wherever it is put down with a lamp on her and another tied: %s, %s', (_, flip, c) => {
     for (const gifts of ALL) {
-      const s = lastNight(c, flip, gifts, 5);
-      lightLamps(s);
       /** Turn and turn about: her, then some other ship; and now and then the lamp is tied, not let go. */
       const steer = (x: Session): void => {
         const n = x.night;
@@ -76,16 +74,26 @@ describe('the last night of a run that let her go', () => {
         else if (go % 4 !== 1 || !lash(x)) release(x);
       };
       const trace = (x: Session): string => JSON.stringify(saveSession(x).night);
-      const saves: { readonly from: number; readonly data: string }[] = [];
-      const steps: string[] = [];
-      let minded = 0;
-      while (s.phase === 'dusk' || s.phase === 'night') {
-        const on = s.night?.minding && s.night.ships.find((q) => q.id === s.night!.minding!.ship)?.kind === 'derelict';
-        if (steps.length % 997 === 400 || (on && minded++ === 60)) saves.push({ from: steps.length, data: JSON.stringify(saveSession(s)) });
-        steer(s);
-        step(s, DT);
-        steps.push(steps.length % 40 === 0 ? trace(s) : '');
-      }
+      const watch = (seed: number) => {
+        const s = lastNight(c, flip, gifts, seed);
+        lightLamps(s);
+        const saves: { readonly from: number; readonly data: string }[] = [];
+        const steps: string[] = [];
+        let minded = 0;
+        while (s.phase === 'dusk' || s.phase === 'night') {
+          const on = s.night?.minding && s.night.ships.find((q) => q.id === s.night!.minding!.ship)?.kind === 'derelict';
+          if (steps.length % 997 === 400 || (on && minded++ === 60)) saves.push({ from: steps.length, data: JSON.stringify(saveSession(s)) });
+          steer(s);
+          step(s, DT);
+          steps.push(steps.length % 40 === 0 ? trace(s) : '');
+        }
+        return { s, saves, steps, minded };
+      };
+      // Lamps are set down by chance, and now and then none of them can reach her: then others are tried.
+      let seed = 5;
+      let watched = watch(seed);
+      while (watched.minded <= 60 && seed < 20) watched = watch(++seed);
+      const { s, saves, steps, minded } = watched;
       expect(minded).toBeGreaterThan(60);
       expect(saves.length).toBeGreaterThan(4);
       for (const { from, data } of saves) {
@@ -172,7 +180,7 @@ describe('a derelict among gifts', () => {
 
 describe('gifts on a chart turned over', () => {
   it.each(COASTS)('carry the horn as far, and the water as hard: $name on leg $leg', ({ c, leg }) => {
-    const plain = drawLeg(c, leg, null, rng(2), 'plain');
+    const plain = drawLeg(c, leg, 'rough', rng(2), 'plain');
     const nights = FLIPS.map((flip) => {
       const w = buildWorld(runCoast({ ...plain, flip }, 0, [], { seed: 1, gifts: [], crew: [], pledge: null }));
       return plain.nights.map((def) => forecastNight(w, [], { ...def, currentDir: flipBearing(flip, def.currentDir) }, having('horn', 'siren')).trouble);
@@ -182,7 +190,7 @@ describe('gifts on a chart turned over', () => {
 
   it.each(COASTS)('find lighthouses to stand beside the fields, wherever those have moved to: $name on leg $leg', ({ c, leg }) => {
     for (const flip of FLIPS) {
-      const map = runCoast(drawLeg(c, leg, null, rng(2), flip), 500, [], { seed: 1, gifts: ['fields'], crew: [], pledge: null });
+      const map = runCoast(drawLeg(c, leg, 'rough', rng(2), flip), 500, [], { seed: 1, gifts: ['fields'], crew: [], pledge: null });
       const s = newSession(map);
       s.boons = [];
       const field = [...s.world.meadowCells].map((k) => at(k % COLS, Math.floor(k / COLS)))

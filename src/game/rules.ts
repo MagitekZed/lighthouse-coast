@@ -2,7 +2,7 @@
 // object, so a rule that changes, changes everywhere at once. It is replaced, never edited, and
 // never saved: it is worked out again from the coast and the gifts taken on it.
 import type { BuildKind, MapDef, ShipKind } from './types';
-import { COST, FIELD_NEIGHBOUR, FIELD_YIELD, FIX_TIME, HAND_OIL, SHIP } from './tuning';
+import { COST, FIELD_NEIGHBOUR, FIELD_YIELD, FIX_TIME, HAND_OIL, MAX_BUOYS, SHIP } from './tuning';
 
 export interface FieldRule {
   /** Oil a dawn from a field. */
@@ -67,10 +67,15 @@ export interface Rules {
   readonly wakes: number;
   /** How much further every lamp reaches. */
   readonly lampReach: number;
-  /** The water of which the chart says nothing: none of it, lanes no ship has sailed here yet, or all of it. */
-  readonly uncharted: 'none' | 'new' | 'all';
+  /**
+   * The water of which the chart says nothing: none of it, lanes that open once the first night is over and that no
+   * ship has sailed yet, every lane no ship has sailed yet, or all of it.
+   */
+  readonly uncharted: 'none' | 'new' | 'unsailed' | 'all';
   /** One lighthouse only, whose light crosses the whole chart. */
   readonly greatLight: boolean;
+  /** How many bell buoys may lie on one coast. */
+  readonly mostBuoys: number;
   /** A lighthouse beside a field burns no oil, left to itself or in the hand. */
   readonly fieldLights: boolean;
   /** How long a lamp stays on the ship it was lighting once it is let go. */
@@ -88,7 +93,7 @@ export const RULES: Rules = {
   fixTime: FIX_TIME, handOil: HAND_OIL, pay: 1, bonus: 0, stipend: 0, upkeepOff: 0, cost: COST,
   field: { yields: FIELD_YIELD, neighbour: FIELD_NEIGHBOUR, full: Infinity, beyond: 0, sells: true },
   scraped: 0.5, firstLens: false, firstBuoy: false, mirrorTrack: true, crossFix: 1, pairReach: 1, counterTurn: false, heldReach: 1, lash: false, freeHold: 0,
-  mirrorReach: 1, chain: false, afterglow: 0, wakes: 0, lampReach: 1, uncharted: 'none', greatLight: false,
+  mirrorReach: 1, chain: false, afterglow: 0, wakes: 0, lampReach: 1, uncharted: 'none', greatLight: false, mostBuoys: MAX_BUOYS,
   fieldLights: false, linger: 0, horn: 0, payTimes: 1, current: 1,
 };
 

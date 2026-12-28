@@ -17,6 +17,14 @@ export const shiftingBar: MapDef = {
   reefs: [
     { x: 322, y: 589, r: 18 }, { x: 297, y: 601, r: 12 }, { x: 548, y: 556, r: 18 }, { x: 940, y: 408, r: 11 }, { x: 1235, y: 660, r: 20 }, { x: 1262, y: 674, r: 12 }, { x: 842, y: 716, r: 18 },
   ],
+  banks: [
+    { x: 1395, y: 687, r: 23 }, { x: 1410, y: 673, r: 24 }, { x: 1424, y: 665, r: 26 }, { x: 1439, y: 664, r: 26 }, { x: 1454, y: 668, r: 27 }, { x: 1469, y: 680, r: 27 }, { x: 1484, y: 697, r: 27 },
+    { x: 133, y: 626, r: 21 }, { x: 151, y: 621, r: 23 }, { x: 169, y: 615, r: 25 }, { x: 186, y: 609, r: 26 }, { x: 204, y: 602, r: 27 }, { x: 221, y: 594, r: 28 }, { x: 237, y: 585, r: 28 }, { x: 254, y: 576, r: 28 },
+    { x: 868, y: 530, r: 26 }, { x: 879, y: 521, r: 24 }, { x: 898, y: 512, r: 22 }, { x: 911, y: 505, r: 26 }, { x: 930, y: 494, r: 28 },
+    { x: 458, y: 416, r: 28 }, { x: 480, y: 423, r: 28 }, { x: 502, y: 424, r: 30 }, { x: 520, y: 421, r: 28 }, { x: 542, y: 414, r: 22 },
+    { x: 1052, y: 814, r: 30 }, { x: 1073, y: 824, r: 30 }, { x: 1094, y: 834, r: 31 }, { x: 1114, y: 843, r: 30 }, { x: 1134, y: 851, r: 29 }, { x: 1154, y: 858, r: 28 }, { x: 1173, y: 864, r: 26 }, { x: 1193, y: 870, r: 24 },
+    { x: 783, y: 774, r: 24 }, { x: 769, y: 789, r: 24 }, { x: 757, y: 803, r: 24 }, { x: 746, y: 815, r: 24 }, { x: 736, y: 826, r: 23 },
+  ],
   harbour: { col: 23, row: 3 },
   lanes: [
     { name: 'Skelby Deep', points: pts(0, 520, 200, 535, 420, 520, 650, 465, 850, 405, 960, 338, 1006, 255, 1010, 182) },
@@ -47,10 +55,11 @@ export const shiftingBar: MapDef = {
     { text: 'The Mole', x: 130, y: 715, kind: 'land', size: 12, angle: -0.35 },
   ],
   hints: [
-    { night: 0, when: 'day', text: 'The sands move here. Each morning from tomorrow, new shoals lie beside the channels.', at: { x: 650, y: 465 } },
+    { night: 0, when: 'day', text: 'New shoals rise here. Each morning from tomorrow, more rock lies beside the channels.', at: { x: 650, y: 465 } },
+    { night: 0, when: 'day', text: 'The sandbanks stay where they are, and so does a bell moored on one.', at: { x: 500, y: 423 } },
     { night: 0, when: 'placed', text: 'Light the channel, not just the rock. A clear stretch today may have a shoal tomorrow.', at: { x: 650, y: 465 } },
     { night: 1, when: 'day', text: 'Eller Gat opens tomorrow, east of the harbour.', at: { x: 1165, y: 480 } },
-    { night: 2, when: 'placed', text: 'A channel lit from end to end needs less mending when the sands move.', at: { x: 650, y: 465 } },
+    { night: 2, when: 'placed', text: 'A channel lit from end to end needs less mending when new shoals rise.', at: { x: 650, y: 465 } },
     { night: 3, when: 'day', text: 'The Swin opens tomorrow, between Long Dun and Hob Sand, and fog comes with it.', at: { x: 720, y: 760 } },
     { night: 4, when: 'day', text: 'The Swin opens tonight, and fog has come with it. Long beams will fall short.', at: { x: 720, y: 760 } },
     { night: 5, when: 'day', text: 'The shoals of five mornings lie in the fog tonight. Look over all three channels.', at: { x: 650, y: 465 } },

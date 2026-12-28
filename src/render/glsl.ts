@@ -28,6 +28,7 @@ uniform vec4 uView;   // scale, offset x, offset y, device px per world unit
 uniform vec3 uSun;    // wipe front 0..1, flat amount, use flat
 uniform float uLight; // beam strength
 uniform float uFine;  // 0 on a slow computer: leave out the small stuff
+uniform float uMoor;  // 0..1: a buoy is in hand, so the shallows must stand out from the deep
 `;
 
 /** Keeps the brighter of the new beam and the fading memory of the old one. */

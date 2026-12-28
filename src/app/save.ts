@@ -5,16 +5,16 @@ import { STOPS } from '../game/stops';
 import { challengeOf } from '../game/deal';
 import { CAMPAIGN } from '../game/maps';
 import { FLIPS } from '../game/flip';
-import type { Building, MapDef, Vec2 } from '../game/types';
+import type { Building, MapDef, Vec2, Weather } from '../game/types';
 import { answerStop, chartOf, chooseCoast, choicesOf, dreaming, resumeRun, stepRun, summaryOf, type Run, type RunStage, type SavedRun } from '../game/run';
-import { COST, DT, LENS, SHIP } from '../game/tuning';
+import { COST, DT, LENS, RUN, SHIP } from '../game/tuning';
 import { allowedPrint } from '../themes/prints';
 import type { Progress, Settings } from './view';
 
 const KEY = 'lighthouse-coast:4';
-const RUN_KEY = `${KEY}:run:4`;
+const RUN_KEY = `${KEY}:run:5`;
 /** Where runs were kept before they had gifts, before the way forked, and before coasts changed places. They cannot be played on. */
-const OLD_RUN_KEYS = [`${KEY}:run`, `${KEY}:run:2`, `${KEY}:run:3`];
+const OLD_RUN_KEYS = [`${KEY}:run`, `${KEY}:run:2`, `${KEY}:run:3`, `${KEY}:run:4`];
 
 /** One key of the browser's storage as this tab knows it. The game may be open in another tab, writing there too. */
 class Slot {
@@ -132,6 +132,7 @@ export function loadChallenge(slot: Slot, coast: MapDef): Session | null {
 const TRIAL = 3;
 /** Does each of these fields hold a number? */
 const numbers = <T extends object>(x: T, ...keys: (keyof T)[]): boolean => keys.every((k) => Number.isFinite(x[k]));
+const WEATHERS: readonly Weather[] = ['clear', 'fog', 'gale'];
 const known = (id: string): boolean => Object.hasOwn(GIFTS, id);
 
 /** The gifts taken here and on offer, and whether there is any time to take one. */
@@ -162,12 +163,18 @@ const STAGES: Readonly<Record<RunStage, readonly [closed: number, chosen: number
   'setting-out': [0, 0], coast: [0, 1], leaving: [1, 1], stop: [1, 2], over: [1, 1],
 };
 
-/** Every coast the run may still call at, each a chart that can be sailed. */
+/** Were these answers to be had at the stops they were given at? What each was worth is as it was agreed, whatever is asked today. */
+const soundAnswers = (saved: SavedRun): boolean => saved.answers.every((a, k) => a.stop === saved.calls[k] && numbers(a, 'oil', 'sends')
+  && choicesOf({ ...saved, leg: k, stage: 'stop', answers: saved.answers.slice(0, k) } as unknown as Run)
+    .some((c) => c.choice === a.choice && c.learns === a.learns && c.gives === a.gives && c.takes === a.takes));
+
+/** Every coast the run may still call at, each a chart that can be sailed, and every road between them. */
 function soundWays({ ways }: SavedRun): boolean {
-  if (!ways.every((coasts, leg) => coasts.length > 0 && coasts.every((l) => l.leg === leg && FLIPS.includes(l.flip) && (leg === 0 ? l.stop === null : Object.hasOwn(STOPS, l.stop!))))) return false;
+  if (!ways.every((coasts, leg) => coasts.length > 0 && coasts.every((l) => l.leg === leg && Number.isFinite(l.seed) && FLIPS.includes(l.flip) && Object.hasOwn(RUN.waters, l.water)
+    && (leg === ways.length - 1 ? l.roads.length === 0 : l.roads.length > 0 && l.roads.every((x) => Number.isInteger(x.to) && ways[leg + 1]![x.to] !== undefined && Object.hasOwn(STOPS, x.stop)))))) return false;
   return ways.every((coasts, leg) => coasts.every((_, i) => {
     const m = chartOf({ ways, path: ways.map((_l, k) => (k === leg ? i : 0)), leg, accounts: [], answers: [] });
-    return m.lanes.every((l) => l.points) && m.nights.every((n) => n.ships.length > 0 && n.ships.every((c) => m.lanes[c.lane] && Object.hasOwn(SHIP, c.kind) && Number.isFinite(c.count)));
+    return m.lanes.every((l) => l.points) && m.nights.every((n) => numbers(n, 'currentDir', 'currentSpeed') && WEATHERS.includes(n.weather) && n.ships.length > 0 && n.ships.every((c) => m.lanes[c.lane] && Object.hasOwn(SHIP, c.kind) && Number.isFinite(c.count)));
   }));
 }
 
@@ -198,16 +205,18 @@ function sums(run: Run): boolean {
 export function readRun(saved: SavedRun | null): Run | null {
   if (!saved) return null;
   try {
-    const { leg, stage, accounts, ways, path, answers, woken, session: s } = saved;
+    const { leg, stage, accounts, ways, path, calls, answers, woken, session: s } = saved;
     const [closed, chosen] = STAGES[stage].map((n) => leg + n) as [number, number];
     const here = ways[leg]?.[path[leg] ?? 0];
     const sound = here !== undefined && accounts.length === closed && path.length === chosen && answers.length === leg
-      && path.every((i, k) => ways[k]?.[i] !== undefined) && typeof woken === 'boolean'
+      && calls.length === Math.max(0, chosen - 1) && path.every((i, k) => ways[k]?.[i] !== undefined)
+      && calls.every((stop, k) => ways[k]![path[k]!]!.roads.some((x) => x.to === path[k + 1] && x.stop === stop)) && typeof woken === 'boolean'
       && here.nights[s.nightIndex] !== undefined;
-    // There is no such thing as nothing in the books or on the way, but that no stop lies before the first coast: JSON writes a lost number so.
-    if (!sound || JSON.stringify([accounts, answers, ways.map((l) => l.map((x) => ({ ...x, stop: 0 })))]).includes('null')) return null;
-    if (!accounts.every((a) => a.gifts.every(known) && a.crew.every((id) => Object.hasOwn(TRADES, id)))) return null;
-    if (!soundWays(saved) || !soundSession(s, { nights: here.nights, lanes: chartOf(saved).lanes })) return null;
+    // There is no such thing as nothing in the books or on the way: JSON writes a lost number so.
+    if (!sound || JSON.stringify([accounts, answers, ways]).includes('null')) return null;
+    if (!Number.isFinite(saved.seed)) return null;
+    if (!accounts.every((a) => a.gifts.every(known) && a.crew.every((id) => Object.hasOwn(TRADES, id)) && numbers(a, 'fields', 'carried') && numbers(a.commission, 'kept', 'clean', 'lanterns'))) return null;
+    if (!soundWays(saved) || !soundAnswers(saved) || !soundSession(s, { nights: here.nights, lanes: chartOf(saved).lanes })) return null;
     // Damage can lie deeper than that. Better found on a copy, now, than in the middle of a night.
     const trial = resumeRun(saved);
     if (!sums(trial)) return null;

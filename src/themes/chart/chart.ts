@@ -167,25 +167,28 @@ export function drawLettering(canvas: HTMLCanvasElement, w: World, f: Field, { f
   };
 
   const r = rng(hash(w.map.id));
+  const taken: Vec2[] = [];
+  /** A sounding, if there is room for one. Shallow water reads 1 to 4 to the tenth, and past its edge the bottom drops away. */
+  const sound = (x: number, y: number, jitter: number): void => {
+    const land = sample(f.land, x, y);
+    const shoal = sample(f.shoal, x, y);
+    if (land < 26 || sample(f.reef, x, y) < 20 || laneDistance(w, x, y) < 24 || !clearOfNames(names, x, y, 12)) return;
+    // None on the edge itself, where nobody could say which side it speaks for.
+    if (Math.abs(shoal) < 9 || taken.some((p) => Math.hypot(p.x - x, p.y - y) < 46)) return;
+    if (rose && Math.hypot(x - rose.x, y - rose.y) < ROSE + 20) return;
+    taken.push({ x, y });
+    const depth = shoal < 0 ? Math.min(4.9, Math.max(1, 5 + shoal * 0.075 - jitter)) : 9 + shoal * 0.075 + jitter * 4;
+    ctx.font = `italic 400 12.5px ${FONT}`;
+    write(String(Math.floor(depth)), x, y, shoal < 0 ? 0.75 : 0.6);
+    if (shoal > 0) return;
+    const tenth = Math.floor((depth % 1) * 10);
+    ctx.font = `italic 400 8.5px ${FONT}`;
+    if (tenth > 0) write(String(tenth), x + 6.4, y + 4, 0.75);
+  };
+  // A bank is often smaller than the gaps between soundings, so it has one of its own.
+  for (const { x, y } of w.map.banks ?? []) sound(x, y, r());
   for (let y = 62; y < WORLD_H - 30; y += 78) {
-    for (let x = 60; x < WORLD_W - 30; x += 104) {
-      const px = x + (r() - 0.5) * 62;
-      const py = y + (r() - 0.5) * 44;
-      const jitter = r();
-      const land = sample(f.land, px, py);
-      const reefD = sample(f.reef, px, py);
-      if (land < 26 || reefD < 20 || laneDistance(w, px, py) < 24 || !clearOfNames(names, px, py, 12)) continue;
-      if (rose && Math.hypot(px - rose.x, py - rose.y) < ROSE + 20) continue;
-      const depth = Math.min(land, reefD * 1.6 + 8) * 0.085 + jitter * 3.2;
-      const whole = Math.max(1, Math.floor(depth));
-      ctx.font = `italic 400 12.5px ${FONT}`;
-      write(String(whole), px, py, 0.6);
-      if (whole < 8) {
-        const tenth = Math.floor((depth % 1) * 10);
-        ctx.font = `italic 400 8.5px ${FONT}`;
-        if (tenth > 0) write(String(tenth), px + 6.4, py + 4, 0.6);
-      }
-    }
+    for (let x = 60; x < WORLD_W - 30; x += 104) sound(x + (r() - 0.5) * 62, y + (r() - 0.5) * 44, r());
   }
 
   for (const poly of w.ridges) {

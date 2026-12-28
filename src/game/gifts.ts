@@ -62,8 +62,8 @@ export const GIFTS: Readonly<Record<GiftId, GiftDef>> = {
     text: `Mirrors cost ${GIFT.mirrorCost}, reach a third further, and glow for ${GIFT.afterglow} seconds after the beam has passed. The glow guides ships, but cannot refloat one.`,
   },
   bells: {
-    name: 'Woken bells', family: 'mirrors', rules: { wakes: GIFT.wakes },
-    text: `A bell buoy struck by light is heard twice as far for ${GIFT.wakes} seconds.`,
+    name: 'Woken bells', family: 'mirrors', rules: { wakes: GIFT.wakes }, cost: { buoy: GIFT.bellCost },
+    text: `Bell buoys cost ${GIFT.bellCost}, and one struck by light is heard twice as far for ${GIFT.wakes} seconds.`,
   },
   horn: {
     name: 'Harbour horn', family: 'mirrors', rules: { horn: GIFT.horn },
@@ -82,8 +82,8 @@ export const GIFTS: Readonly<Record<GiftId, GiftDef>> = {
     text: 'Ships pay double, but the current runs a third stronger.',
   },
   great: {
-    name: 'One great light', family: 'bargain', rules: { greatLight: true },
-    text: 'You may keep one lighthouse only, with one plain beam that crosses the whole chart. Any that stand now come down, and all their oil is given back.',
+    name: 'One great light', family: 'bargain', rules: { greatLight: true, mostBuoys: GIFT.greatBuoys },
+    text: 'You may keep one lighthouse only, with one plain beam that crosses the whole chart, and moor no more than three bell buoys. Lighthouses that stand now come down, and all their oil is given back.',
   },
 };
 export const GIFT_IDS = Object.keys(GIFTS) as GiftId[];
@@ -100,7 +100,8 @@ export interface Taken {
  * whole lane, and the field beside it, which would let it be held from dusk to dawn over the whole chart.
  */
 const SPOILED: readonly GiftId[] = ['bearings', 'pair', 'glass', 'blind', 'lash', 'fields'];
-const clash = (a: GiftId, b: GiftId): boolean => (a === 'great' && SPOILED.includes(b)) || (b === 'great' && SPOILED.includes(a));
+/** Two that no run may hold together. */
+export const clash = (a: GiftId, b: GiftId): boolean => (a === 'great' && SPOILED.includes(b)) || (b === 'great' && SPOILED.includes(a));
 
 export const withGift = (r: Rules, id: GiftId): Rules => ({ ...r, ...GIFTS[id].rules, cost: { ...r.cost, ...GIFTS[id].cost } });
 
@@ -112,21 +113,44 @@ export function rulesFor(map: MapDef, taken: readonly Taken[], night: number): R
 }
 
 const CHOICES = 3;
+/** What was agreed on the way to a coast that changes the gifts held out from then on. */
+export interface Turn {
+  /** How many had been taken by then. */
+  readonly at: number;
+  /** One was sent away, and another came back. */
+  readonly gives?: GiftId;
+  readonly takes?: GiftId;
+  /** One that is not held out on the coast that follows. */
+  readonly shut?: GiftId;
+}
+/** Every gift taken from an offer, in order, whatever became of it, and the turns between them. */
+export interface Offered {
+  readonly taken: readonly GiftId[];
+  readonly turns: readonly Turn[];
+}
 /**
- * The gifts on offer once these have been taken, in this order. It follows from the seed and the
- * choices alone, so nothing is drawn twice. What was just turned down is not held out again at once.
+ * The gifts on offer once these have been taken, in this order. It follows from the seed, the choices
+ * and the turns alone, so nothing is drawn twice. What was just turned down or sent away is not held
+ * out again at once.
  */
-export function offersOf(seed: number, taken: readonly GiftId[]): GiftId[] {
+export function offersOf(seed: number, taken: readonly GiftId[], turns: readonly Turn[] = []): GiftId[] {
   let refused: readonly GiftId[] = [];
+  let held: readonly GiftId[] = [];
   let out: GiftId[] = [];
   for (let n = 0; n <= taken.length; n++) {
-    const held = taken.slice(0, n);
+    const now = turns.filter((t) => t.at === n);
+    for (const { gives, takes } of now) {
+      if (!gives || !takes) continue;
+      held = [...held.filter((id) => id !== gives), takes];
+      refused = [...refused, gives];
+    }
     const r = rng(seed * 31 + n * 7919);
-    const open = GIFT_IDS.filter((id) => !held.includes(id) && !held.some((h) => clash(h, id)));
+    const open = GIFT_IDS.filter((id) => !held.includes(id) && !held.some((h) => clash(h, id)) && !now.some((t) => t.shut === id));
     const news = open.filter((id) => !refused.includes(id));
     const pool = news.length >= CHOICES ? news : open;
     out = Array.from({ length: CHOICES }, () => pool.splice(Math.floor(r() * pool.length), 1)[0]!);
     refused = out.filter((id) => id !== taken[n]);
+    held = [...held, ...taken.slice(n, n + 1)];
   }
   return out;
 }

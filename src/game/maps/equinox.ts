@@ -23,6 +23,14 @@ export const equinox: MapDef = {
     { x: 666, y: 581, r: 22 }, { x: 698, y: 562, r: 14 },
     { x: 503, y: 962, r: 22 }, { x: 845, y: 962, r: 24 },
   ],
+  // In the lee of the Anvil; above the rocks south of it; between the lanes, too far from either; and one north, one south of North About.
+  banks: [
+    { x: 1115, y: 640, r: 17 }, { x: 1131, y: 649, r: 26 }, { x: 1147, y: 655, r: 30 }, { x: 1164, y: 660, r: 27 }, { x: 1181, y: 663, r: 17 },
+    { x: 721, y: 754, r: 18 }, { x: 737, y: 750, r: 27 }, { x: 753, y: 748, r: 31 }, { x: 769, y: 746, r: 33 }, { x: 786, y: 744, r: 30 }, { x: 802, y: 744, r: 24 },
+    { x: 526, y: 501, r: 31 }, { x: 546, y: 493, r: 31 }, { x: 565, y: 487, r: 31 }, { x: 583, y: 485, r: 29 }, { x: 599, y: 487, r: 25 }, { x: 615, y: 492, r: 20 },
+    { x: 652, y: 246, r: 32 }, { x: 634, y: 254, r: 28 }, { x: 618, y: 262, r: 24 }, { x: 605, y: 270, r: 20 }, { x: 593, y: 278, r: 17 },
+    { x: 1290, y: 342, r: 34 }, { x: 1310, y: 338, r: 33 }, { x: 1329, y: 336, r: 32 }, { x: 1346, y: 336, r: 28 }, { x: 1362, y: 338, r: 24 },
+  ],
   harbour: { col: 7, row: 11 },
   lanes: [
     { name: 'North About', points: pts(1600, 330, 1400, 310, 1200, 270, 980, 245, 760, 270, 560, 360, 355, 450) },
@@ -32,9 +40,9 @@ export const equinox: MapDef = {
     night(180, 16, 'clear', sail(0, 'sloop', 5)),
     night(180, 17, 'clear', sail(0, 'sloop', 3), sail(1, 'packet', 4)),
     night(0, 16, 'clear', sail(0, 'sloop', 4), sail(1, 'sloop', 4)),
-    night(180, 14, 'gale', sail(0, 'freighter', 4), sail(1, 'sloop', 6)),
+    night(180, 15, 'gale', sail(0, 'freighter', 4), sail(1, 'sloop', 6)),
     night(0, 19, 'clear', sail(0, 'packet', 6), sail(1, 'sloop', 6)),
-    night(225, 17, 'gale', sail(0, 'sloop', 7), sail(1, 'freighter', 3), sail(1, 'packet', 4)),
+    night(225, 22, 'gale', sail(0, 'sloop', 7), sail(1, 'freighter', 3), sail(1, 'packet', 4)),
   ],
   startOil: 47, stipend: 5, lives: 5, unlocks: ['lamp', 'twin', 'long', 'mirror', 'buoy', 'field'], steadyLamps: 3,
   labels: [

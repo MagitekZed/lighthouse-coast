@@ -199,7 +199,7 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
           const cost = lensPrice(s, b, l.lens);
           l.unlocked(l.lens === 'standard' || canUse(s, l.lens));
           l.pressed(String(b.lens === l.lens));
-          l.cost(b.lens === l.lens ? 'fitted' : cost > s.oil ? `needs ${cost} oil` : cost > 0 ? `${cost} oil` : cost < 0 ? `${-cost} oil back` : 'no cost');
+          l.cost(b.lens === l.lens ? 'fitted' : cost > s.oil ? `needs ${cost} oil` : cost > 0 ? `${cost} oil` : cost < 0 ? `${-cost} oil back` : l.lens === 'standard' ? 'no cost' : 'free');
           l.off(cost > s.oil);
         }
       }

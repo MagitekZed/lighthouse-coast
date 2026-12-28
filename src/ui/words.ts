@@ -1,5 +1,5 @@
 // Everything the UI says that depends on the state of play. No DOM: testable headless.
-import type { BuildKind, Building, LensKind, NightDef, ShipKind, Weather } from '../game/types';
+import type { BuildKind, Building, LensKind, NightDef, ShipKind, WaterId, Weather } from '../game/types';
 import type { Forecast } from '../game/forecast';
 import type { Quote } from '../game/build';
 import { RULES, type Rules } from '../game/rules';
@@ -86,10 +86,11 @@ export function forecastText(f: Forecast): string {
   return f.unknown === 0 ? charted : `${charted}. ${f.unknown} more ${f.unknown === 1 ? 'sails' : 'sail'} uncharted water.`;
 }
 
-/** The panel's word on tonight. In a challenge, where no marks can show it, that is how many ships take each channel. */
-export function verdictText({ map, def, forecast }: Pick<Session, 'map' | 'def' | 'forecast'>): string {
+/** The panel's word on tonight. Where no channel is charted and no marks can show it, that is how many ships take each. */
+export function verdictText({ map, def, forecast, rules }: Pick<Session, 'map' | 'def' | 'forecast' | 'rules'>): string {
   const sailing = (lane: number): number => def.ships.reduce((n, c) => n + (c.lane === lane ? c.count : 0), 0);
-  const busy = map.dealt ? map.lanes.map(({ name }, i) => ({ name: name.replace(/^The /, 'the '), ships: sailing(i) })).filter((l) => l.ships > 0) : [];
+  const all = map.dealt !== undefined || (map.run?.water === 'uncharted' && rules.uncharted !== 'all' && forecast.ships === 0);
+  const busy = all ? map.lanes.map(({ name }, i) => ({ name: name.replace(/^The /, 'the '), ships: sailing(i) })).filter((l) => l.ships > 0) : [];
   if (busy.length < 2) return forecastText(forecast);
   return `All uncharted: ${list(busy.map(({ name, ships }, i) => `${i === 0 ? plural(ships, 'ship') : ships} in ${name}`))}.`;
 }
@@ -118,7 +119,7 @@ export function mirrorText(rules: Pick<Rules, 'chain' | 'afterglow'>, fed: boole
   return `Throws light onward whenever ${rules.chain ? 'a lamp or another mirror' : 'a lamp'} strikes it${after}.`;
 }
 /** `lit`: some light can strike it. */
-export const buoyText = ({ wakes }: Pick<Rules, 'wakes'>, lit: boolean): string => 'Ships within earshot keep their course, even in fog.'
+export const buoyText = ({ wakes }: Pick<Rules, 'wakes'>, lit: boolean): string => 'Moored in shallow water. Ships within earshot keep their course, even in fog.'
   + (wakes === 0 ? '' : lit ? ` When light strikes it, it is heard twice as far for ${plural(wakes, 'second')}.` : ' No light reaches this spot to wake it.');
 
 /** Whether a lamp has its match, or how to give it one. Null where the rules know of no such pairs. */
@@ -283,9 +284,21 @@ export const inWords = (n: number): string => NUMBERS[n] ?? String(n);
 const list = (parts: readonly string[]): string =>
   (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
+export const WATER_NAME: Readonly<Record<WaterId, string>> = { fair: 'Fair water', rough: 'Rough water', uncharted: 'Uncharted water' };
+const WATER_MEANS: Readonly<Record<WaterId, string>> = {
+  fair: 'The usual weather and the usual pay', rough: 'Worse weather', uncharted: 'No channel is charted until ships have sailed it',
+};
+/** What every ship brings on top of her pay for having crossed this water; empty where that is nothing. */
+export function bonusText(water: WaterId, { payTimes }: Pick<Rules, 'payTimes'> = RULES): string {
+  const more = RUN.waters[water] * payTimes;
+  return more === 0 ? '' : `every ship brings ${more} more`;
+}
+/** What a kind of water means for whoever sails into it. */
+export const waterText = (water: WaterId, rules: Pick<Rules, 'payTimes'> = RULES): string => [WATER_MEANS[water], bonusText(water, rules)].filter(Boolean).join(', ');
+
 /** What a run is, before the first one. */
 export const RUN_TERMS: readonly { readonly icon: IconName | 'lantern'; readonly name: string; readonly means: string }[] = [
-  { icon: 'sloop', name: `${inWords(RUN_LEGS.length)} coasts`, means: `${inWords(RUN_LEGS[0]![0]!.nights.length)} nights on each, by a way you choose. About 35 minutes, and you can stop at any moment and carry on later.` },
+  { icon: 'sloop', name: `${inWords(RUN_LEGS.length)} coasts`, means: `${inWords(RUN_LEGS[0]![0]!.nights.length)} nights on each. You choose the way as you go, and see only what comes next. About 35 minutes in all.` },
   { icon: 'lamp', name: 'What you build stays', means: `The crew learn from it. The last dawn's oil sails on, with up to ${RUN.carry} that you kept back and what the harbour pays you.` },
   { icon: 'glass', name: 'Gifts', means: 'You take one before the first day, and one more after the first night on each coast.' },
   { icon: 'lantern', name: `${inWords(RUN.lanterns)} lanterns a coast`, means: 'Lose them all and the watch is over. A night can be kept again only if the crew has slept at Slack Water.' },

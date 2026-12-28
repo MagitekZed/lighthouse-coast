@@ -1,9 +1,10 @@
 // The chart's raw material: signed distances to land, ridge, reef and meadow,
 // baked once per coast, with the reefs stamped again whenever the sea adds one. Lines, tints and shading are all derived from it.
-import { WORLD_H, WORLD_W } from '../game/tuning';
+import { segmentDistance } from '../game/geometry';
+import { CELL, SHELF, WORLD_H, WORLD_W } from '../game/tuning';
 import { rng } from '../game/rng';
 import type { Polygon, Reef } from '../game/types';
-import type { World } from '../game/world';
+import { shoalness, type World } from '../game/world';
 
 const STEP = 2;
 export const FIELD_W = WORLD_W / STEP;
@@ -15,6 +16,8 @@ export interface Field {
   readonly ridge: Float32Array;
   readonly reef: Float32Array;
   readonly meadow: Float32Array;
+  /** To the edge of the shallows, by the same measure as the rule; only the sea has any. */
+  readonly shoal: Float32Array;
 }
 
 const off = (x: number, y: number): boolean => x <= 0 || y <= 0 || x >= WORLD_W || y >= WORLD_H;
@@ -121,6 +124,28 @@ function reefField(reefs: readonly Reef[]): Float32Array {
   return out;
 }
 
+/** How far off the shore is for the rule, which also counts what of an outline has left the chart but lies close to it. */
+function shoreField({ land: polys, map: { shelf = SHELF } }: World, land: Float32Array): Float32Array {
+  const out = land.slice();
+  for (const p of polys) {
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+      const a = p[j]!;
+      const b = p[i]!;
+      if (!(off(a.x, a.y) && off(b.x, b.y))) continue;
+      const cell = (v: number, n: number): number => Math.max(0, Math.min(n, Math.round(v / STEP)));
+      const x1 = cell(Math.max(a.x, b.x) + shelf + CELL, FIELD_W);
+      const y1 = cell(Math.max(a.y, b.y) + shelf + CELL, FIELD_H);
+      for (let row = cell(Math.min(a.y, b.y) - shelf - CELL, FIELD_H); row < y1; row++) {
+        for (let col = cell(Math.min(a.x, b.x) - shelf - CELL, FIELD_W); col < x1; col++) {
+          const k = row * FIELD_W + col;
+          if (land[k]! > 0) out[k] = Math.min(out[k]!, segmentDistance((col + 0.5) * STEP, (row + 0.5) * STEP, a, b));
+        }
+      }
+    }
+  }
+  return out;
+}
+
 /** The slow part, and the part no night can change. */
 const coasts = new Map<string, Omit<Field, 'reef'>>();
 
@@ -129,7 +154,9 @@ export function bakeField(w: World): Field {
   if (!coast) {
     // Some megabytes each, and a run may turn a coast over in many ways: only the last few are worth keeping.
     if (coasts.size > 7) coasts.delete(coasts.keys().next().value!);
-    coast = { land: polygonField(w.land), ridge: polygonField(w.ridges), meadow: polygonField(w.meadows) };
+    const land = polygonField(w.land);
+    const shoal = shoreField(w, land).map((d, k) => Math.max(-FAR, Math.min(FAR, shoalness(w.map, d, (k % FIELD_W + 0.5) * STEP, (Math.floor(k / FIELD_W) + 0.5) * STEP))));
+    coast = { land, ridge: polygonField(w.ridges), meadow: polygonField(w.meadows), shoal };
     coasts.set(w.map.id, coast);
   }
   return { ...coast, reef: reefField(w.reefs) };
@@ -164,13 +191,14 @@ function half(v: number): number {
   return ((b >> 16) & 0x8000) | ((((b >> 23) & 0xff) - 112) << 10) | ((b >> 13) & 0x3ff);
 }
 
+/** There are four places to a point: meadow lies only on land and shallows only at sea, so those two share the last. */
 export function packField(f: Field): Uint16Array {
   const out = new Uint16Array(FIELD_W * FIELD_H * 4);
   for (let k = 0, o = 0; k < f.land.length; k++) {
     out[o++] = half(f.land[k]!);
     out[o++] = half(f.ridge[k]!);
     out[o++] = half(f.reef[k]!);
-    out[o++] = half(f.meadow[k]!);
+    out[o++] = half(f.land[k]! < 0 ? f.meadow[k]! : f.shoal[k]!);
   }
   return out;
 }

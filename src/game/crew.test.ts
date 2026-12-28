@@ -22,7 +22,7 @@ const crewed = (crew: readonly TradeId[], over: Partial<MapDef> = {}, gifts: rea
     const [x, y] = [col * 40 + 20, row * 40];
     return [{ x: x - 50, y: y - 70 }, { x: x + 50, y: y - 70 }, { x: x + 50, y: y + 70 }, { x: x - 50, y: y + 70 }];
   })],
-  nights: [STILL, STILL, STILL, STILL], startOil: 400, run: { leg: 1, from: 'test', seed: 5, gifts, crew, pledge: null }, ...over,
+  nights: [STILL, STILL, STILL, STILL], startOil: 400, run: { leg: 1, from: 'test', water: 'fair', seed: 5, gifts, crew, pledge: null }, ...over,
 })));
 const LAMP = RULES.cost.lamp + JETTY_COST;
 const nextDay = (s: Session): void => { lightLamps(s); until(s, 'dawn'); decline(s); beginDay(s); };
@@ -32,7 +32,9 @@ const nextDay = (s: Session): void => { lightLamps(s); until(s, 'dawn'); decline
 function quiet(): Run {
   const drawn = newRun(1);
   const run: Run = {
-    ...drawn, ways: drawn.ways.map((coasts) => coasts.map((l) => ({ ...l, stop: l.stop && 'quay' as const, nights: l.nights.map((n) => ({ ...n, ships: [] })) }))),
+    ...drawn, ways: drawn.ways.map((places) => places.map((p) => ({
+      ...p, water: 'fair' as const, roads: p.roads.map((x) => ({ ...x, stop: 'quay' as const })), nights: p.nights.map((n) => ({ ...n, ships: [] })),
+    }))),
   };
   chooseCoast(run, 0);
   decline(run.session);
@@ -410,7 +412,7 @@ describe('Growers', () => {
 
   it('are counted in the Seed Ship\'s ledger', () => {
     const run = quiet();
-    run.ways.forEach((coasts, leg) => { if (leg > 0) coasts.forEach((l) => Object.assign(l, { stop: 'seed' })); });
+    for (const p of run.ways.flat()) for (const x of p.roads) Object.assign(x, { stop: 'seed' });
     for (let i = 0; i < 3; i++) { stand(run, 'field', 3); if (i < 2) leave(run); }
     while (run.session.phase !== 'won') {
       if (run.session.phase === 'dawn') beginDay(run.session);

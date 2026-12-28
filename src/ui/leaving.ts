@@ -4,14 +4,13 @@ import type { Actions } from '../app/view';
 import { incomeOf, toldBy, type Part } from '../app/leaving';
 import { aheadOf, crewOf, giftsOf, type Account, type Run } from '../game/run';
 import { planOf } from '../game/maps/run';
-import { STOPS } from '../game/stops';
 import { TRADES } from '../game/crew';
 import { button, differ, h, text } from './dom';
 import { icon, lantern } from './dress';
 import { giftList } from './gifts';
-import { legSketch } from './route';
+import { counter, legSketch, onlyAhead } from './route';
 import { keepsake } from './sketch';
-import { behindText, crewText, farewellText, plural } from './words';
+import { behindText, crewText, farewellText, plural, WATER_NAME } from './words';
 
 export interface LeavingSheet { readonly parts: HTMLElement[]; update(count: number): void }
 
@@ -19,8 +18,10 @@ const gain = (n: number): string => (n < 0 ? `−${-n}` : `+${n}`);
 
 export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): LeavingSheet {
   const { session: s } = run;
-  const legs = aheadOf(run);
-  const only = legs.length === 1 ? planOf(legs[0]!).chart : null;
+  const ways = aheadOf(run);
+  /** Two roads may lead to one coast. */
+  const legs = ways.filter((a, i) => ways.findIndex((b) => b.to === a.to) === i).map((a) => a.leg);
+  const only = onlyAhead(run);
   const steps: ((told: Readonly<Record<Part, number>>) => void)[] = [];
   /** A line that waits, faint, until its part has been told so many times. */
   const line = <T extends HTMLElement>(el: T, part: Part, nth = 1): T => {
@@ -45,7 +46,7 @@ export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): 
   const crew = crewOf(run);
   const aboard = h('strong');
   const sayAboard = text(aboard);
-  const total = h('p', { class: 'aboard' }, icon('oil'), aboard, h('span', {}, only ? `oil to begin ${only.name}` : 'oil to begin the next coast'));
+  const total = h('p', { class: 'aboard' }, icon('oil'), aboard, h('span', {}, only ? `oil to begin ${only}` : 'oil to begin the next coast'));
   const books = h('div', { class: 'books' },
     h('h3', {}, `Earned in ${plural(a.nights, 'night')}`), income,
     h('h3', {}, 'Sailing on with you'),
@@ -69,11 +70,12 @@ export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): 
     done = v;
     // The count is worth watching: skipping it is there to be found, not pressed.
     go.className = v ? 'primary' : 'plain';
-    go.textContent = v ? (only ? `Sail for ${only.name}` : 'Choose the way on') : 'Skip the count';
+    go.textContent = v ? 'Choose the way on' : 'Skip the count';
     if (v) go.focus();
   });
-  const ahead = line(h('div', { class: 'ahead' }, ...legs.map((leg) => h('div', {}, legSketch(leg), h('span', { class: 'words' },
-    h('strong', {}, planOf(leg).chart.name), ...(only ? [h('span', {}, `By way of ${STOPS[leg.stop!].name}`)] : []))))), 'ahead');
+  // Until now only their water was known: the counters on the map turn over, and there are the coasts.
+  const ahead = line(h('div', { class: 'ahead' }, h('span', { class: 'sr' }, 'In sight now:'), ...legs.map((leg) => h('div', { class: 'found' }, h('span', { class: 'turned' }, counter(leg.water), legSketch(leg)), h('span', { class: 'words' },
+    h('strong', {}, planOf(leg).chart.name), h('span', {}, WATER_NAME[leg.water]))))), 'ahead');
   return {
     parts: [
       h('h2', { tabindex: '-1' }, `Farewell to ${s.map.name}`), farewell, books,

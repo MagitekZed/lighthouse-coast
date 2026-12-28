@@ -25,13 +25,21 @@ export const oldStation: MapDef = {
     { x: 976, y: 210, r: 16 }, { x: 947, y: 224, r: 11 }, { x: 762, y: 282, r: 15 }, { x: 494, y: 395, r: 15 },
     { x: 1214, y: 608, r: 15 }, { x: 1048, y: 536, r: 22 }, { x: 1010, y: 545, r: 14 }, { x: 802, y: 646, r: 18 }, { x: 764, y: 665, r: 12 }, { x: 604, y: 723, r: 14 },
   ],
+  // Below the Carlins; further in; behind the rocks halfway; off Long Neb, well clear of the lane; and at the mouth of the Old Deep.
+  banks: [
+    { x: 668, y: 278, r: 28 }, { x: 683, y: 270, r: 26 }, { x: 699, y: 262, r: 25 }, { x: 713, y: 254, r: 23 }, { x: 728, y: 246, r: 22 },
+    { x: 522, y: 298, r: 27 }, { x: 502, y: 307, r: 32 }, { x: 484, y: 316, r: 33 }, { x: 469, y: 323, r: 28 }, { x: 456, y: 330, r: 20 },
+    { x: 1002, y: 186, r: 33 }, { x: 1015, y: 189, r: 28 }, { x: 1028, y: 195, r: 23 }, { x: 1041, y: 202, r: 21 },
+    { x: 1271, y: 250, r: 26 }, { x: 1255, y: 240, r: 31 }, { x: 1239, y: 236, r: 32 }, { x: 1224, y: 238, r: 29 }, { x: 1208, y: 246, r: 22 },
+    { x: 1180, y: 642, r: 28 }, { x: 1165, y: 653, r: 29 }, { x: 1151, y: 663, r: 28 }, { x: 1137, y: 673, r: 24 }, { x: 1123, y: 682, r: 19 },
+  ],
   harbour: { col: 8, row: 13 },
   lanes: [
     { name: 'The New Deep', points: pts(1600, 165, 1380, 152, 1180, 146, 1040, 150, 900, 180, 770, 226, 640, 284, 510, 340, 410, 388, 350, 462) },
     { name: 'The Old Deep', points: pts(1600, 800, 1480, 785, 1350, 742, 1200, 640, 1070, 580, 960, 610, 840, 675, 700, 740, 540, 772, 400, 748, 322, 622), opens: 4 },
   ],
   nights: [
-    night(0, 14.5, 'clear', sail(0, 'sloop', 4)),
+    night(0, 14, 'clear', sail(0, 'sloop', 4)),
     night(335, 21, 'clear', sail(0, 'sloop', 7)),
     night(205, 24, 'clear', sail(0, 'packet', 4), sail(0, 'sloop', 5)),
     night(150, 26, 'clear', sail(0, 'sloop', 5), sail(0, 'packet', 4), sail(0, 'freighter', 1)),

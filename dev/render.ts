@@ -6,19 +6,19 @@
 //   lc.play(true)           run live
 //   lc.renderer.quality.hold(3)  print at one grade, 0 finest to 4; null lets go
 //   lc.coast('haar', 3, 'down')  a coast of a run, as it lies on that leg turned that way; ?coast=haar,3,down starts at it.
-//                                Then gifts, if any: ?coast=haar,4,down,horn,siren. On the last leg a derelict sails too
+//                                Then its water, if it is not fair, and gifts, if any: ?coast=haar,4,down,rough,horn,siren. On the last leg a derelict sails too
 //   lc.morning('haar', 3)   a coast of the campaign on the morning of that night, with its uncharted water
 //   await lc.wear('chart')  change the print; ?print=chart starts in it
 import { PixiRenderer } from '../src/render/PixiRenderer';
 import type { View } from '../src/app/view';
-import { COLS, DAWN_TIME, DT, DUSK_TIME, ROWS } from '../src/game/tuning';
+import { COLS, DAWN_TIME, DT, DUSK_TIME, ROWS, RUN } from '../src/game/tuning';
 import { hold, lash, lightLamps, newSession, place, quoteAt, rehearse, release, setCounter, setFacing, setLens, step, type Session } from '../src/game/session';
 import type { GiftId } from '../src/game/gifts';
 import { pickLamp } from '../src/game/night';
 import { CAMPAIGN, LONG_WATCH } from '../src/game/maps/index';
 import { drawLeg, planOf, RUN_LEGS, runCoast, withDerelict } from '../src/game/maps/run';
 import { rng } from '../src/game/rng';
-import type { BuildKind, Flip, LensKind, MapDef, Vec2, Weather } from '../src/game/types';
+import type { BuildKind, Flip, LensKind, MapDef, Vec2, WaterId, Weather } from '../src/game/types';
 import { worksAt } from '../src/game/world';
 import { wearing } from './wearing';
 
@@ -36,6 +36,11 @@ const coast: MapDef = {
   ],
   meadows: [[{ x: 1030, y: 40 }, { x: 1290, y: 30 }, { x: 1300, y: 160 }, { x: 1040, y: 170 }]],
   reefs: [{ x: 640, y: 660, r: 34 }, { x: 690, y: 676, r: 22 }, { x: 1150, y: 560, r: 32 }, { x: 330, y: 470, r: 26 }],
+  // One beside rocks and one across the way in, where a bell is worth having, and one out of everybody's way.
+  banks: [
+    { x: 540, y: 670, r: 46 }, { x: 590, y: 700, r: 34 }, { x: 960, y: 610, r: 50 }, { x: 1020, y: 596, r: 42 }, { x: 1072, y: 604, r: 28 },
+    { x: 180, y: 690, r: 54 }, { x: 240, y: 712, r: 40 },
+  ],
   harbour: { col: 37, row: 6 },
   lanes: [
     { name: 'The Approach', points: [{ x: 0, y: 600 }, { x: 420, y: 560 }, { x: 860, y: 530 }, { x: 1220, y: 460 }, { x: 1478, y: 306 }] },
@@ -79,7 +84,7 @@ const put = (kind: BuildKind, col: number, row: number, facing = 0, lens: LensKi
 
 /** `gifts`: as on a later coast of a run, which arrives with them. */
 function fresh(built = true, weather = 0, map: MapDef = coast, gifts: readonly GiftId[] = []): void {
-  s = newSession({ ...map, nights: map.nights.slice(weather), ...(gifts.length > 0 && { run: { leg: 1, from: map.id, seed: 1, gifts, crew: [], pledge: null } }) });
+  s = newSession({ ...map, nights: map.nights.slice(weather), ...(gifts.length > 0 && { run: { leg: 1, from: map.id, water: 'fair' as const, seed: 1, crew: [], pledge: null, ...map.run, gifts } }) });
   Object.assign(view, { tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null, reach: null, paused: false });
   if (!built) return;
   put('lamp', 8, 5, 1.2);
@@ -230,10 +235,13 @@ for (const map of [...CAMPAIGN, LONG_WATCH]) {
 }
 
 /** A coast of a run on the last morning there, with a few lighthouses that would do it some good. */
-function coastOf(id: string, no: number, flip: Flip = 'plain', ...gifts: GiftId[]): void {
+function coastOf(id: string, no: number, flip: Flip = 'plain', ...more: (WaterId | GiftId)[]): void {
+  const isWater = (x: WaterId | GiftId): x is WaterId => x in RUN.waters;
+  const water = more.find(isWater) ?? 'fair';
+  const gifts = more.filter((x): x is GiftId => !isWater(x));
   const leg = no - 1;
   const plan = planOf({ coast: id, leg });
-  const drawn = drawLeg(plan, leg, null, rng(1), flip);
+  const drawn = drawLeg(plan, leg, water, rng(1), flip);
   const last = leg === RUN_LEGS.length - 1;
   fresh(false, plan.nights.length - 1, runCoast(last ? withDerelict(drawn) : drawn, 200, [], { seed: 1, gifts, crew: [], pledge: null, ...(last && { letGo: true as const }) }), gifts);
   if (s.rules.fieldLights) for (const k of [...s.world.meadowCells].slice(0, 3)) put('field', k % COLS, Math.floor(k / COLS));
@@ -264,7 +272,7 @@ const lc = {
     frame(s.phase === 'day' ? 40 : 2);
     return `${name}: ${s.phase} ${s.phaseT.toFixed(1)}`;
   },
-  coast(id: string, no: number, flip?: Flip, ...gifts: GiftId[]): void { coastOf(id, no, flip, ...gifts); frame(40); },
+  coast(id: string, no: number, flip?: Flip, ...more: (WaterId | GiftId)[]): void { coastOf(id, no, flip, ...more); frame(40); },
   /** Magnify around a world point; no arguments to go back. */
   look(x?: number, y = 0, scale = 3): void {
     const app = document.querySelector<HTMLElement>('#app')!;
@@ -313,7 +321,7 @@ if (location.hash.includes('bare')) document.body.classList.add('bare');
 window.lc = lc;
 const t1 = performance.now();
 const asked = new URLSearchParams(location.search);
-const [id, no, flip, ...gifts] = (asked.get('coast') ?? '').split(',');
-if (id) lc.coast(id, Number(no), flip as Flip | undefined, ...gifts as GiftId[]); else lc.go('day');
+const [id, no, flip, ...more] = (asked.get('coast') ?? '').split(',');
+if (id) lc.coast(id, Number(no), flip as Flip | undefined, ...more as (WaterId | GiftId)[]); else lc.go('day');
 if (asked.has('night')) { toNight(Number(asked.get('night'))); frame(2); }
 console.log(`init ${Math.round(t1 - t0)} ms, first state ${Math.round(performance.now() - t1)} ms, page ${Math.round(performance.now())} ms`);

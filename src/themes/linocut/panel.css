@@ -212,7 +212,7 @@
 .lc-ui .ships-tally > :last-child dd { color: var(--danger); }
 .lc-ui .takings dd { font-size: 20px; }
 .lc-ui .report[data-offer] .news .takings { border-block: 4px dashed var(--ink); padding: 6px 0; }
-.lc-ui .voyage footer .go { background: #f4e9cf; }
+.lc-ui .voyage footer, .lc-ui .voyage footer .go { background: #f4e9cf; }
 .lc-ui .crew strong { font: 400 1em Gouge, sans-serif; }
 /* The coast you leave, by night, with your own lamps burning on it. */
 .lc-ui .farewell .frame { border: 5px solid var(--ink); }
@@ -240,16 +240,37 @@
 .lc-ui .seaway .water { inset: 5px; width: calc(100% - 10px); height: calc(100% - 10px); }
 .lc-ui .seaway .water .wave { fill: #6fb0ae; }
 .lc-ui .seaway .sketch { border-bottom-width: 4px; }
-.lc-ui .seaway .sheet:not([data-state='open']) { box-shadow: none; }
-.lc-ui .seaway .sheet .words strong { font-size: 21px; }
-.lc-ui .seaway .sheet .no { min-width: 38px; font-size: 21px; padding: 6px 0; border-width: 0 4px 4px 0; }
-.lc-ui .seaway button.sheet[data-state='open'] { box-shadow: none; filter: drop-shadow(5px 5px 0 var(--ink)); }
+.lc-ui .seaway .sheet { box-shadow: none; }
+.lc-ui .seaway .near .words strong { font-size: 23px; line-height: 1.05; }
+.lc-ui .seaway .small { border: 4px solid var(--ink); border-image: none; }
+.lc-ui .seaway .small .words strong { font-size: 15px; }
+.lc-ui .seaway .small .sketch { border-bottom-width: 3px; }
+.lc-ui .seaway .near .sketch { border-bottom: 0; border-right: 4px solid var(--ink); }
+.lc-ui .seaway kbd { padding: 5px 0; font: 400 18px/1 Gouge, sans-serif; background: var(--flame); color: var(--on-magenta); border: solid #15130f; border-width: 0 4px 4px 0; }
+.lc-ui .seaway button.near { filter: drop-shadow(5px 5px 0 var(--ink)); }
+/* Turned from wood and inked, with the red pulled a little out of line. */
+.lc-ui .counter { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath fill='%23cf3019' d='M98.6 52.4L96.0 69.6L85.3 84.0L76.6 93.8L59.0 97.9L38.4 96.3L24.8 88.6L15.7 76.4L8.0 61.7L8.6 45.5L16.9 30.2L27.5 17.0L40.5 12.4L59.8 9.5L75.3 13.3L88.6 23.8L96.1 36.8Z'/%3E%3Cpath fill='%2315130f' d='M92.3 46.5L89.7 63.3L83.2 76.2L66.6 90.2L51.0 92.1L36.2 90.6L23.6 84.1L10.1 73.8L3.0 54.5L5.5 38.2L9.3 25.1L21.9 10.4L38.7 5.4L53.3 2.7L68.2 8.6L80.7 18.4L92.4 33.9Z'/%3E%3Cpath fill='%23f4e9cf' d='M88.5 48.6L86.3 62.5L79.7 73.7L71.9 79.7L56.2 87.1L43.5 86.3L33.0 83.7L21.5 77.0L15.4 68.5L8.8 55.7L10.5 40.4L15.1 28.4L22.7 19.2L30.1 12.1L44.0 9.4L60.6 9.5L69.8 13.5L80.1 23.6L86.3 33.5Z'/%3E%3Cpath fill='%2315130f' d='M85.1 49.3L82.2 59.5L78.4 68.5L68.6 78.5L58.0 83.2L46.5 84.5L33.2 80.4L23.8 74.6L17.4 66.3L13.2 52.6L12.9 40.7L17.8 29.7L22.5 22.3L35.3 14.6L43.9 12.8L57.8 13.6L69.9 18.8L76.3 24.7L83.1 35.5Z'/%3E%3Cpath fill='%23f4e9cf' d='M80.0 47.2L76.8 61.4L69.9 72.0L60.6 78.2L47.4 80.3L34.6 76.1L21.7 67.9L17.9 56.3L15.6 40.3L22.7 28.8L34.9 19.9L46.9 16.1L56.6 17.6L70.1 22.6L77.7 33.3Z'/%3E%3Cpath fill='%23e0cc9a' d='M24 33l4.8 -1.3l11.2 1l-11.2 1.2Z'/%3E%3Cpath fill='%23e0cc9a' d='M58 28l3.9 -1.3l9.1 1l-9.1 1.2Z'/%3E%3Cpath fill='%23e0cc9a' d='M21 60l3.6 -1.3l8.4 1l-8.4 1.2Z'/%3E%3Cpath fill='%23e0cc9a' d='M62 68l4.2 -1.3l9.8 1l-9.8 1.2Z'/%3E%3Cpath fill='%23e0cc9a' d='M34 74l6.0 -1.3l14.0 1l-14.0 1.2Z'/%3E%3C/svg%3E") center / 100% no-repeat; color: #15130f; --paper: #f4e9cf; }
+.lc-ui .counter[data-water='rough'] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath fill='%23cf3019' d='M98.7 53.7L94.4 72.6L86.9 84.5L75.2 93.4L56.9 99.7L43.7 97.3L27.9 92.1L15.8 76.0L7.4 59.6L9.1 44.8L15.5 32.8L27.3 19.0L39.7 12.0L54.8 9.1L73.7 12.6L87.1 23.5L95.9 37.6Z'/%3E%3Cpath fill='%2315130f' d='M94.0 47.8L89.1 64.8L83.4 75.9L70.2 88.5L51.5 93.2L35.7 91.6L23.2 85.0L10.3 74.1L3.9 59.1L3.3 42.2L10.0 25.3L23.9 12.1L33.3 4.3L52.6 4.4L71.8 7.9L80.0 16.2L89.1 30.0Z'/%3E%3Cpath fill='%23f4e9cf' d='M88.4 46.9L86.3 61.9L80.1 70.7L71.1 79.6L56.9 85.8L45.1 86.7L33.6 84.4L20.4 76.1L15.3 68.5L9.0 56.3L9.1 39.9L14.1 27.6L22.9 17.1L31.3 11.6L45.1 8.1L58.4 9.9L69.5 14.7L78.5 23.6L86.9 36.4Z'/%3E%3Cpath fill='%2315130f' d='M84.8 46.3L83.1 60.6L77.1 69.1L67.5 78.9L58.2 83.0L45.9 84.4L35.7 81.1L23.1 73.1L16.9 66.3L13.5 53.3L12.7 41.8L15.9 32.0L23.2 22.8L32.7 16.3L47.6 12.2L59.3 13.8L68.9 17.6L76.8 26.9L82.9 36.6Z'/%3E%3Cpath fill='%2324555f' d='M79.6 50.2L76.8 61.8L67.6 72.6L56.9 79.9L43.1 81.5L33.6 76.4L22.1 65.9L17.7 55.7L16.1 39.3L23.7 28.2L34.1 18.8L43.8 16.0L57.8 18.1L70.2 24.3L79.4 34.6Z'/%3E%3Cpath fill='%233f8088' d='M24 33l4.8 -1.3l11.2 1l-11.2 1.2Z'/%3E%3Cpath fill='%233f8088' d='M58 28l3.9 -1.3l9.1 1l-9.1 1.2Z'/%3E%3Cpath fill='%233f8088' d='M21 60l3.6 -1.3l8.4 1l-8.4 1.2Z'/%3E%3Cpath fill='%233f8088' d='M62 68l4.2 -1.3l9.8 1l-9.8 1.2Z'/%3E%3Cpath fill='%233f8088' d='M34 74l6.0 -1.3l14.0 1l-14.0 1.2Z'/%3E%3C/svg%3E"); color: #f4e9cf; --paper: #24555f; --flame: #ffbe3d; }
+.lc-ui .counter[data-water='uncharted'] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath fill='%23cf3019' d='M99.8 56.6L93.4 71.9L86.2 84.6L72.9 93.4L59.5 98.4L42.8 97.6L29.4 90.5L14.8 76.5L8.6 62.3L10.4 46.8L15.9 28.7L26.9 17.2L44.0 10.4L59.1 9.8L74.2 13.5L85.1 23.7L96.0 37.4Z'/%3E%3Cpath fill='%2315130f' d='M94.5 49.3L92.5 63.0L83.4 77.3L71.1 87.8L54.8 93.2L34.7 91.7L21.0 85.0L9.8 68.6L2.9 56.4L4.7 38.4L8.5 24.6L18.9 13.0L38.4 5.2L51.6 3.7L68.6 8.2L84.3 18.7L91.1 30.3Z'/%3E%3Cpath fill='%23f4e9cf' d='M88.9 47.4L84.7 62.1L78.8 73.8L72.5 80.6L59.2 85.6L45.6 87.6L34.1 85.2L20.6 76.0L12.9 65.7L10.0 52.9L9.5 42.2L12.0 30.4L22.8 19.2L33.1 11.8L43.9 9.5L57.8 10.6L70.4 15.1L79.2 21.8L84.4 33.4Z'/%3E%3Cpath fill='%2315130f' d='M83.9 49.0L83.1 58.5L78.4 68.9L66.8 78.0L56.6 83.1L44.9 84.6L32.2 79.9L22.7 73.8L16.7 63.0L13.2 52.0L12.6 43.6L16.8 29.2L23.3 21.5L31.8 15.1L44.6 12.1L55.6 13.5L66.5 16.6L77.5 25.7L82.9 37.8Z'/%3E%3Cpath fill='%23f2ab27' d='M81.6 48.7L76.5 62.8L72.4 71.3L59.2 78.3L43.7 79.2L30.6 75.1L22.6 69.5L17.8 54.2L16.4 39.4L22.6 27.7L35.0 20.0L47.4 15.1L57.5 16.4L69.9 23.0L78.6 35.7Z'/%3E%3Cpath fill='%23d98e14' d='M24 33l4.8 -1.3l11.2 1l-11.2 1.2Z'/%3E%3Cpath fill='%23d98e14' d='M58 28l3.9 -1.3l9.1 1l-9.1 1.2Z'/%3E%3Cpath fill='%23d98e14' d='M21 60l3.6 -1.3l8.4 1l-8.4 1.2Z'/%3E%3Cpath fill='%23d98e14' d='M62 68l4.2 -1.3l9.8 1l-9.8 1.2Z'/%3E%3Cpath fill='%23d98e14' d='M34 74l6.0 -1.3l14.0 1l-14.0 1.2Z'/%3E%3C/svg%3E"); --colza: #fff3d6; --paper: #f2ab27; }
+.lc-ui .counter .icon { translate: -1.5% -2%; }
+/* The wash where one lies on the water. */
+.lc-ui .token::before { content: ''; position: absolute; inset: auto -26% -5%; height: 22%; background: linear-gradient(#f4e9cf 0 0) 22% 20% / 34% 3px no-repeat, linear-gradient(#f4e9cf 0 0) 84% 55% / 40% 3px no-repeat, linear-gradient(#f4e9cf 0 0) 40% 95% / 30% 3px no-repeat; clip-path: polygon(0 22%, 30% 0, 100% 30%, 88% 70%, 66% 100%, 20% 100%); }
+.lc-ui .leg-no { font: 400 17px/1 Gouge, sans-serif; color: #15130f; background: #f4e9cf; padding: 5px 9px 4px; clip-path: polygon(1% 8%, 98% 0, 100% 90%, 3% 100%); }
+.lc-ui .halt { background: #15130f; color: #f4e9cf; --paper: #15130f; --flame: #ff7455; --colza: #ffbe3d; box-shadow: 0 0 0 2px #f4e9cf; }
+.lc-ui .halt.marked { background: #cf3019; }
+.lc-ui .key { border-top: 4px solid var(--ink); }
+.lc-ui .key b { font: 400 15px/1.2 Gouge, sans-serif; }
+.lc-ui .kind b { font: 400 1em/1.2 Gouge, sans-serif; color: var(--danger); }
+.lc-ui .seaway [aria-pressed='true'] .kind b { color: var(--colza); }
+.lc-ui .doors .ask { background: var(--ink); color: var(--paper); font: 400 17px/1.1 Gouge, sans-serif; }
+.lc-ui .door + .door { border-top: 0; }
+.lc-ui .door[aria-pressed='true'] .sign { --paper: #15130f; background: #15130f; color: #f4e9cf; box-shadow: inset 0 0 0 5px #cf3019; }
 .lc-ui .seaway button.sheet[aria-pressed='true'] { --paper: #15130f; background: #15130f; color: #f4e9cf; }
-.lc-ui .seaway button.sheet[aria-pressed='true'], .lc-ui .gift:has(.plate)[aria-pressed='true'] { border: 7px solid #cf3019; border-image: none; box-shadow: none; filter: drop-shadow(5px 5px 0 #15130f); }
+.lc-ui .seaway button.near[aria-pressed='true'], .lc-ui .gift:has(.plate)[aria-pressed='true'] { border: 7px solid #cf3019; border-image: none; box-shadow: none; filter: drop-shadow(5px 5px 0 #15130f); }
 /* A block that was not used is struck through, as a printer cancels one. */
 .lc-ui .seaway [data-state='passed'] .view::after { background: repeating-linear-gradient(112deg, #5aa0a0 0 4px, #0000 4px 9px); }
-.lc-ui .seaway [data-state='passed'] .no { background: #8b7c5e; }
-.lc-ui .roads .marked { stroke: var(--flame); }
+.lc-ui .seaway path:is(.led, .marked) { stroke: #f4e9cf; }
+.lc-ui .seaway[data-leading='true'] .roads path.marked { stroke: var(--flame); }
 .lc-ui .boat { filter: drop-shadow(2px 0 0 #f4e9cf) drop-shadow(-2px 0 0 #f4e9cf) drop-shadow(0 2px 0 #f4e9cf) drop-shadow(0 -2px 0 #f4e9cf); }
 .lc-ui .waters > span { background: #14363f; }
 .lc-ui .waters .tide { color: #7fc0bd; }
@@ -284,8 +305,7 @@
 }
 .lc-ui .gift .plate .icon { --paper: #f4e9cf; color: #15130f; }
 .lc-ui .report[data-offer] .gift:has(.plate) kbd { left: 0; top: 0; min-width: 32px; padding: 5px 0; text-align: center; background: var(--flame); color: var(--on-magenta); border: solid var(--ink); border-width: 0 4px 4px 0; }
-.lc-ui :is(.route, .seaway) [data-state='lost'] .sketch { filter: brightness(0.35); }
-.lc-ui .report .sheet .words strong { font-size: 18px; }
+.lc-ui .seaway [data-state='lost'] .sketch { filter: brightness(0.35); }
 .lc-ui .report .scene { margin: -14px -18px 0; }
 .lc-ui .report .scene + h2 { margin-top: -12px; }
 /* Tighter furniture for small windows */
@@ -327,15 +347,14 @@
   .lc-ui .letter header { padding-bottom: 15px; margin-bottom: 10px; }
   .lc-ui .log::before { background: linear-gradient(90deg, var(--ink) 11px, #0000 0); }
   .lc-ui .seaway .sheet, .lc-ui .gift:has(.plate) { border: 4px solid var(--ink); border-image: none; }
-  .lc-ui .seaway .sheet .no { min-width: 28px; font-size: 16px; padding: 3px 0; border-width: 0 3px 3px 0; }
   .lc-ui .album .written { background: #24555f; }
   .lc-ui .gift .plate { border-bottom: 0; border-right: 4px solid var(--ink); }
   .lc-ui .album { border-width: 3px; }
   .lc-ui .album h2 { font-size: 26px; }
   .lc-ui .tab { font-size: 18px; }
   .lc-ui .seaway { border: 4px solid var(--ink); border-image: none; }
+  .lc-ui .seaway .near .words strong { font-size: 21px; }
   .lc-ui .sign b { font-size: 14px; }
-  .lc-ui .seaway .sheet .words strong { font-size: 18px; }
   .lc-ui .hand-left { min-width: 0; }
   .lc-ui .conditions { display: flex; gap: 2px 14px; }
   .lc-ui .verdict { grid-area: 2 / 1; }
@@ -406,9 +425,6 @@
   .lc-ui .seaway .sheet, .lc-ui .gift:has(.plate) { border: 3px solid var(--ink); border-image: none; }
   .lc-ui .seaway { border: 4px solid var(--ink); border-image: none; }
   .lc-ui .letter header { padding-bottom: 13px; }
-  .lc-ui .seaway .sketch { border-bottom-width: 3px; }
-  .lc-ui .seaway .sheet .no { min-width: 26px; font-size: 16px; padding: 3px 0; border-width: 0 3px 3px 0; }
-  .lc-ui .seaway .sheet .words strong { font-size: 15px; }
   .lc-ui .gifts { gap: 5px 10px; }
   .lc-ui .gift { padding: 4px 10px; }
   .lc-ui .marks-won { grid-template-columns: repeat(3, 1fr); }

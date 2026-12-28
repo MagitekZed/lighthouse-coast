@@ -1,6 +1,6 @@
 // The Long Watch before it sails, or while it waits: what it is, the coasts ahead and the best so far.
 import type { Actions } from '../app/view';
-import { giftsOf, purseOf, type Run } from '../game/run';
+import { crewOf, giftsOf, purseOf, type Run } from '../game/run';
 import type { GiftId } from '../game/gifts';
 import type { TradeId } from '../game/crew';
 import { CAMPAIGN } from '../game/maps';
@@ -9,7 +9,7 @@ import { icon, lantern } from './dress';
 import { crewList, giftList } from './gifts';
 import { landing } from './notes';
 import { marked, way, type Way } from './route';
-import { coastText, plural, RUN_TERMS, watchText } from './words';
+import { coastText, plural, RUN_TERMS, WATER_NAME, watchText } from './words';
 
 export function createWatch(actions: Actions): Part {
   const terms = h('ul', { class: 'terms' }, ...RUN_TERMS.map((t) => h('li', {}, t.icon === 'lantern' ? lantern() : icon(t.icon), h('span', {}, h('strong', {}, t.name), h('span', {}, t.means)))));
@@ -21,15 +21,16 @@ export function createWatch(actions: Actions): Part {
   const best = h('ol', { class: 'watches' });
   const record = h('section', { class: 'record', 'aria-label': 'Best watches' }, h('h2', {}, 'Best watches'), best);
   const lesson = h('p', { class: 'lesson' }, 'New to the coast? The campaign teaches it one light at a time.');
+  const saved = h('p', { class: 'lesson' }, 'It is saved as you play, so you can leave at any moment and carry on later.');
   const el = h('main', { class: 'charts', 'data-plate': 'day' },
     h('div', { class: 'index voyage' },
       h('header', {}, h('h1', {}, 'The Long Watch'), button('plain', () => actions.openTitle(), 'Back')),
-      terms, where, aboard, coasts, h('footer', {}, h('div', { class: 'go' }, go, over.el), record, lesson)));
+      terms, where, aboard, coasts, h('footer', {}, h('div', { class: 'go' }, go, over.el), record, h('div', { class: 'asides' }, lesson, saved))));
   const visible = show(el);
   const setGo = text(go);
   const setWhere = text(where);
-  const parts = [terms, where, over.el, record, lesson].map((x) => show(x));
-  const [showTerms, showWhere, showOver, showRecord, showLesson] = parts as [typeof visible, typeof visible, typeof visible, typeof visible, typeof visible];
+  const parts = [terms, where, over.el, record, lesson, saved].map((x) => show(x));
+  const [showTerms, showWhere, showOver, showRecord, showLesson, showSaved] = parts as [typeof visible, typeof visible, typeof visible, typeof visible, typeof visible, typeof visible];
   const setBest = differ<string>((v) => { best.replaceChildren(...v.split('|').map((w) => h('li', {}, w.charAt(0).toUpperCase() + w.slice(1)))); });
   /** The gifts and then the trades, each a list of names. */
   const setAboard = differ<string>((v) => {
@@ -62,12 +63,12 @@ export function createWatch(actions: Actions): Part {
       const fresh = !run || run.stage === 'setting-out';
       const first = run && marked(run, view.fork);
       // A gift may change what the coasts ahead will pay.
-      draw(run && `${run.seed} ${run.stage} ${run.leg} ${run.session.nightIndex} ${giftsOf(run).join()}`);
+      draw(run && `${run.seed} ${run.stage} ${run.leg} ${run.session.nightIndex} ${run.answers.length} ${giftsOf(run).join()}`);
       map?.mark(view.fork ?? null);
       showTerms(fresh);
       showWhere(!fresh);
       showOver(!fresh && run.stage !== 'over');
-      setAboard(fresh ? '|' : `${giftsOf(run).join(' ')}|${run.accounts.flatMap((a) => a.crew).join(' ')}`);
+      setAboard(fresh ? '|' : `${giftsOf(run).join(' ')}|${crewOf(run).join(' ')}`);
       setGo(fresh ? (first ? `Begin at ${first}` : 'Choose your first coast') : run.stage === 'over' ? 'See how it ended' : 'Carry on the watch');
       go.disabled = fresh && !first;
       if (!fresh) {
@@ -78,6 +79,7 @@ export function createWatch(actions: Actions): Part {
       }
       showRecord(progress.watches.length > 0);
       setBest(progress.watches.map(watchText).join('|'));
+      showSaved(fresh && !view.unsaved);
       showLesson(fresh && progress.watches.length === 0 && !progress.marks[CAMPAIGN[0]!.id]?.kept);
       if (opening) (go.disabled ? coasts.querySelector<HTMLElement>('button') : go)?.focus();
     },
@@ -100,7 +102,7 @@ export function createLandfall(): Part {
       const now = landing(s, view);
       shown(String(now));
       if (!now) return;
-      setLeg(coastText(s.map.run!.leg));
+      setLeg(`${coastText(s.map.run!.leg)}, ${WATER_NAME[s.map.run!.water].toLowerCase()}`);
       setName(s.map.name);
       setBlurb(s.map.blurb);
     },

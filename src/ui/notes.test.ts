@@ -47,6 +47,36 @@ describe('the notes about uncharted water', () => {
   });
 });
 
+describe('the note about uncharted water on a run', () => {
+  const lying = (uncharted: 'none' | 'unsailed' | 'all'): Run => {
+    const run = ashore();
+    const { map } = run.session;
+    run.session = newSession({ ...map, lives: 99, rules: { ...map.rules, uncharted } }, 1);
+    run.session.clock = 10;
+    decline(run.session);
+    return run;
+  };
+  it('comes before anything else that can wait, points at a channel nobody has sailed, and is said once', () => {
+    const run = lying('unsailed');
+    expect([seen(run), seen(run, {}, told('unsailed'))]).toEqual(['unsailed', 'behind']);
+    expect(seen(run, { tool: 'field' })).toBe('fields');
+    const at0 = noteOf(run.session, { tool: null, run } as unknown as View, told() as Progress)!.first!(run.session);
+    expect(run.session.world.lanes[run.session.forecast.uncharted[0]!]!.points.some((p) => Math.hypot(p.x - at0.x, p.y - at0.y) < 40)).toBe(true);
+    // The campaign's own words for it are never said on a run.
+    expect(seen(run, {}, told('unsailed', 'behind'))).toBeNull();
+  });
+  it('is not said of charted water, nor of a blind chart, nor once every channel in use has been sailed', () => {
+    expect([seen(lying('none')), seen(lying('all'), {}, told('behind'))]).toEqual(['behind', 'blind']);
+    const run = lying('unsailed');
+    lightLamps(run.session);
+    until(run.session, 'dawn');
+    decline(run.session);
+    beginDay(run.session);
+    const left = run.session.forecast.uncharted.length;
+    expect(seen(run, {}, told('crew'))).toBe(left > 0 ? 'unsailed' : null);
+  });
+});
+
 describe('notes about a run', () => {
   it('says first that nothing built can come along, and says it once', () => {
     expect(seen(ashore())).toBe('behind');
@@ -102,6 +132,11 @@ describe('notes about a run', () => {
     const kept = { kept: true, allHome: false, clockwork: false, steadyHand: false };
     const taught = { ...told('behind'), marks: { 'blind-side': kept, haar: kept } };
     expect([seen(run, { tool: 'mirror' }, taught), seen(run, { tool: 'buoy' }, taught)]).toEqual([null, null]);
+  });
+
+  it('says of the bell buoy, before the first is laid, that it needs shallow water', () => {
+    const run = ashore();
+    expect(noteOf(run.session, { tool: 'buoy', run } as unknown as View, told() as Progress)!.text).toContain('shallow water');
   });
 
   it('keeps quiet while a gift waits, whatever else is due', () => {

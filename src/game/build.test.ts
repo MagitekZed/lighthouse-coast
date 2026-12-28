@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { Building, BuildKind, LensKind } from './types';
-import { COST, JETTY_COST, LENS, MAX_BUOYS, MAX_LAMPS } from './tuning';
+import type { Building, BuildKind, LensKind, MapDef } from './types';
+import { COLS, COST, JETTY_COST, LENS, MAX_BUOYS, MAX_LAMPS, SHELF } from './tuning';
 import { fieldYield, harvest, quote, REFUSAL_TEXT, route, trackPrice, upkeep } from './build';
 import { RULES } from './rules';
-import { buildWorld } from './world';
+import { signedDistance } from './geometry';
+import { buildWorld, cellAt, cellCentre, cellIndex, mooringAt, type World } from './world';
 import { rng } from './rng';
 import { lensPrice, newSession, place, refundFor, remove, setLens, type Session } from './session';
 import { at, building, coast } from './testkit';
@@ -134,6 +135,80 @@ const tomorrow = (s: Session): Session => newSession(s.map, s.seed, {
 });
 const fresh = () => newSession(coast());
 const total = (s: Session) => s.oil + s.buildings.reduce((a, b) => a + b.paid, 0);
+
+describe('water shallow enough for a bell', () => {
+  /** The same coast as in the other tests, but with depths like those of a real one. */
+  const sea = (over: Partial<MapDef> = {}, shoals: MapDef['reefs'] = []): World => {
+    const { shelf: _all, ...map } = coast();
+    return buildWorld({ ...map, ...over }, shoals);
+  };
+  const bell = (x: World, col: number, row: number) => quote(x, [], 999, 'buoy', at(col, row)).refusal;
+  const BANK = { x: 620, y: 700, r: 50 };
+  const ROCK = { x: 620, y: 700, r: 30 };
+  /** Every cell of open water, and how far it is from the shore. */
+  const water = (x: World) => x.ground.flatMap((g, k) => {
+    const cell = at(k % COLS, Math.floor(k / COLS));
+    const c = cellCentre(cell);
+    return g === 'water' ? [{ cell, off: Math.min(...x.land.map((p) => signedDistance(c.x, c.y, p))) }] : [];
+  });
+
+  it.each([['the usual shelf', undefined], ['a narrow shelf', 25], ['a broad shelf', 170]] as const)('lies along the shore and nowhere else: %s', (_, own) => {
+    const x = sea(own === undefined ? {} : { shelf: own });
+    const shelf = own ?? SHELF;
+    // The rule reads the distance off a grid, so just at the edge it may be a unit or two out.
+    const sure = water(x).filter(({ off }) => Math.abs(off - shelf) > 3);
+    for (const { cell, off } of sure) expect(bell(x, cell.col, cell.row), `${cell.col},${cell.row}`).toBe(off < shelf ? null : 'deep');
+    expect(sure.filter(({ off }) => off < shelf).length).toBeGreaterThan(10);
+    expect(sure.filter(({ off }) => off > shelf).length).toBeGreaterThan(100);
+  });
+
+  it('lies on a bank too, however far out, and is no danger to a ship there', () => {
+    const [plain, x] = [sea(), sea({ banks: [BANK] })];
+    expect([bell(plain, 15, 17), bell(x, 15, 17), bell(x, 16, 17), bell(x, 17, 17)]).toEqual(['deep', null, null, 'deep']);
+    // Nothing that wants dry land can stand on it.
+    expect(quote(x, [], 999, 'lamp', at(15, 17)).refusal).toBe('water');
+    expect(x.ground).toEqual(plain.ground);
+    expect(x.hazard).toEqual(plain.hazard);
+  });
+
+  it('is not made by rock, on the first day or risen overnight', () => {
+    const plain = sea();
+    const inshore = { x: 700, y: 345, r: 20 };
+    for (const x of [sea({ reefs: [ROCK, inshore] }), sea({}, [ROCK, inshore])]) {
+      expect(bell(x, 15, 17)).toBe('reef');
+      for (const [col, row] of [[13, 17], [17, 17], [15, 15], [15, 19]] as const) expect(bell(x, col, row)).toBe('deep');
+      // All that rock does is take away the water it stands in.
+      expect([...x.shallows]).toEqual([...plain.shallows].filter((k) => x.ground[k] === 'water'));
+      expect(x.shallows.size).toBeLessThan(plain.shallows.size);
+    }
+    // Rock on a bank leaves the rest of the bank as it was.
+    const both = sea({ reefs: [{ ...ROCK, r: 10 }], banks: [{ ...BANK, r: 90 }] });
+    expect([bell(both, 15, 17), bell(both, 16, 17), both.shallows.has(cellIndex(at(14, 17)))]).toEqual(['reef', null, true]);
+  });
+
+  it('is found beside the square pointed at, where that one is deep but the water under the pointer is not', () => {
+    const x = sea({ reefs: [{ x: 640, y: 740, r: 14 }], banks: [BANK] });
+    // Its own square wherever that is shallow, and wherever the pointer is not over the shallows.
+    expect([mooringAt(x, { x: 601, y: 719 }), mooringAt(x, { x: 700, y: 700 })]).toEqual([at(15, 17), at(17, 17)]);
+    // One corner of the bank lies in a deep square, between two that are shallow.
+    expect([bell(x, 14, 16), bell(x, 15, 16), bell(x, 14, 17)]).toEqual(['deep', null, null]);
+    expect(mooringAt(x, { x: 590, y: 664 })).toEqual(at(15, 16));
+    expect(mooringAt(x, { x: 584, y: 672 })).toEqual(at(14, 17));
+    // Over the rock itself there is no water to point at.
+    expect(mooringAt(x, { x: 640, y: 742 })).toEqual(at(16, 18));
+    // Never further than one square off, and always somewhere a bell may lie.
+    for (let y = 640; y < 760; y += 7) for (let px = 560; px < 680; px += 7) {
+      const to = mooringAt(x, { x: px, y });
+      const own = cellAt(px, y);
+      expect(Math.max(Math.abs(to.col - own.col), Math.abs(to.row - own.row))).toBeLessThanOrEqual(1);
+      if (to.col !== own.col || to.row !== own.row) expect(bell(x, to.col, to.row)).toBeNull();
+    }
+    // And on dry land it stays where it is, for that is another mistake.
+    const [k] = x.ground.flatMap((g, i) => (g === 'land' ? [i] : []));
+    const dry = at(k! % COLS, Math.floor(k! / COLS));
+    expect(mooringAt(x, cellCentre(dry))).toEqual(dry);
+  });
+});
 
 describe('fields that thin out', () => {
   it('yield in full up to a number, less after it, and pass that place on when one is dug up', () => {

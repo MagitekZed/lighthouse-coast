@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type { NightDef } from '../types';
+import type { Bank, NightDef } from '../types';
 import { CAMPAIGN, LONG_WATCH, mapById } from './index';
 import { challengeOf } from '../deal';
 import { night, sail } from './draw';
-import { drawLeg, RUN_LEGS, runCoast, type RunCoast } from './run';
+import { drawLeg, nightsOf, RUN_LEGS, runCoast, type RunCoast } from './run';
 import { inAny, inPolygon, signedDistance } from '../geometry';
 import { quote, siteRefusal } from '../build';
 import { endlessNight } from '../endless';
 import { forecastNight, unchartedLanes } from '../forecast';
 import { rng } from '../rng';
 import { rulesFor } from '../gifts';
-import { newSession, place, reachedByLamp, refundFor } from '../session';
+import { newSession, place, reachedByLamp, refundFor, rehearse } from '../session';
 import { building } from '../testkit';
-import { COLS, JETTY_COST, PILOT, TAU, WORLD_H, WORLD_W } from '../tuning';
+import { BUOY_RADIUS, CELL, COLS, JETTY_COST, PILOT, TAU, WORLD_H, WORLD_W } from '../tuning';
 import { buildWorld, cellAt, cellCentre, cellIndex, hazardDistance, inBounds, LANE_STEP, worksAt } from '../world';
 
 const ALL = [...CAMPAIGN, LONG_WATCH];
@@ -21,20 +21,31 @@ const byLanes = ({ ways }: RunCoast): RunCoast['ways'][] => {
   const of = (way: RunCoast['ways'][number]): string => [...way.lanes].sort().join();
   return [...new Set(ways.map(of))].map((set) => ways.filter((way) => of(way) === set));
 };
+/** Each night as it may come in any water that a leg may lie in, and no two alike. One number picks the weather, so a dozen find all there is. */
+const plansOf = (c: RunCoast, leg: number): ReturnType<typeof nightsOf>[] => {
+  const waters = leg === RUN_LEGS.length - 1 ? ['rough', 'uncharted'] as const : ['fair', 'rough', 'uncharted'] as const;
+  const years = waters.flatMap((water) => Array.from({ length: 12 }, (_, k) => nightsOf(c, leg, water, () => k / 12)));
+  return c.nights.map((_, i) => [...new Map(years.map((nights) => [JSON.stringify(nights[i]), nights[i]!])).values()]);
+};
 /** Every coast of a run on every leg it may stand on, by every way it may be drawn: on the first night's tides here, and on all of them below. */
 const RUNS = RUN_LEGS.flatMap((coasts, leg) => coasts.flatMap((c) => byLanes(c).map((ways) => {
   const { lanes, tides } = ways[0]!;
-  const sea = (way: RunCoast['ways'][number], tide: number, i: number): NightDef => {
-    const { ships, currentSpeed, weather } = c.nights[i]!;
+  const plans = plansOf(c, leg);
+  const sea = (way: RunCoast['ways'][number], tide: number, i: number, { ships, currentSpeed, weather } = plans[i]![0]!): NightDef => {
     return night(tide, currentSpeed, weather, ...ships.flatMap((count, k) => (count > 0 ? [sail(lanes.indexOf(way.lanes[k]!), 'sloop', count)] : [])));
   };
-  const drawn = { ...drawLeg(c, leg, null, rng(1), 'plain'), lanes, nights: c.nights.map((_, i) => sea(ways[0]!, tides[i % tides.length]!, i)) };
+  const drawn = { ...drawLeg(c, leg, 'rough', rng(1), 'plain'), lanes, nights: c.nights.map((_, i) => sea(ways[0]!, tides[i % tides.length]!, i)) };
   return {
     name: `Run, leg ${leg + 1}: ${c.chart.name} by lanes ${lanes.join(', ')}`,
     map: runCoast(drawn, 0, [], { seed: 1, gifts: [], crew: [], pledge: null }),
-    seas: ways.flatMap((way) => way.tides.flatMap((tide) => c.nights.map((_, i) => sea(way, tide, i)))),
+    seas: ways.flatMap((way) => way.tides.flatMap((tide) => plans.flatMap((nights, i) => nights.map((plan) => sea(way, tide, i, plan))))),
   };
 })));
+/** Circles that overlap are one bank. */
+const banksOf = (circles: readonly Bank[]): Bank[][] => circles.reduce<Bank[][]>((all, b) => {
+  const near = all.filter((bank) => bank.some((o) => Math.hypot(o.x - b.x, o.y - b.y) < o.r + b.r));
+  return [...all.filter((bank) => !near.includes(bank)), [...near.flat(), b]];
+}, []);
 /** Rough width of a letter against its size, enough to keep a label on its own ground. */
 const LETTER = 0.42;
 /** What the interface covers by day in a 1440 x 900 window: left, top, right, bottom. */
@@ -129,6 +140,19 @@ describe.each([...ALL.map((map) => ({ name: map.name, map, seas: map.nights })),
     for (const r of map.reefs) expect(inAny(r.x, r.y, w.land)).toBe(false);
   });
 
+  it('has sandbanks out at sea wherever there are bells to moor, with room for one on each', () => {
+    const banks = banksOf(map.banks ?? []);
+    if (map.unlocks.includes('buoy')) expect(banks.length).toBeGreaterThan(0);
+    for (const bank of banks) {
+      const on = [...w.shallows].map((k) => cellCentre({ col: k % COLS, row: Math.floor(k / COLS) })).filter((c) => bank.some((b) => Math.hypot(c.x - b.x, c.y - b.y) <= b.r));
+      expect(on.length, `room on the bank at ${bank[0]!.x}, ${bank[0]!.y}`).toBeGreaterThan(0);
+      for (const b of bank) {
+        const ashore = b.r - Math.min(...w.land.map((p) => signedDistance(b.x, b.y, p)));
+        expect(ashore, `how far the bank at ${b.x}, ${b.y} runs up the land`).toBeLessThan(CELL / 2);
+      }
+    }
+  });
+
   it('has legal presets', () => {
     for (const p of map.preset ?? []) {
       expect(inBounds(p.cell)).toBe(true);
@@ -146,6 +170,16 @@ describe.each([...ALL.map((map) => ({ name: map.name, map, seas: map.nights })),
       const kept = newSession(map).buildings;
       const alone = forecastNight(w, kept, def).trouble;
       for (const facing of [0, 2, 4]) expect(forecastNight(w, [...kept, building('lamp', cell, facing)], def).trouble).toBeLessThan(alone / 2);
+    }
+  });
+
+  it('points at water where a bell can lie, and be heard from a channel in use, when it says that one needs the shallows', () => {
+    for (const h of map.hints) if (/bell.*shallow/i.test(h.text)) {
+      const cell = cellAt(h.at!.x, h.at!.y);
+      expect(siteRefusal(w, [], 'buoy', cell)).toBeNull();
+      const c = cellCentre(cell);
+      const near = map.nights[h.night]!.ships.flatMap((s) => w.lanes[s.lane]!.points).map((p) => Math.hypot(p.x - c.x, p.y - c.y));
+      expect(Math.min(...near)).toBeLessThan(BUOY_RADIUS);
     }
   });
 
@@ -219,6 +253,30 @@ describe.each([...ALL.map((map) => ({ name: map.name, map, seas: map.nights })),
   });
 });
 
+it('teaches bells on the first coast that has them, where one bell does the most good', () => {
+  const first = CAMPAIGN.find((m) => m.unlocks.includes('buoy'))!;
+  // The first note of each moment, for a second waits until that one is put away.
+  const said = (night: number, when: string) => first.hints.find((h) => h.night === night && h.when === when)!;
+  expect(said(0, 'day').text).toMatch(/begin with a light.* bell/);
+  expect(said(0, 'placed').text).toMatch(/only .*shallow/);
+  const { text, at } = said(1, 'today');
+  expect(text).toMatch(/bell .*course/);
+  // Beside the lighthouse that does most on the first night, which the fog leaves blind.
+  const light = { col: 16, row: 11 };
+  expect(rehearse(newSession(first), 'lamp', light, 0).trouble).toBeLessThan(1);
+  const s = newSession({ ...first, nights: first.nights.slice(1), startOil: 99 });
+  place(s, 'lamp', light, 0);
+  const alone = s.forecast.trouble;
+  expect(alone).toBeGreaterThan(3);
+  expect(rehearse(s, 'buoy', cellAt(at!.x, at!.y), 0).trouble).toBeLessThan(1);
+});
+
+it('says of the shallows that they do no harm, once a newcomer has built', () => {
+  const said = CAMPAIGN[0]!.hints.find((h) => h.night === 1 && h.when === 'today')!;
+  expect(said.text).toMatch(/shallow.* no harm/);
+  expect(buildWorld(CAMPAIGN[0]!).shallows.has(cellIndex(cellAt(said.at!.x, said.at!.y)))).toBe(true);
+});
+
 describe('a field of the campaign', () => {
   it.each(CAMPAIGN.filter((m) => m.unlocks.includes('field')).flatMap((m) => [m, challengeOf(m, 1)]))('$id: can be taken back the same day, and brings nothing the next', (map) => {
     const s = newSession(map);
@@ -258,7 +316,7 @@ describe('uncharted water', () => {
     });
   });
 
-  it('is nowhere on Watch Island, nor on a run that did not ask for it', () => {
+  it('is nowhere on Watch Island, nor on a run in any other water', () => {
     for (const map of [LONG_WATCH, ...RUNS.map((r) => r.map)]) for (let i = 0; i < 12; i++) {
       const def = map.nights[i] ?? (map.endless ? endlessNight(map, 7, i) : null);
       const rules = rulesFor(map, [], i);

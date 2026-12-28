@@ -26,6 +26,14 @@ export const haar: MapDef = {
     { x: 1178, y: 609, r: 22 }, { x: 730, y: 687, r: 16 }, { x: 891, y: 648, r: 18 }, { x: 884, y: 678, r: 12 },
     { x: 1205, y: 385, r: 20 },
   ],
+  // The Skerries; the tail of Lamb Holm; the mouth of the Gut; the bend by the harbour, where ships need no help; and out in The Haaf.
+  banks: [
+    { x: 600, y: 656, r: 26 }, { x: 610, y: 643, r: 26 }, { x: 623, y: 633, r: 27 }, { x: 638, y: 625, r: 28 }, { x: 655, y: 619, r: 28 }, { x: 674, y: 615, r: 29 }, { x: 695, y: 614, r: 30 },
+    { x: 368, y: 650, r: 27 }, { x: 356, y: 662, r: 27 }, { x: 343, y: 672, r: 28 }, { x: 329, y: 680, r: 27 }, { x: 314, y: 687, r: 26 }, { x: 298, y: 692, r: 25 },
+    { x: 1222, y: 336, r: 28 }, { x: 1207, y: 340, r: 30 }, { x: 1191, y: 343, r: 30 }, { x: 1176, y: 347, r: 26 }, { x: 1160, y: 352, r: 18 },
+    { x: 874, y: 610, r: 27 }, { x: 890, y: 615, r: 30 }, { x: 906, y: 620, r: 31 }, { x: 921, y: 625, r: 29 }, { x: 935, y: 632, r: 24 }, { x: 949, y: 639, r: 17 },
+    { x: 1452, y: 264, r: 27 }, { x: 1472, y: 260, r: 29 }, { x: 1491, y: 258, r: 30 }, { x: 1510, y: 259, r: 28 }, { x: 1530, y: 262, r: 24 },
+  ],
   harbour: { col: 23, row: 10 },
   lanes: [
     { name: 'West Sound', points: pts(0, 610, 240, 600, 500, 640, 740, 650, 890, 600, 935, 500) },
@@ -39,7 +47,7 @@ export const haar: MapDef = {
     night(135, 16, 'fog', sail(0, 'sloop', 4), sail(1, 'freighter', 4)),
     night(135, 17, 'fog', sail(0, 'packet', 4), sail(1, 'sloop', 3), sail(2, 'sloop', 4)),
   ],
-  startOil: 39, stipend: 14, lives: 5, unlocks: ['lamp', 'twin', 'long', 'mirror', 'buoy', 'field'], steadyLamps: 3,
+  startOil: 39, stipend: 18, lives: 5, unlocks: ['lamp', 'twin', 'long', 'mirror', 'buoy', 'field'], steadyLamps: 3,
   labels: [
     { text: 'West Sound', x: 180, y: 530, kind: 'water', size: 28 },
     { text: 'The Haaf', x: 1440, y: 390, kind: 'water', size: 28 },
@@ -54,8 +62,10 @@ export const haar: MapDef = {
     { text: 'Haar Deeps', x: 1000, y: 770, kind: 'water', size: 34 },
   ],
   hints: [
-    { night: 0, when: 'day', text: 'Ships within earshot of a bell buoy keep their course without any light.', at: { x: 660, y: 620 } },
-    { night: 1, when: 'today', text: 'Fog tonight. It shortens every beam, but a bell carries just as far.' },
+    // No one bell saves a ship on the first night, and two cost more oil than there is.
+    { night: 0, when: 'day', text: 'Tonight is clear, so begin with a light. Fog comes tomorrow, and that is work for a bell.' },
+    { night: 0, when: 'placed', text: 'A bell buoy can only lie in shallow water: near a shore, or on a sandbank like this.', at: { x: 380, y: 660 } },
+    { night: 1, when: 'today', text: 'Fog shortens every beam tonight. A bell carries as far as ever, and keeps ships on course.', at: { x: 380, y: 660 } },
     { night: 1, when: 'day', text: 'The Haaf opens tomorrow. No lamp on this side will reach all of it.', at: { x: 1220, y: 470 } },
     { night: 2, when: 'day', text: 'Packets sail fast, so they need light at different moments.' },
     { night: 3, when: 'today', text: 'Freighters are slow and pay double. They take longer to float free.' },

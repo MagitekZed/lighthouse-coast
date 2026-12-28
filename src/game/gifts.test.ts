@@ -24,7 +24,7 @@ const w = buildWorld(coast());
 const having = (...ids: GiftId[]): Rules => ids.reduce(withGift, RULES);
 /** A run's coast with these gifts aboard, on water where nothing else is going on. */
 const aboard = (ids: readonly GiftId[], over: Partial<MapDef> = {}): MapDef =>
-  coast({ run: { leg: 1, from: 'test', seed: 5, gifts: ids, crew: [], pledge: null }, ...over });
+  coast({ run: { leg: 1, from: 'test', water: 'fair', seed: 5, gifts: ids, crew: [], pledge: null }, ...over });
 const nightOf = (bs: ReturnType<typeof building>[], rules: Rules, oil = 100, def: NightDef = calm({ ships: [] })): Night =>
   ({ ...makeNight(bs, def, { seed: 1, oil, rules }), arrivals: [{ t: 9999, lane: 0, kind: 'sloop' }] });
 const turnTo = (e: Emitter, t: number): void => { e.bearing = clockBearing(0, t, e.spin); };
@@ -806,6 +806,10 @@ describe('One great light', () => {
     const great = place(s, 'lamp', at(20, 5), 1)!;
     expect(quoteAt(s, 'lamp', at(30, 5)).refusal).toBe('only');
     expect(setLens(s, great.id, 'long')).toBe(false);
+    // Bells are not to do its work for it.
+    for (let i = 0; i < GIFT.greatBuoys; i++) expect(place(s, 'buoy', at(4 + i, 18))).not.toBeNull();
+    expect(quoteAt(s, 'buoy', at(10, 18)).refusal).toBe('too-many');
+    s.buildings = s.buildings.filter((b) => b.kind !== 'buoy');
     const [e] = makeEmitters(s.buildings, calm({ weather: 'fog' }), s.rules);
     expect([e!.beams, e!.range, e!.grasp]).toEqual([1, GIFT.greatReach, GIFT.greatReach]);
     // Taken down the same day it costs nothing, so the best place can be looked for.
@@ -835,8 +839,9 @@ describe('every gift', () => {
   ];
   const { ways } = newRun(4);
   const legs = ways.flatMap((coasts, leg) => coasts.map((_, i) => chartOf({ ways, path: ways.map(() => i), leg, accounts: [], answers: [] })));
+  /** Shallow all over: where the bells of a test may lie should not hang on where a bank does. */
   const chart = (gifts: readonly GiftId[], leg: number): MapDef =>
-    ({ ...legs[leg]!, startOil: 500, lives: 99, nights: [legs[leg]!.nights.at(-1)!], run: { ...legs[leg]!.run!, gifts, leg: 1 } });
+    ({ ...legs[leg]!, shelf: 2000, startOil: 500, lives: 99, nights: [legs[leg]!.nights.at(-1)!], run: { ...legs[leg]!.run!, gifts, leg: 1 } });
 
   function furnish(s: Session, seed: number): void {
     const r = rng(seed);
@@ -929,6 +934,8 @@ describe('every gift', () => {
     expect(GIFTS.free.text).toContain(`${GIFT.freeHold} seconds`);
     expect(GIFTS.afterglow.text).toContain(`${GIFT.afterglow} seconds`);
     expect(GIFTS.bells.text).toContain(`${GIFT.wakes} seconds`);
+    expect(GIFTS.bells.text).toContain(`cost ${GIFT.bellCost},`);
+    expect(GIFT.bellCost).toBeLessThan(RUN.cost.buoy);
     expect(GIFTS.bearings.text).toContain(`${GIFT.crossWithin} seconds keeps its course ${GIFT.crossFix} times`);
     expect(GIFTS.two.text).toContain(`${GIFT.linger} seconds`);
     expect(GIFT.siren).toEqual({ pay: 2, current: 4 / 3 });
@@ -936,6 +943,7 @@ describe('every gift', () => {
     expect(GIFT.mirrorCost).toBeLessThan(RULES.cost.mirror);
     expect([GIFT.heldReach, GIFT.wokenReach, GIFT.scraped]).toEqual([2, 2, 2]);
     expect([GIFT.pairReach, GIFT.blindReach, GIFT.mirrorReach]).toEqual([4 / 3, 4 / 3, 4 / 3]);
+    expect([GIFTS.great.text.includes('no more than three bell buoys'), GIFT.greatBuoys]).toEqual([true, 3]);
     expect(GIFT.greatReach).toBeGreaterThan(Math.hypot(1600, 1000));
     expect(PERIOD).toBe(8);
   });

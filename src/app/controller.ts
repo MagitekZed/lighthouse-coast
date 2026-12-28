@@ -4,7 +4,7 @@ import type { BuildKind, Building, Cell, MapDef, Ship, Vec2 } from '../game/type
 import { CELL, DT, TAU, WORLD_H, WORLD_W } from '../game/tuning';
 import { angleDiff } from '../game/geometry';
 import { matchesFor } from '../game/light';
-import { cellAt, worksAt } from '../game/world';
+import { cellAt, mooringAt, worksAt } from '../game/world';
 import { isSettled } from '../game/forecast';
 import { pickLamp } from '../game/night';
 import { CAMPAIGN, LONG_WATCH, mapById } from '../game/maps';
@@ -762,7 +762,7 @@ export class Controller {
         this.aimDirty = true;
         return;
       }
-      const cell = cellAt(p.x, p.y);
+      const cell = view.tool === 'buoy' ? mooringAt(this.session.world, p) : cellAt(p.x, p.y);
       if (g && g.cell.col === cell.col && g.cell.row === cell.row && g.kind === view.tool) return;
       this.makeGhost(view.tool, cell, aims(view.tool) ? this.facingFor(worksAt(view.tool, cell)) : 0, false);
       return;
@@ -1045,6 +1045,8 @@ export class Controller {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
     if (view.screen !== 'play') {
       if (e.key === 'Escape' && view.screen !== 'title') actions.openTitle();
+      // The first coasts are numbered like every choice after them.
+      if (view.screen === 'watch' && view.run?.stage === 'setting-out' && aheadOf(view.run)[Number(e.key) - 1]) actions.chooseCoast(Number(e.key) - 1);
       return;
     }
     const onButton = e.target instanceof HTMLButtonElement;

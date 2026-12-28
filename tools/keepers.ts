@@ -1,13 +1,15 @@
 // Who keeps the coasts of a run: how each of them plants, builds and watches, and what each prefers
 // when a gift is held out, a road forks or a stop asks its question.
-import type { Building } from '../src/game/types';
+import type { Building, ShipKind, WaterId } from '../src/game/types';
 import { harvest } from '../src/game/build';
-import type { GiftId } from '../src/game/gifts';
+import type { TradeId } from '../src/game/crew';
+import { rulesFor, type GiftId } from '../src/game/gifts';
 import { RUN_LEGS } from '../src/game/maps/run';
-import { aheadOf, chartOf, choicesOf, legOf, sentBy, totalOf, type Run } from '../src/game/run';
+import { aheadOf, chartOf, choicesOf, giftsOf, isSeen, legOf, sentBy, totalOf, type Run } from '../src/game/run';
+import { payOf } from '../src/game/rules';
 import { lightLamps, newSession, quoteAt, type NightReport, type Session } from '../src/game/session';
-import { settle, type Choice, type ChoiceId } from '../src/game/stops';
-import { COLS, RUN, STOP } from '../src/game/tuning';
+import { settle, type Choice, type ChoiceId, type StopId } from '../src/game/stops';
+import { COLS, GIFT, RUN, STOP } from '../src/game/tuning';
 import { Hand, plant, staked, work, type Bot } from './bots';
 import { sum } from './figures';
 import { expected, outlook } from './planner';
@@ -137,14 +139,16 @@ const MATCHES: readonly (readonly [GiftId, GiftId])[] = [
 /** Places in the order of taste that a match with a gift already held is worth. */
 const MATCHED = 3;
 
+/** Where a gift comes in a keeper's order, for one who holds these already. The lower the better. */
+const place = (keeper: Good, id: GiftId, held: readonly GiftId[]): number =>
+  TASTE[keeper].indexOf(id) - MATCHED * MATCHES.filter(([a, b]) => (a === id && held.includes(b)) || (b === id && held.includes(a))).length;
+
 const any = <T>(xs: readonly T[], r: () => number): T => xs[Math.floor(r() * xs.length)]!;
 
 export function choose(keeper: Keeper, offers: readonly GiftId[], held: readonly GiftId[], r: () => number): GiftId {
   if (keeper === 'nobody') return offers[0]!;
   if (keeper === 'careless') return any(offers, r);
-  const matches = (id: GiftId): number => MATCHES.filter(([a, b]) => (a === id && held.includes(b)) || (b === id && held.includes(a))).length;
-  const place = (id: GiftId): number => TASTE[keeper].indexOf(id) - MATCHED * matches(id);
-  return [...offers].sort((a, b) => place(a) - place(b))[0]!;
+  return [...offers].sort((a, b) => place(keeper, a, held) - place(keeper, b, held))[0]!;
 }
 
 // ── Answers ──────────────────────────────────────────────────────────────────
@@ -169,10 +173,36 @@ const PRIOR = { ships: 12, touched: 0.3 };
  */
 const DREAD: Readonly<Record<Good, number>> = { builder: 15, hands: 11, grower: 13 };
 
+const LEGS = RUN_LEGS.length;
+/** How much worse the same trouble is on each leg than on the third. */
+const HEAVY = [0.5, 0.8, 1, 1.3] as const;
+/**
+ * What each would give on the third leg to have fair water instead. The builder is lost without a chart; the hands, who
+ * watch every ship anyway, mind a hard tide more. It is about what the ships there bring on top, so that much else can tip the scales.
+ */
+const SHY: Readonly<Record<Good, Readonly<Record<WaterId, number>>>> = {
+  builder: { fair: 0, rough: 21, uncharted: 52 }, hands: { fair: 0, rough: 29, uncharted: 44 }, grower: { fair: 0, rough: 25, uncharted: 48 },
+};
+/** How much of what uncharted water is shunned for goes once it is charted. The rest is its tide, which no chart makes weaker. */
+const TOLD = 0.5;
+/** How much more any of it is feared by a crew for whom the water runs harder and every ship pays double. */
+const SIREN = 1.7;
+/** What it is worth there to have the tide run a sixth weaker, or not to have it a sixth stronger. */
+const TIDE: Readonly<Record<Good, number>> = { builder: 14, hands: 17, grower: 15 };
+/** What a free lens, a free bell and mirrors without track save each of them on one coast. The builder and the grower would have laid a bell on most of them anyway; the hands seldom would. */
+const SAVES: Readonly<Record<Good, { readonly lens: number; readonly bell: number; readonly track: number }>> = {
+  builder: { lens: 10, bell: 23, track: 5 }, hands: { lens: 8, bell: 12, track: 2 }, grower: { lens: 10, bell: 22, track: 4 },
+};
+/** How much of a trade is worth paying for, since a crew may well learn it for nothing. */
+const TAUGHT = 0.7;
+/** What a gift one place higher in the order of taste is worth; and to know what lies on a leg before it can be seen. */
+const GIFT_PLACE = 1.5;
+const KNOWING = 6;
+
 /** What the run would begin the next coast with, but for the stop. */
-const aboardOf = (run: Run): number => {
-  const last = run.accounts.at(-1)!;
-  return last.carried + totalOf(last.commission);
+const aboardOf = ({ accounts }: Run): number => {
+  const last = accounts.at(-1);
+  return last ? last.carried + totalOf(last.commission) : RUN.startOil;
 };
 /** The chance that a ship touches bottom, going by the keeper's own record. */
 function likelyTouched(run: Run): number {
@@ -182,7 +212,7 @@ function likelyTouched(run: Run): number {
   return (touched + PRIOR.touched) / (ships + PRIOR.ships);
 }
 /** How far short of plenty the run would begin the next coast: 0 not at all, 1 with nothing. */
-const wantOf = (run: Run): number => Math.max(0, 1 - aboardOf(run) / PLENTY[run.leg + 1]!);
+const wantOf = (run: Run): number => Math.max(0, 1 - aboardOf(run) / PLENTY[run.accounts.length]!);
 
 /** What each open answer is worth to this run, best first. */
 export function reckon(run: Run, keeper: Good): { readonly choice: ChoiceId; readonly worth: number }[] {
@@ -191,15 +221,51 @@ export function reckon(run: Run, keeper: Good): { readonly choice: ChoiceId; rea
   const { lanterns } = run.accounts.at(-1)!;
   const dawns = dawnsAfter(run.leg);
   const risk = likelyTouched(run);
+  const next = run.leg + 1;
+  const last = next === LEGS - 1;
+  const heavy = HEAVY[next]! * (1 + want);
+  const lantern = (last ? 0 : RUN.commission.lantern) + COAST * RISK.lantern * heavy;
+  const chart = chartOf({ ...run, leg: next });
+  const { gifts, crew } = chart.run!;
+  const rules = rulesFor(chart, [], 0);
+  const saves = SAVES[keeper];
+  /** Ships that follow. What they pay at the run's last dawn can no longer be spent. */
+  const convoy = (kind: ShipKind, { count, night }: { readonly count: number; readonly night: number }): number => {
+    const paid = (last && night === chart.nights.length - 1 ? 0 : payOf(kind, rules)) + (last ? 0 : RUN.commission.clean);
+    return count * ((1 - risk) * paid - risk * lantern);
+  };
+  const trade = (id: TradeId): number => {
+    if (id === 'growers') return dawns * sum(run.accounts.map((a) => sentBy(a.fields, [...crew, id]) - sentBy(a.fields, crew)));
+    return TAUGHT * (LEGS - next) * { lampwrights: saves.lens, bellfounders: saves.bell, glaziers: saves.track }[id];
+  };
   // While the man on the quay is watching.
-  const touched = risk * sum(legOf(run, run.leg + 1).nights.slice(0, STOP.nights).flatMap((n) => n.ships.map((c) => c.count)));
-  const worth = ({ choice, oil, sends }: Choice): number => {
+  const touched = risk * sum(legOf(run, next).nights.slice(0, STOP.nights).flatMap((n) => n.ships.map((c) => c.count)));
+  const worth = ({ choice, oil, sends, learns, gives, takes }: Choice): number => {
     const paid = oil * now + sends * dawns;
-    if (choice === 'sleep') return COAST * (RISK.least * (RUN_LEGS.length - 1 - run.leg) + RISK.lantern * (RUN.lanterns - lanterns) + RISK.want * want);
-    if (choice === 'back') return paid + STOP.back.wins * Math.exp(-touched);
-    if (choice === 'advance') return paid + settle('advance', [], { scraped: 0, lost: touched });
-    if (choice === 'still') return paid - DREAD[keeper] - COAST * (2 * risk + RISK.lantern * (RUN.lanterns - lanterns));
-    return choice === 'row' ? paid + STOP.row.sends * STOP.row.dawns : paid;
+    switch (choice) {
+      case 'sleep': return COAST * (RISK.least * (LEGS - next) + RISK.lantern * Math.max(0, RUN.lanterns - lanterns) + RISK.want * want);
+      case 'back': return paid + STOP.back.wins * Math.exp(-touched);
+      case 'advance': return paid + settle('advance', [], { scraped: 0, lost: touched });
+      case 'still': return paid - DREAD[keeper] - COAST * (2 * risk + RISK.lantern * Math.max(0, RUN.lanterns - lanterns));
+      case 'row': return paid + STOP.row.sends * STOP.row.dawns;
+      // Only what is still to be chosen: the next coast is settled.
+      case 'ask': return KNOWING * (LEGS - 1 - next);
+      case 'chart': return paid + TOLD * SHY[keeper].uncharted * heavy;
+      case 'lens': return saves.lens;
+      case 'bell': return paid + saves.bell;
+      case 'lantern': return paid + lantern;
+      case 'pawn': return paid - lantern;
+      case 'learn': case 'learn2': return paid + trade(learns!);
+      case 'neap': return paid + TIDE[keeper] * heavy;
+      case 'spring': return paid - TIDE[keeper] * heavy;
+      case 'sloops': return paid + convoy('sloop', STOP.convoy.sloops);
+      case 'freighters': return paid + convoy('freighter', STOP.convoy.freighters);
+      case 'swap': case 'swap2': {
+        const rest = gifts.filter((g) => g !== gives);
+        return GIFT_PLACE * (place(keeper, gives!, rest) - place(keeper, takes!, rest));
+      }
+      default: return paid;
+    }
   };
   return choicesOf(run).filter((c) => c.refusal === null).map((c) => ({ choice: c.choice, worth: worth(c) }))
     .sort((a, b) => b.worth - a.worth);
@@ -211,20 +277,29 @@ export type Say = 'none' | ChoiceId;
 export function answer(run: Run, keeper: Keeper, say: Say | undefined, r: () => number): ChoiceId {
   const open = choicesOf(run).filter((c) => c.refusal === null).map((c) => c.choice);
   if (say !== undefined && say !== 'none' && open.includes(say)) return say;
-  // Slack Water has no way past it, but a crew that sleeps and is never woken might as well not have called.
-  // Nor has the Rich Ship: whoever is to change nothing lights her in, and runs.ts takes her oil away again.
-  if (say !== undefined || keeper === 'nobody') return (['pass', 'sleep', 'guide', 'watch'] as const).find((c) => open.includes(c))!;
+  // Slack Water has no way past it, but a crew that sleeps and is never woken might as well not have called; and the pilot's
+  // talk changes nothing for whoever does not heed it. The Rich Ship and the hull have none either: whoever is to change
+  // nothing lights her in, or takes the casks, and runs.ts takes the oil away again.
+  if (say !== undefined || keeper === 'nobody') return (['pass', 'sleep', 'ask', 'guide', 'casks', 'watch'] as const).find((c) => open.includes(c))!;
   return isGood(keeper) ? reckon(run, keeper)[0]!.choice : any(open, r);
 }
 
 // ── Roads ────────────────────────────────────────────────────────────────────
-/** `chance` goes by the seed alone, so that runs that differ in something else still sail the same way. */
-export type Road = 'first' | 'second' | 'chance';
-export const ROADS: readonly Road[] = ['first', 'second', 'chance'];
+/**
+ * `chance` goes by the seed alone, so that runs that differ in something else still sail the same way. A kind of water is sailed
+ * for wherever a road leads to it, first of all where the road after that does so too, and by chance otherwise.
+ */
+export type Road = 'first' | 'second' | 'chance' | WaterId;
+export const ROADS: readonly Road[] = ['first', 'second', 'chance', 'fair', 'rough', 'uncharted'];
 
 /** In the same coin as answers: how much each lane, and each night of fog, puts a keeper off; and how much two of a mind may differ. */
 const TROUBLES = { hands: { lane: 3, fog: 1 }, builder: { lane: 1, fog: 3 }, grower: { lane: 1, fog: 1 } } as const;
 const WHIM = 16;
+/** How much the water after the next still counts. */
+const GLANCE = 0.4;
+
+/** What a stop is worth from afar that does not say until one is there which trades, or which gifts, it has. */
+const UNTOLD: Partial<Readonly<Record<StopId, number>>> = { yard: 5, opposite: 4 };
 
 /** How well a coast suits its keeper, going by what the chart shows before one sails. */
 function suits(s: Session, keeper: Good): number {
@@ -234,18 +309,43 @@ function suits(s: Session, keeper: Good): number {
   return crop - lane * lanes.length - fog * nights.filter((n) => n.weather === 'fog').length;
 }
 
+/** What the kind of water alone makes of a coast on this leg: what its ships would bring on top, and what it is feared for. All those of a leg see as many ships. */
+function lures(run: Run, keeper: Good, water: WaterId, leg: number): number {
+  const ships = sum(RUN_LEGS[leg]![0]!.nights.flatMap((n) => n.ships));
+  const [pay, fear] = giftsOf(run).includes('siren') ? [GIFT.siren.pay, SIREN] : [1, 1];
+  return RUN.waters[water] * pay * ships * (1 - likelyTouched(run)) - SHY[keeper][water] * fear * HEAVY[leg]! * (1 + wantOf(run));
+}
+/** The better of the ways on from a coast, by the kind of water; and if the pilot has marked the map, by the coasts as well. */
+function onward(there: Run, keeper: Good, leg: number): number {
+  const roads = legOf(there, leg).roads;
+  if (roads.length === 0) return 0;
+  return Math.max(...roads.map(({ to }) => {
+    const known = isSeen(there, leg + 1, to) ? suits(newSession(chartOf({ ...there, path: [...there.path, to], leg: leg + 1 })), keeper) : 0;
+    return lures(there, keeper, there.ways[leg + 1]![to]!.water, leg + 1) + known;
+  }));
+}
+
+/** Which of the roads that lead to this water to take, by where they lead on to. */
+function towards(run: Run, water: WaterId, chance: number): number {
+  const ahead = aheadOf(run);
+  const on = ahead.map(({ leg }) => leg.roads.some(({ to }) => run.ways[leg.leg + 1]![to]!.water === water));
+  const rank = ahead.map(({ leg }, i) => (leg.water === water ? 2 : 0) + (on[i] ? 1 : 0));
+  const best = rank.flatMap((x, i) => (x === Math.max(...rank) ? [i] : []));
+  return best[Math.floor(chance * best.length)]!;
+}
+
 /** Which of the coasts ahead to sail for. */
 export function pickRoad(run: Run, keeper: Keeper, road: Road | undefined, by: { r: () => number; chance: () => number }): number {
   const ahead = aheadOf(run);
-  const drawn = Math.floor(by.chance() * ahead.length);
+  const chance = by.chance();
   if (road === 'first' || road === 'second') return Math.min(ahead.length - 1, road === 'first' ? 0 : 1);
-  if (ahead.length === 1 || road === 'chance' || !isGood(keeper)) return drawn;
-  const worth = ahead.map((_, i) => {
-    const setOut = run.stage === 'setting-out';
+  if (road !== undefined && road !== 'chance') return towards(run, road, chance);
+  if (road === 'chance' || !isGood(keeper)) return Math.floor(chance * ahead.length);
+  const worth = ahead.map(({ leg: { leg, water }, to, stop }) => {
     // The run as it would stand there: enough of one to read its chart and its stop.
-    const there: Run = { ...run, path: [...run.path, i], stage: setOut ? run.stage : 'stop' };
-    const chart = chartOf(setOut ? there : { ...there, leg: run.leg + 1 });
-    return (setOut ? 0 : reckon(there, keeper)[0]!.worth) + suits(newSession(chart), keeper) + WHIM * by.r();
+    const there: Run = { ...run, path: [...run.path, to], calls: stop ? [...run.calls, stop] : [], stage: stop ? 'stop' : run.stage };
+    return (stop ? UNTOLD[stop] ?? reckon(there, keeper)[0]!.worth : 0) + suits(newSession(chartOf({ ...there, leg })), keeper)
+      + lures(run, keeper, water, leg) + GLANCE * onward(there, keeper, leg) + WHIM * by.r();
   });
   return worth.indexOf(Math.max(...worth));
 }

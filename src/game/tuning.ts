@@ -90,6 +90,8 @@ export const MAX_LAMPS = 10;
 /** A tower's lantern shines from this many cells above the one its foot stands in. */
 export const LANTERN_UP = 1;
 export const MAX_BUOYS = 6;
+/** Buoys are moored in shallow water: this near to a shore, or on a bank. */
+export const SHELF = 60;
 /** Watch Island: from this night index crews tire, losing this much fix a day. */
 export const TIRING_FROM = 5;
 export const TIRING = 0.3;
@@ -108,14 +110,16 @@ export const RUN = {
   ease: { ship: 0, dawn: 0 },
   /** Oil per second while holding a lamp: twice the campaign's, or a quick hand would do the work of a whole coast for nothing. */
   handOil: 1,
-  /** Where prices differ from the campaign's. At 20 a row of bells would be the answer to every coast. */
-  cost: { buoy: 26, field: LASTING_FIELD },
+  /** Where prices differ from the campaign's. At 20 a row of bells would be the answer to every coast; at 28, shallows and all, bots that build lay about 1.5 on each. */
+  cost: { buoy: 28, field: LASTING_FIELD },
   /** What the last dawn brings all sails on. This is the most that does of the oil kept back before it. */
   carry: 20,
   /** Paid on leaving: for keeping the coast at all, for each ship home without a scrape, for each lantern lit. */
   commission: { kept: 30, clean: 1, lantern: 5 },
   /** Oil a dawn from the first `full` fields on a coast and from the rest: while there, and once left behind. `growers` is for the first of those left behind, once the crew know how. */
   field: { full: 3, here: { first: 4, rest: 3 }, left: { first: 2, rest: 1 }, growers: 3 },
+  /** Oil that every ship brings on top of her pay, by the water she had to cross. */
+  waters: { fair: 0, rough: 1, uncharted: 2 },
   /** How far each night's tide may swing either side of what the coast asks for, degrees. */
   swing: 12,
 } as const;
@@ -134,6 +138,18 @@ export const STOP = {
   row: { costs: 15, sends: 9, dawns: 2 },
   /** The Rich Ship: what she pays to be lit in, and what is found where she was not. */
   rich: { guide: 10, still: 24 },
+  /** The Old Pilot: what his soundings of the next coast cost, and what he gives for a log. */
+  pilot: { chart: 12, log: 10 },
+  /** The Hull on the Bar: what is in her casks, and what it takes to raise her bell. */
+  hull: { casks: 8, bell: 11 },
+  /** The Chandler: a lantern more, and one less. */
+  chandler: { sells: 7, buys: 7 },
+  /** The Yard: what is asked for each trade. */
+  yard: { bellfounders: 16, lampwrights: 14, glaziers: 10, growers: 10 },
+  /** The Waiting Ground: a berth until the neap and how hard the water then runs, and the same for the spring tide. */
+  tide: { berth: 16, neap: 5 / 6, first: 18, spring: 7 / 6 },
+  /** The Anchorage: ships that follow, on which night of the next coast, and what they pay before they sail. */
+  convoy: { sloops: { count: 4, night: 1, pays: 6 }, freighters: { count: 2, night: 2, pays: 10 } },
 } as const;
 
 /** What a crew learns its trades from: how many must stand when a coast is left. */
@@ -158,7 +174,8 @@ export const GIFT = {
   mirrorCost: 6,
   /** Seconds a mirror goes on shining. */
   afterglow: 4,
-  /** Woken bells: for how long, and how much further they are heard. */
+  /** Woken bells: what one costs, for how long it is woken, and how much further it is then heard. At the usual price the gift was worth nothing to bots, and at 20 they laid bells and little else. */
+  bellCost: 24,
   wakes: 5,
   wokenReach: 2,
   blindReach: 4 / 3,
@@ -166,6 +183,8 @@ export const GIFT = {
   scraped: 2,
   /** One great light: further than the chart is wide from corner to corner, in any weather. */
   greatReach: 1900,
+  /** And how many bells may lie beside it. With six, bots laid nearly six on every later coast and looked no further. */
+  greatBuoys: 3,
   /** Two hands: seconds a lamp stays on its ship once let go. */
   linger: 5,
   /** Harbour horn: how far from the harbour it is heard. */
@@ -198,7 +217,7 @@ export const DEAL = {
   /** By coast: how many times harder than in the campaign the water runs after the first night, and how much more oil each dawn brings, or less. */
   coasts: {
     'first-light': { tide: 1.6 }, 'two-clocks': { tide: 1.35 }, 'blind-side': { tide: 1.4 },
-    'yellow-fields': { tide: 1.8, stipend: -3 }, 'stepping-stones': { tide: 1.1 }, 'haar': { tide: 1.8, stipend: -4 },
+    'yellow-fields': { tide: 1.8, stipend: -3 }, 'stepping-stones': { tide: 1.1 }, 'haar': { tide: 1.8, stipend: -8 },
     'old-station': { tide: 1.1, stipend: 6 }, 'shifting-bar': { tide: 1.45 }, 'equinox': { stipend: 7 },
   } as Readonly<Record<string, { readonly tide?: number; readonly stipend?: number }>>,
 } as const;

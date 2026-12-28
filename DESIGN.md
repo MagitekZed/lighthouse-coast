@@ -54,7 +54,7 @@ Ships bring it, building costs it, lamps burn it, and your hand burns it.
 | Twin lens | 14 | Two opposite beams, shorter reach: fixes rhythm |
 | Long lens | 14 | One narrow, far beam: fixes reach |
 | Mirror | 8 + track | Struck by a lamp, throws light where you aimed it, nearly as far as a lamp: round a ridge |
-| Bell buoy | 20 | Ships nearby keep their course by ear, in shadow and in fog |
+| Bell buoy | 20 | Ships nearby keep their course by ear, in shadow and in fog. Shallow water only |
 | Colza field | 6 + track | Oil every dawn. Better beside other fields. Meadow only |
 
 Track runs from the harbour at 3 oil for 4 squares, so remote headlands cost more. An islet is reached
@@ -72,6 +72,20 @@ whose nights have no end, and on a run, which it outlasts.
 north. The foot needs low ground, and track is priced to it; reach and shadow are measured from the
 lantern, which may hang over water. It fills both squares, though track may pass behind it. It
 cannot stand where high ground would swallow the lantern, or at the very top of the chart.
+
+**A bell buoy needs shallow water**: within a square and a half of a shore (a single square on Yellow Fields), or on a sandbank. Rocks stand up out of
+deep water, so it is not enough to be near one. That is the point of the rule. A bell works best beside rocks and asks for no aim,
+no track and no oil, so while it could lie anywhere it was nearly always the better buy: bots that build laid
+2.4 on each coast of The Long Watch, and 1.0 mirrors. With shallows along the shores and nowhere else they laid about 1.0. The aim is about
+1.5, so that a bell is one answer among several. Two gifts lean on bells, Woken bells and One great light, so a run with neither lays fewer
+and a run with both more: look at them apart, for the average hides it.
+
+- **The chart shows the shallows**, and brings them forward while a buoy is in hand. They never move: a shoal that rises overnight adds none.
+- **A sandbank is no danger to ships.** It is only somewhere a bell can lie.
+- **Not every bank is useful.** Each is put where it is by hand. On a coast some earn a bell in most years, some only when the tide
+  sets one way or a certain channel is open, and some hardly ever. Shallow water is a place where a bell may lie, not a reason to lay one.
+- **Pointing at shallow water is enough.** A square is shallow if its middle is, so near the edge of a bank the buoy slips into the
+  nearest shallow square beside the one under the pointer.
 
 Two ways to win, both real: **a strong build** that runs itself, or **few lamps and full
 casks**, flown by hand. Each coast awards marks for both (Clockwork, Steady Hand) and one for
@@ -91,7 +105,7 @@ which moves the danger to the other side of the lane.
 3. **The Blind Side**: a ridge throws its shadow over the only passage. Mirror.
 4. **Yellow Fields**: invest now or be safe tonight. Colza.
 5. **Stepping Stones**: a row of rocks, each reached by jetty at the same price. Which few to light. Long lens.
-6. **Haar**: fog, and up to three lanes. Buoys and lenses, packets and freighters.
+6. **Haar**: fog, and up to three lanes. Buoys, and the shallows they need; lenses, packets and freighters.
 7. **The Old Station**: four lamps that turn the wrong way for a channel that has moved. Turning them round and
    fitting lenses comes first. From the third night high ground hides the end of the channel from all four, so
    something has to be built. On the last night the old channel opens again, and wants the old lamps turned back.
@@ -145,24 +159,37 @@ Four coasts, three nights each, by a way the keeper chooses. About 35 minutes. E
 year: which coast stands where, how each chart lies, tides, traffic, arrivals and what lies on each road are
 drawn from its seed before it sets out, so nothing can be drawn again.
 
-- **The way forks.** All of it is in sight from the start: two coasts to choose from on each of the
-  first three legs, and one last coast. Either leads on to both of the next. Each shows its chart, its ships and
-  what they pay, the tide and weather of its three nights, and the stop on the road to it.
-- **Seven coasts for seven places.** Every year has all of them on the way, each once, in an order of its own:
+- **The way forks, and most of it is hidden.** Three coasts to begin from, then four, then three, then the last. Two
+  roads lead on from every place, and a stop lies on each. What can be sailed to next is shown in full: its chart, its ships
+  and what they pay, the tide and weather of its three nights, and the stop on the road to it. Of everything further on the
+  map tells only the kind of water, so a road can be chosen for where it leads without knowing what is there. When the run
+  is over the whole map is laid open, with all that was passed by.
+- **Three kinds of water.** Two ways to different coasts are never in the same kind, and every leg but the last has fair water somewhere.
+
+  | Water | What it means |
+  |---|---|
+  | Fair | The usual weather for that leg, and the usual pay |
+  | Rough | Gales and fog, and harder water. Every ship brings 1 oil more |
+  | Uncharted | No channel is charted until ships have sailed it, from the first night on. Every ship brings 2 oil more |
+
+  The last coast is never in fair water.
+- **Ten coasts for the eleven places on the map.** None is met twice on any way that can be sailed:
 
   | Coast | May stand on leg |
   |---|---|
   | First Light | 1, 2 |
   | Two Clocks | 1, 2, 3 |
   | Yellow Fields | 1, 2, 3 |
+  | Stepping Stones | 1, 2, 3 |
+  | The Old Station | 1, 2, 3 |
   | The Blind Side | 2, 3 |
   | Watch Island | 2, 3, 4 |
   | Haar | 2, 3, 4 |
+  | The Shifting Bar | 2, 3, 4 |
   | The Equinox | 3, 4 |
 
   A coast has nights, tides and lanes of its own for each leg. All that may stand on one leg see as many ships, of the
-  same kinds, and are about as hard: the two at a fork ask for different building, but neither is the easy one or
-  the rich one.
+  same kinds, and in the same water are about as hard. What makes one harder and richer than another is its water.
 - **A chart may be turned over**, left to right, top to bottom or both, and one in four lies as it does in the campaign.
   It is the same coast in a mirror, rock for rock. The lamps still turn with the clock and a lantern still
   stands north of its foot, so what kept it once will not quite do. A name that speaks of north, south, east or west says
@@ -174,7 +201,7 @@ drawn from its seed before it sets out, so nothing can be drawn again.
   the run is the hardest of all.
 - **The tide moves every night**, so a coast built for today alone is caught out tomorrow. One line by
   day says what tomorrow brings: ships, tide, weather and any lane that opens. Bells sit still and
-  cannot be aimed afresh, but fog does not trouble them; on a run they cost 26.
+  cannot be aimed afresh, but fog does not trouble them; on a run they cost 28.
 - **Lighthouses do not travel.** Leaving a coast, the harbour pays a **commission**: 30 for keeping it,
   1 for each ship home without a scrape, 5 for each lantern still lit. All that the last dawn brings in
   sails on too, and up to 20 oil that was kept back the night before, so nothing earned is thrown away and
@@ -198,8 +225,8 @@ drawn from its seed before it sets out, so nothing can be drawn again.
   nothing in the campaign; the three best that kept a coast are remembered.
 
 ### Stops
-There are four. One lies on every road between two coasts, three to a run, so a coast is chosen for its road too. Two roads
-that part never lead to the same one. The five roads hold all four, and one of them twice. Each asks a single
+There are eleven. One lies on every road between two coasts, three to a run, so a coast is chosen for its road too. Two roads
+that part never call at the same one, and none is met twice in a run. Each asks a single
 question, whose best answer depends on the build and on what lies ahead. Prices and terms are always shown before anything is agreed (`STOP` in `tuning.ts`, words in `stops.ts`).
 
 | Stop | It offers |
@@ -208,6 +235,13 @@ question, whose best answer depends on the build and on what lies ahead. Prices 
 | The Man on the Quay | **Back yourself**: 15 oil now, for 30 if no ship touches bottom on the next coast's first two nights. **Take his advance**: 10 now, and he takes 8 for each ship that does, up to 24. Or sign nothing. |
 | The Seed Ship | **Dress the fields** left behind, so that they send half as much again. Before the last coast instead **sell the harvest**: two thirds, now, of all they would still send. **Buy a planted row**: 15 now for 9 at each of the next two dawns. Or wave her on. |
 | The Rich Ship | **Light her in** for 10 oil. Or **keep your hands still**: 24 now, and she sails again on the last night of the run. |
+| The Old Pilot | **Let him talk**, and the whole map is marked. **Buy his soundings** for 12: the next coast, if it is uncharted, is charted from its first night and pays as before. Or **sell him your log** for 10. |
+| The Hull on the Bar | One load of salvage: **her casks**, 8 oil; **her lens**, the first lens fitted on the next coast is free; or **her bell**, 11 oil to raise it and the first bell buoy there is free. |
+| The Chandler | **Buy a lantern** for 7 and begin the next coast with six, or **sell him one** for 7 and begin with four. |
+| The Yard | One of two trades for the crew, for 10 to 16 oil. |
+| The Waiting Ground | **Wait for the neap** for 16: the next coast's tide runs a sixth weaker. **Go out on the spring tide** and be paid 18: it runs a sixth stronger. |
+| The Anchorage | **Lead the sloops**: 6 now, and four more sail on the next coast's second night. **Lead the freighters**: 10 now, and two more sail on its last. |
+| The Light Opposite | Send away one of two gifts, and see before agreeing which would come back for it. |
 
 **The ship that was let go** is a derelict: one ship more on the run's last night, down one of the lanes then in use.
 She is as slow as a freighter and pays nothing, whatever a gift makes other ships pay. She keeps her course only half as long
@@ -218,7 +252,7 @@ her: bare masts, a rag of sail and no light at the bow.
 A harvest cannot be sold early: three fields on the first coast would buy a lighthouse on the second at once.
 
 ### The crew
-**The crew learn from what still stands when a coast is left**, and it helps for the rest of the run. Nobody
+**The crew learn from what still stands when a coast is left**, and it helps for the rest of the run. But at the Yard, nobody
 picks a trade from a list; it leans the next coast the way the last one was kept.
 
 | Left standing | Trade | What it brings |
@@ -228,7 +262,7 @@ picks a trade from a list; it leans the next coast the way the last one was kept
 | 2 bell buoys | Bellfounders | The first bell buoy on each coast is free |
 | 3 fields | Growers | Each of the first three fields left on a coast sends 3 oil a dawn, not 2 |
 
-Bells are not made cheaper: at about 20 oil a row of them would answer every coast.
+No trade makes bells cheaper: at about 20 oil a row of them would answer every coast. Only the gift of Woken bells does, and only to 24.
 
 ### Gifts
 One gift is taken before the first day and one more at the first dawn of each coast: five a run, out of
@@ -254,12 +288,12 @@ Three rules make a gift:
 | Two hands | A lamp you let go of stays on the ship it was lighting for 5 seconds, for no oil, as far as it reaches by itself; one at a time | Go from ship to ship |
 | Hall of mirrors | Mirrors cost 6, reach a third further and light other mirrors | Lead light round corners |
 | Afterglow | Mirrors cost 6, reach a third further and glow for 4 seconds after the beam; the glow guides, but frees nobody | Mirrors where a lamp would have stood |
-| Woken bells | A bell struck by light is heard twice as far for 5 seconds | Bells within reach of a beam |
+| Woken bells | Bells cost 24, and one struck by light is heard twice as far for 5 seconds | Bells within reach of a beam |
 | Harbour horn | Once every turn the harbour sounds a horn, and every ship within earshot knows her course again, in fog too | Leave the last water to the horn and build further out |
 | Blind chart | Every lamp reaches a third further; the chart no longer shows where ships will strike | Read the tide yourself |
 | Wreckers' luck | A ship pulled off the rocks pays double, not half | Dare to let one strike |
 | Siren coast | Ships pay double, but the current runs a third stronger | Earn it on a harder night |
-| One great light | One plain lighthouse only, whose beam crosses the whole chart in any weather. Those that stand come down for all they cost | Find the one spot that sees everything |
+| One great light | One plain lighthouse only, whose beam crosses the whole chart in any weather, and three bells at the most. Lighthouses that stand come down for all they cost | Find the one spot that sees everything |
 
 One great light is never held together with Cross bearings, Matched pair, Burning glass, Blind chart (it would
 make them useless), Lashed lamp (one touch would keep a whole coast) or Field lights (it could be held all night over
@@ -310,7 +344,8 @@ different depth, so the sea and the mountains are one drawing by day, by night a
 | Red, the danger | `#CF3019` | `#FF4F2E` |
 
 - **Day** is a surface to plan on: calm blue water with white cuts only round hazards, black land
-  gouged in ochre. **Night** is almost black, with the waves scored faintly in teal.
+  gouged in ochre. The pale shallows break up into slivers on their way out, or every island would sit in a ring; with a buoy in hand
+  they draw together, and end just where the rule does. **Night** is almost black, with the waves scored faintly in teal.
 - **A beam** is paper and yellow, its edges torn into rays. High ground that stops one catches it on
   the faces turned to the lamp.
 - **Things stand up** from the chart, as on an old picture map: striped towers, houses, ships in
@@ -334,9 +369,9 @@ lights in **magenta**, so that is its accent.
 
 | Day | | Night | |
 |---|---|---|---|
-| Deep water | `#EAF1EF` | Deep water | `#123440` |
-| Mid water | `#D2E6E8` | Mid water | `#173E4A` |
-| Shallows | `#B4D7DF` | Shallows | `#1D4A54` |
+| Deep water | `#A9CFD9` | Deep water | `#123440` |
+| Mid water | `#BBDAE0` | Mid water | `#173E4A` |
+| Shallows | `#E3EEE8` | Shallows | `#1D4A54` |
 | Shoal, foreshore | `#A7BF93` | Shoal, foreshore | `#23493F` |
 | Land | `#E2C67A` | Land | `#0B1E29` |
 | High ground | `#D1AE5C` | High ground | `#102834` |
@@ -346,7 +381,9 @@ lights in **magenta**, so that is its accent.
 | Magenta | `#A81E63` | Magenta | `#FF7DB4` |
 | Danger | `#C8371F` | Danger | `#FF7A5C` |
 
-Light = the day plate, warmed by `#FFF3CF`.
+Light = the day plate, warmed by `#FFF3CF`, with the deep hardly tinted, so that a beam is always the palest thing on the sea.
+
+Real charts often print the shallows blue and leave the deep white. Here **the deeper, the darker**, which is what everybody expects of water.
 
 - **Line** (at 1280 wide): coast 2, contours 0.75, hachures 1, lane 1.25, course line 2.25, ship 1.5.
 - **Type**: Alegreya Sans. Names of water are italic, names of land upright and letter-spaced.

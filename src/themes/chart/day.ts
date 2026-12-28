@@ -96,7 +96,7 @@ export function horn(pen: Pen, { x, y }: Vec2, earshot: number, { out, loud }: C
 }
 
 export const spot = (pen: Pen, x: number, y: number, water: boolean): void =>
-  pen.disc(x, y, water ? 1.6 : 2.3, INK.magenta, water ? 0.4 : 0.6);
+  pen.disc(x, y, water ? 2 : 2.3, INK.magenta, 0.6);
 
 /** Pencilled round, as a correction to the chart. */
 export const risen = (pen: Pen, x: number, y: number, r: number): void =>

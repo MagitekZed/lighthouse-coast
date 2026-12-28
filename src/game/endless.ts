@@ -52,7 +52,7 @@ export function risingShoals(
   w: World, def: NightDef, seed: number, night: number, already: number, buildings: readonly Building[],
 ): Shoal[] {
   const { from, twice } = w.map.shoals ?? SHOALS;
-  if (night < from) return [];
+  if (night < from || def.ships.length === 0) return [];
   const r = rng(seed * 57 + night * 101);
   const want = Math.min(night >= twice ? 2 : 1, MAX_SHOALS - already);
   const lanes = [...new Set(def.ships.map((c) => c.lane))].map((i) => w.lanes[i]!);

@@ -3,6 +3,7 @@
 import type { GiftId } from '../game/gifts';
 import type { TradeId } from '../game/crew';
 import type { StopId } from '../game/stops';
+import type { WaterId } from '../game/types';
 import type { StampId } from '../app/story';
 import { svg } from './dom';
 
@@ -11,7 +12,9 @@ export type IconName =
   | 'lamp' | 'mirror' | 'buoy' | 'field' | 'oil' | 'sloop' | 'packet' | 'freighter' | 'derelict'
   | 'tide' | 'clear' | 'fog' | 'gale' | 'pause' | 'close' | 'turnBack' | 'turnOn'
   | 'allHome' | 'clockwork' | 'steadyHand' | 'byEye' | 'trueEye'
-  | GiftId | StopId | TradeId | 'crew';
+  | GiftId | StopId | TradeId | 'crew'
+  /** On the map of a run: the water a coast lies in, and a stop on the way that is still to be found out. */
+  | WaterId | 'call';
 
 export type { StampId };
 

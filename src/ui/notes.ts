@@ -31,6 +31,12 @@ const kept = (progress: Readonly<Progress>, ...coasts: string[]): boolean => coa
 const lamps = (s: Readonly<Session>): number => s.buildings.filter((b) => b.kind === 'lamp').length;
 const chosen = (s: Readonly<Session>, view: Readonly<View>): Building | undefined => s.buildings.find((b) => b.id === view.selected);
 
+/** In the middle of the first channel that is uncharted tonight. */
+const channel = (s: Readonly<Session>): Vec2 => {
+  const lane = s.world.lanes[s.forecast.uncharted[0]!]!;
+  return laneAt(lane, lane.length / 2);
+};
+
 /** The first that is due is the one shown: what is in hand comes before what can wait, and what is true all day comes last. */
 export const RUN_NOTES: readonly Note[] = [
   { id: 'unsaved', night: 0, when: 'day', text: UNSAVED, due: (_s, view) => view.unsaved },
@@ -67,7 +73,7 @@ export const RUN_NOTES: readonly Note[] = [
   },
   {
     id: 'buoy', night: 0, when: 'day',
-    text: 'Ships near a bell buoy keep their course by ear, even in fog. It burns no oil and needs no track.',
+    text: 'Ships near a bell buoy keep their course by ear, even in fog. It needs no oil and no track, but it can only lie in shallow water: near a shore, or on a sandbank.',
     due: (_s, view, progress) => view.tool === 'buoy' && !kept(progress, 'haar'),
   },
   {
@@ -84,6 +90,11 @@ export const RUN_NOTES: readonly Note[] = [
     id: 'great', night: 0, when: 'day',
     text: 'Now you may keep one lighthouse, and its beam crosses the whole chart. High ground still stops it, so stand it where it sees the most water.',
     due: (s) => s.rules.greatLight && lamps(s) === 0,
+  },
+  {
+    id: 'unsailed', night: 0, when: 'day', first: channel,
+    text: 'No channel here is charted until ships have sailed it once, so no marks show where they will strike. A ship that loses the light drifts with the tide: look for the rocks that lie that way.',
+    due: (s) => s.rules.uncharted === 'unsailed' && s.forecast.uncharted.length > 0,
   },
   {
     id: 'carry', night: 0, when: 'day',
@@ -121,10 +132,7 @@ export const builtToday = (s: Readonly<Session>): boolean => s.buildings.some((b
 
 const NEW_WATER = {
   night: 0, when: 'day',
-  first: (s) => {
-    const lane = s.world.lanes[s.forecast.uncharted[0]!]!;
-    return laneAt(lane, lane.length / 2);
-  },
+  first: channel,
   // They give way to the hints of the coast once something has been built.
   due: (s) => s.phase === 'day' && s.rules.uncharted === 'new' && s.forecast.uncharted.length > 0 && !builtToday(s),
 } satisfies Omit<Note, 'id' | 'text'>;

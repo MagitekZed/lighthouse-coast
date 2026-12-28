@@ -30,7 +30,7 @@ const rim = (n: Name): [number, number][] => [-1, -0.5, 0, 0.5, 1].flatMap((u) =
 
 /** Each coast of a run as it lies in some years, on the last leg it may stand on. */
 const TURNED = [...new Map(RUN_LEGS.flatMap((coasts, leg) => coasts.map((c) => [c.chart.id, { c, leg }] as const))).values()].flatMap(({ c, leg }) => FLIPS.map((flip) => {
-  const map = runCoast(drawLeg(c, leg, null, rng(1), flip), 0, [], { seed: 1, gifts: [], crew: [], pledge: null });
+  const map = runCoast(drawLeg(c, leg, 'rough', rng(1), flip), 0, [], { seed: 1, gifts: [], crew: [], pledge: null });
   return { ...map, name: `${map.name}, ${flip}` };
 }));
 
