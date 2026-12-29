@@ -2,7 +2,7 @@
 // told one piece at a time. What is told when is decided in src/app/leaving.ts.
 import type { Actions } from '../app/view';
 import { incomeOf, toldBy, type Part } from '../app/leaving';
-import { aheadOf, crewOf, giftsOf, type Account, type Run } from '../game/run';
+import { aheadOf, carriedFrom, crewOf, giftsOf, type Account, type Run } from '../game/run';
 import { planOf } from '../game/maps/run';
 import { TRADES } from '../game/crew';
 import { button, differ, h, text } from './dom';
@@ -37,6 +37,8 @@ export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): 
   };
 
   const { commission: c } = a;
+  const { earned, saved } = carriedFrom(run);
+  const lost = a.unspent - a.carried;
   const lamps = h('span', { class: 'lanterns' }, ...Array.from({ length: Math.max(a.lanterns, s.map.lives) }, lantern));
   steps.push((told) => [...lamps.children].forEach((x, i) => x.classList.toggle('out', i >= told.lantern)));
   const share = (whole: number, n: number, of: number): string => (n === 0 || of === 0 ? '0' : gain(Math.round((whole * n) / of)));
@@ -51,7 +53,8 @@ export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): 
     h('h3', {}, `Earned in ${plural(a.nights, 'night')}`), income,
     h('h3', {}, 'Sailing on with you'),
     h('dl', { class: 'takings pay' },
-      row('oil', icon('oil'), a.unspent > a.carried ? `Unspent oil, ${a.carried} of ${a.unspent}` : 'Unspent oil', () => String(a.carried)),
+      row('dawn', icon('lamp'), 'Earned on the last night', () => String(earned)),
+      row('oil', icon('oil'), lost > 0 ? `Unspent oil (${lost} left behind)` : 'Unspent oil', () => (saved === 0 ? '0' : gain(saved))),
       row('kept', icon('allHome'), 'For keeping the coast', () => gain(c.kept)),
       row('ship', icon('sloop'), `${a.clean === 0 ? 'No ship' : plural(a.clean, 'ship')} home without a scrape`, (n) => share(c.clean, n, a.clean), Math.min(1, a.clean)),
       row('lantern', lamps, `${plural(a.lanterns, 'lantern')} still lit`, (n) => share(c.lanterns, n, a.lanterns))),

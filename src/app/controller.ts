@@ -45,7 +45,7 @@ const SETTLE = 0.4;
 /** An aim this near the bearing that makes a matched pair settles on it, in stops. */
 const SETTLES = 1.5;
 const COUNT_SOUND: Readonly<Record<Part, UiSound>> = {
-  income: 'tick', oil: 'cask', kept: 'cask', ship: 'coin', lantern: 'lantern', behind: 'tick', ahead: 'solved',
+  income: 'tick', dawn: 'cask', oil: 'cask', kept: 'cask', ship: 'coin', lantern: 'lantern', behind: 'tick', ahead: 'solved',
 };
 
 const snap = (a: number, free: boolean): number =>

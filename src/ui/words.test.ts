@@ -373,7 +373,7 @@ describe('words for a run', () => {
     expect(behindText(books({ fields: 1 }), built('lamp', 'field', 'lamp', 'mirror', 'buoy'))).toEqual([
       'Your 2 lighthouses, 1 mirror and 1 bell buoy stay to keep this coast.', `The field goes on sending you ${sentBy(1)} oil every dawn.`,
     ]);
-    expect(behindText(books({ unspent: 61, carried: 40 }), [])).toEqual([`21 oil stays on the quay. Only ${RUN.carry} of what you kept back can sail.`]);
+    expect(behindText(books({ unspent: 61, carried: 40 }), [])).toEqual([`21 oil is left behind. You can take only ${RUN.carry} unspent oil to the next coast.`]);
   });
 
   it('takes its leave truthfully', () => {

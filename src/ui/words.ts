@@ -299,7 +299,7 @@ export const waterText = (water: WaterId, rules: Pick<Rules, 'payTimes'> = RULES
 /** What a run is, before the first one. */
 export const RUN_TERMS: readonly { readonly icon: IconName | 'lantern'; readonly name: string; readonly means: string }[] = [
   { icon: 'sloop', name: `${inWords(RUN_LEGS.length)} coasts`, means: `${inWords(RUN_LEGS[0]![0]!.nights.length)} nights on each. You choose the way as you go, and see only what comes next. About 35 minutes in all.` },
-  { icon: 'lamp', name: 'What you build stays', means: `The crew learn from it. The last dawn's oil sails on, with up to ${RUN.carry} that you kept back and what the harbour pays you.` },
+  { icon: 'lamp', name: 'Moving on', means: `What you build stays behind, but your crew learn from it. You take everything you earn on the last night, plus up to ${RUN.carry} unspent oil. The rest is lost.` },
   { icon: 'glass', name: 'Gifts', means: 'You take one before the first day, and one more after the first night on each coast.' },
   { icon: 'lantern', name: `${inWords(RUN.lanterns)} lanterns a coast`, means: 'Lose them all and the watch is over. A night can be kept again only if the crew has slept at Slack Water.' },
 ];
@@ -334,7 +334,7 @@ export function behindText(a: Account, built: readonly { readonly kind: BuildKin
   return [
     ...(kinds.length > 0 ? [`Your ${list(kinds).replace(/^1 /, '')} ${only ? 'stays' : 'stay'} to keep this coast.`] : []),
     ...(a.fields > 0 ? [`${a.fields === 1 ? 'The field goes' : `The ${a.fields} fields go`} on sending you ${sentBy(a.fields, crew)} oil every dawn.`] : []),
-    ...(a.unspent > a.carried ? [`${a.unspent - a.carried} oil stays on the quay. Only ${RUN.carry} of what you kept back can sail.`] : []),
+    ...(a.unspent > a.carried ? [`${a.unspent - a.carried} oil is left behind. You can take only ${RUN.carry} unspent oil to the next coast.`] : []),
   ];
 }
 

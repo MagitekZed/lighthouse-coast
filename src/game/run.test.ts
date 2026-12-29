@@ -11,7 +11,7 @@ import { rng } from './rng';
 import { RULES, type Rules } from './rules';
 import { rulesFor, withGift } from './gifts';
 import {
-  accountOf, aheadOf, answerStop, chartOf, chooseCoast, choicesOf, crewOf, isSeen, isWithinReach, leaveCoast, legOf, newRun, resumeRun, saveRun, sentBy,
+  accountOf, aheadOf, answerStop, carriedFrom, chartOf, chooseCoast, choicesOf, crewOf, isSeen, isWithinReach, leaveCoast, legOf, newRun, resumeRun, saveRun, sentBy,
   stepRun, stopOf, summaryOf, totalOf, tradeOf, wake, type Run,
 } from './run';
 import { beginDay, hold, lightLamps, newSession, place, quoteAt, release, step, takeBoon, withOneMore, type Session } from './session';
@@ -792,9 +792,19 @@ describe('leaving a coast', () => {
     const run = kept({ oil: 97 + STIPEND });
     leaveCoast(run);
     expect(run.accounts[0]).toMatchObject({ unspent: 97 + STIPEND, carried: STIPEND + RUN.carry });
+    expect(carriedFrom(run)).toEqual({ earned: STIPEND, saved: RUN.carry });
     chooseCoast(run, 1);
     answerStop(run, 'pass');
     expect(run.session.oil).toBe(STIPEND + RUN.carry + 30 + 25);
+  });
+
+  it('tells what the last night earned from what was saved, and never less than nothing of either', () => {
+    for (const [oil, earned, saved] of [[STIPEND + 7, STIPEND, 7], [STIPEND, STIPEND, 0], [STIPEND - 2, STIPEND - 2, 0]] as const) {
+      const run = kept({ oil });
+      leaveCoast(run);
+      expect(carriedFrom(run), String(oil)).toEqual({ earned, saved });
+      expect(run.accounts[0]!.carried).toBe(oil);
+    }
   });
 
   it('never leaves a poor stay with nothing, nor lets a fine one run away', () => {

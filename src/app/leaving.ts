@@ -2,7 +2,7 @@
 // controller keeps its time and sounds it, the leaving sheet shows it, and both read this list.
 import type { Account } from '../game/run';
 
-export type Part = 'income' | 'oil' | 'kept' | 'ship' | 'lantern' | 'behind' | 'ahead';
+export type Part = 'income' | 'dawn' | 'oil' | 'kept' | 'ship' | 'lantern' | 'behind' | 'ahead';
 export interface Beat {
   /** Seconds after the sheet has opened. */
   readonly at: number;
@@ -39,6 +39,7 @@ export function beatsOf(a: Account): Beat[] {
   };
   incomeOf(a).forEach((_, i) => tell('income', i, aboard, 0.3));
   at += 0.35;
+  tell('dawn', 0, aboard, 0.55);
   aboard = a.carried;
   tell('oil', 0, aboard, 0.75);
   aboard += kept;
@@ -59,7 +60,7 @@ export interface Told {
 }
 export function toldBy(a: Account, seconds: number): Told {
   const beats = beatsOf(a);
-  const told: Record<Part, number> = { income: 0, oil: 0, kept: 0, ship: 0, lantern: 0, behind: 0, ahead: 0 };
+  const told: Record<Part, number> = { income: 0, dawn: 0, oil: 0, kept: 0, ship: 0, lantern: 0, behind: 0, ahead: 0 };
   let aboard = a.unspent;
   let n = 0;
   for (const b of beats) {

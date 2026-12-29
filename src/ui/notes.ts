@@ -103,7 +103,7 @@ export const RUN_NOTES: readonly Note[] = [
   },
   {
     id: 'carry', night: 0, when: 'day',
-    text: `Tonight is the last night here. All that the dawn brings sails on with you, but only ${RUN.carry} of the oil you keep back.`,
+    text: `This is your last night on this coast. You take everything you earn tonight to the next one, but only ${RUN.carry} of your unspent oil. Anything over that is lost.`,
     due: (s) => last(s) && moving(s) && s.oil > RUN.carry,
   },
   {

@@ -52,7 +52,7 @@
 .lc-ui[data-plate='night'] .primary { background: var(--ink); color: var(--paper); }
 .lc-ui .primary:hover:not(:disabled) { background: var(--ink); }
 .lc-ui[data-plate='night'] .primary:hover:not(:disabled) { background: var(--magenta); color: var(--on-magenta); }
-.lc-ui .primary:disabled { background: none; border-color: var(--hair); }
+.lc-ui .primary:disabled { background: none; border-color: var(--hair); color: var(--soft); }
 /* The one button everybody needs stays solid when its panel turns to glass. */
 .lc-ui .hud .tonight[data-aside='true']:not(:hover) { background: none; border-color: transparent; box-shadow: none; }
 .lc-ui .title-block h1 { font-size: 23px; line-height: 1.1; }

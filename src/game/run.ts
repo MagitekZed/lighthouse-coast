@@ -307,6 +307,19 @@ export function giveIn(run: Run): boolean {
   return true;
 }
 
+/** Oil that the last dawn of the coast in play brought in. */
+function dawnedOn({ session: s }: Run): number {
+  const last = s.reports.at(-1);
+  return s.phase === 'won' && last ? last.earned + last.harvest + last.stipend + last.sent : 0;
+}
+/** The oil that sails on from the coast being left: what its last night earned, and what was saved before that. */
+export function carriedFrom(run: Run): { readonly earned: number; readonly saved: number } {
+  const { carried } = run.accounts.at(-1)!;
+  // The man on the quay may have taken some of what the night earned.
+  const earned = Math.min(dawnedOn(run), carried);
+  return { earned, saved: carried - earned };
+}
+
 /** The books of the coast in play as they stand, or would if it were left now. */
 export function accountOf(run: Run): Account {
   const s = run.session;
@@ -320,8 +333,7 @@ export function accountOf(run: Run): Account {
   const dawns = (of: (r: NightReport) => number): number =>
     sum(reports.filter((r) => !lastLeg(run) || r.night < s.map.nights.length - 1), of);
   const unspent = Math.floor(s.oil);
-  const last = reports.at(-1);
-  const dawned = s.phase === 'won' && last ? last.earned + last.harvest + last.stipend + last.sent : 0;
+  const dawned = dawnedOn(run);
   return {
     coast: legOf(run, run.leg).coast, name: s.map.name,
     nights: reports.length - (s.phase === 'lost' ? 1 : 0),
