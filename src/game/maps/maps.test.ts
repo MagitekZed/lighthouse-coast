@@ -4,15 +4,15 @@ import { CAMPAIGN, LONG_WATCH, mapById } from './index';
 import { challengeOf } from '../deal';
 import { night, sail } from './draw';
 import { drawLeg, nightsOf, RUN_LEGS, runCoast, type RunCoast } from './run';
-import { inAny, inPolygon, signedDistance } from '../geometry';
+import { inAny, inPolygon, lineOfSight, signedDistance } from '../geometry';
 import { quote, siteRefusal } from '../build';
 import { endlessNight } from '../endless';
 import { forecastNight, unchartedLanes } from '../forecast';
 import { rng } from '../rng';
 import { rulesFor } from '../gifts';
-import { newSession, place, reachedByLamp, refundFor, rehearse } from '../session';
+import { newSession, place, reachedByLamp, refundFor, rehearse, type Session } from '../session';
 import { building } from '../testkit';
-import { BUOY_RADIUS, CELL, COLS, JETTY_COST, PILOT, TAU, WORLD_H, WORLD_W } from '../tuning';
+import { BUOY_RADIUS, CELL, COLS, FOG_RANGE, JETTY_COST, LENS, MIRROR, PILOT, TAU, WORLD_H, WORLD_W } from '../tuning';
 import { buildWorld, cellAt, cellCentre, cellIndex, hazardDistance, inBounds, LANE_STEP, worksAt } from '../world';
 
 const ALL = [...CAMPAIGN, LONG_WATCH];
@@ -54,9 +54,9 @@ const PANELS = [
 ] as const;
 
 describe('the set', () => {
-  it('has nine coasts and Watch Island, each findable by id', () => {
-    expect(CAMPAIGN).toHaveLength(9);
-    expect(new Set(ALL.map((m) => m.id)).size).toBe(10);
+  it('has ten coasts and Watch Island, each findable by id', () => {
+    expect(CAMPAIGN).toHaveLength(10);
+    expect(new Set(ALL.map((m) => m.id)).size).toBe(11);
     for (const m of ALL) expect(mapById(m.id)).toBe(m);
   });
 
@@ -65,7 +65,7 @@ describe('the set', () => {
       for (const u of ALL[i - 1]!.unlocks) expect(ALL[i]!.unlocks).toContain(u);
     }
     expect(ALL.filter((m) => m.endless)).toEqual([LONG_WATCH]);
-    expect(CAMPAIGN.map((m) => m.nights.length)).toEqual([3, 3, 4, 5, 5, 5, 5, 6, 6]);
+    expect(CAMPAIGN.map((m) => m.nights.length)).toEqual([3, 3, 4, 5, 5, 5, 5, 6, 6, 5]);
   });
 });
 
@@ -202,8 +202,8 @@ describe.each([...ALL.map((map) => ({ name: map.name, map, seas: map.nights })),
       if (h.when !== 'aground') expect(map.opensAtNight && h.night === 0 && h.when !== 'night').toBeFalsy();
       if (h.at) expect(h.at.x > 0 && h.at.y > 0 && h.at.x < WORLD_W && h.at.y < WORLD_H).toBe(true);
     }
-    // A second note for the same moment waits until the first is dismissed; a third would never be read.
-    const moments = map.hints.map((h) => `${h.night} ${h.when}`);
+    // A second note for the same moment waits until the first is dismissed; a third would never be read. One that asks for something to be built makes way by itself.
+    const moments = map.hints.filter((h) => !h.until).map((h) => `${h.night} ${h.when}`);
     for (const m of moments) expect(moments.filter((x) => x === m).length).toBeLessThanOrEqual(2);
   });
 
@@ -277,6 +277,77 @@ it('says of the shallows that they do no harm, once a newcomer has built', () =>
   expect(buildWorld(CAMPAIGN[0]!).shallows.has(cellIndex(cellAt(said.at!.x, said.at!.y)))).toBe(true);
 });
 
+describe('The Long Gallery', () => {
+  const map = mapById('long-gallery')!;
+  const w = buildWorld(map);
+  const ledges = { first: { col: 25, row: 14 }, second: { col: 18, row: 7 } };
+  const built = (s: Session): Session => {
+    place(s, 'lamp', { col: 32, row: 15 }, 4.05);
+    place(s, 'mirror', ledges.first, -2.64);
+    place(s, 'mirror', ledges.second, 2.05);
+    return s;
+  };
+
+  it('lets one lamp light all three reaches on the first night, for the oil there is, because mirrors light mirrors there', () => {
+    const s = built(newSession(map));
+    expect(s.buildings).toHaveLength(3);
+    expect(s.oil).toBeGreaterThan(5);
+    expect(s.forecast.trouble).toBeLessThan(0.5);
+    expect(built(newSession({ ...map, rules: { ...map.rules, chain: false } })).forecast.trouble).toBeGreaterThan(0.8);
+  });
+
+  it('has ledges at both bends with room for a mirror and none for a tower, and each in sight of the other', () => {
+    for (const cell of Object.values(ledges)) {
+      expect(siteRefusal(w, [], 'mirror', cell)).toBeNull();
+      expect(siteRefusal(w, [], 'lamp', cell)).toBe('shadow');
+      // The notes of the first day point at them.
+      expect(map.hints.some((h) => h.night === 0 && h.at && cellIndex(cellAt(h.at.x, h.at.y)) === cellIndex(cell))).toBe(true);
+    }
+    const [a, b] = [cellCentre(ledges.first), cellCentre(ledges.second)];
+    const apart = Math.hypot(a.x - b.x, a.y - b.y);
+    expect(lineOfSight(a.x, a.y, b.x, b.y, w.occluders)).toBe(true);
+    expect(apart).toBeLessThan(MIRROR.range);
+    // What is said on the last day, when there is fog.
+    expect(apart).toBeGreaterThan(MIRROR.range * FOG_RANGE);
+  });
+
+  it('leads a newcomer from the lamp to the mirrors, one note making way for the next', () => {
+    const notes = map.hints.filter((h) => h.night === 0 && h.when !== 'night');
+    expect(notes.map((h) => h.until)).toEqual(['lamp', 'mirror', undefined]);
+    // The first points at a square from which one lamp and two mirrors do for the night.
+    const { x, y } = notes[0]!.at!;
+    expect(cellAt(x, y)).toEqual({ col: 32, row: 15 });
+  });
+
+  it('says true in the fog: a lamp on the shore the note points at still strikes the second ledge, and the first ledge does not', () => {
+    const { at } = map.hints.find((h) => h.night === 4)!;
+    const foot = cellAt(at!.x, at!.y);
+    expect(siteRefusal(w, [], 'lamp', foot)).toBeNull();
+    const [lamp, ledge] = [worksAt('lamp', foot), cellCentre(ledges.second)];
+    expect(Math.hypot(lamp.x - ledge.x, lamp.y - ledge.y)).toBeLessThan(LENS.standard.range * FOG_RANGE);
+    expect(lineOfSight(lamp.x, lamp.y, ledge.x, ledge.y, w.occluders)).toBe(true);
+  });
+
+  it('has nowhere for a tower that would light the second reach by itself', () => {
+    const reach = w.lanes[0]!.points.filter((p) => p.x > 780 && p.x < 950 && p.y > 440 && p.y < 650);
+    expect(reach.length).toBeGreaterThan(20);
+    const seen = w.ground.flatMap((_, k) => {
+      const cell = { col: k % COLS, row: Math.floor(k / COLS) };
+      if (siteRefusal(w, [], 'lamp', cell)) return [];
+      const { x, y } = worksAt('lamp', cell);
+      const lit = reach.filter((p) => Math.hypot(p.x - x, p.y - y) < LENS.standard.range && lineOfSight(x, y, p.x, p.y, w.occluders));
+      return lit.length > (reach.length * 2) / 3 ? [`${cell.col},${cell.row}`] : [];
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it('is deep right up to the cliffs, so that bells lie on the sand or nowhere', () => {
+    const on = [...w.shallows].map((k) => cellCentre({ col: k % COLS, row: Math.floor(k / COLS) }));
+    expect(on.length).toBeGreaterThan(0);
+    for (const c of on) expect(map.banks!.some((b) => Math.hypot(c.x - b.x, c.y - b.y) <= b.r)).toBe(true);
+  });
+});
+
 describe('a field of the campaign', () => {
   it.each(CAMPAIGN.filter((m) => m.unlocks.includes('field')).flatMap((m) => [m, challengeOf(m, 1)]))('$id: can be taken back the same day, and brings nothing the next', (map) => {
     const s = newSession(map);
@@ -304,7 +375,7 @@ describe('uncharted water', () => {
       'first-light': [], 'two-clocks': ['3: Orrin Sound'], 'blind-side': [],
       'yellow-fields': ['3: Herring Road', '5: Sleeper Road'], 'stepping-stones': ['3: Back Sound', '5: The Stride'],
       haar: ['3: The Haaf', '5: Selkie Gut'], 'old-station': ['5: The Old Deep'],
-      'shifting-bar': ['3: Eller Gat', '5: The Swin'], equinox: ['2: South About'],
+      'shifting-bar': ['3: Eller Gat', '5: The Swin'], equinox: ['2: South About'], 'long-gallery': ['4: The Back Stair'],
     });
   });
 

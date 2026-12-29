@@ -1,4 +1,4 @@
-// The postage on the Harbour Office's letters: nine small prints, 60 by 72, one for each coast.
+// The postage on the letters: small prints, 60 by 72, one for each coast.
 // Each fills its box to the edges and beyond; the perforated paper round it is the panel's.
 import type { StampId } from '../../ui/dress';
 
@@ -15,7 +15,7 @@ const HOT = '#fff3d6';
 const wild = (i: number): number => { const v = Math.sin(i * 91.7 + 4.1) * 43758.5; return v - Math.floor(v); };
 const r = (v: number): string => String(Math.round(v * 10) / 10);
 const row = (n: number, f: (i: number) => string): string => Array.from({ length: n }, (_, i) => f(i)).join('');
-/** Path data without what may be left out of it: there are nine of these and the letters are read on phones. */
+/** Path data without what may be left out of it: there is one of these for every coast, and the letters are read on phones. */
 const tight = (d: string): string => d.replace(/[ML][^A-Za-z]*(?:L[^A-Za-z]*)+/g, (run) => run.charAt(0) + run.slice(1).replace(/L/g, ' ')).replace(/(^|[^\d.])0\./g, '$1.').replace(/-0\./g, '-.').replace(/ -/g, '-');
 const inked = (ink: string): string => (ink === NIGHT ? '' : ` fill="${ink}"`);
 /** What is not given an ink prints in the black of the whole block. */
@@ -242,6 +242,27 @@ function equinox(): string {
     keyed('M23 48Q17 40 26 35T33 21Q37 30 31 36T27 48ZM36 48Q31 41 40 37T51 23Q54 33 45 38T40 48Z', HOT, 2));
 }
 
+function longGallery(): string {
+  /** An old glass stood up on the rock, with a stone against its foot. */
+  const glass = (x: number, y: number, s: number): string => keyed(loop([[x - s * 1.2, y + s * 1.9], [x - s * 0.7, y + s * 0.8], [x + s * 0.7, y + s * 0.8], [x + s * 1.2, y + s * 1.9]]), NIGHT, 1)
+    + keyed(oval(x, y, s, s * 1.38, 13), RED, s * 0.3) + keyed(oval(x, y, s * 0.68, s * 1.04, 12), HOT, s * 0.2)
+    + fill(cut(x - s * 0.5, y + s * 0.5, s * 0.7, -s * 1.1, s * 0.3) + cut(x - s * 0.1, y + s * 0.75, s * 0.5, -s * 0.8, s * 0.24), TEAL);
+  /** Light from one place to the next, scored along its length. */
+  const beam = (ax: number, ay: number, a: number, bx: number, by: number, b: number, seed: number): string => keyed(`M${ax} ${ay - a}L${bx} ${by - b}V${by + b}L${ax} ${ay + a}Z`, LAMP, 2)
+    + fill(row(3, (i) => { const k = 0.1 + 0.45 * wild(i + seed); const v = (i - 1) * 0.6; const y = (t: number): number => ay + (by - ay) * t + (a + (b - a) * t) * v; return cut(ax + (bx - ax) * k, y(k), (bx - ax) * 0.42, y(k + 0.42) - y(k), 1.7); }), HOT);
+  return print(DEEP,
+    fill(row(7, (i) => cut(25 + 36 * wild(i * 3), 1 + i * 6, 3 + 3 * wild(i), 6 + 4 * wild(i + 2), 1.9)) + row(6, (i) => cut(-2 + 24 * wild(i * 5), 36 + i * 4, 3, 6 + 4 * wild(i), 1.9)), MID),
+    // Cliffs: the far side of every reach falls sheer into it.
+    fill('M-1 62L31 42L2 26L0 14L30-2H61V8L34 26L61 38V61L20 73H-1Z'),
+    fill('M2 66L36 47L6 31L4 25L40-1H55L28 28L59 44L60 50L20 73H-1V68Z', TEAL),
+    fill(row(6, (i) => cut(4 + i * 5, 58.6 - i * 2.8, 0.6, 5, 1.5)) + row(4, (i) => cut(37 + i * 5.4, 33 + i * 2.7, 0.6, 5.6, 1.5)) + row(4, (i) => cut(9 + i * 6, 14 - i * 4, 0.5, 5, 1.4)), MID),
+    fill(sea(4, 56, 70, 3), DEEP),
+    beam(9, 60, 2, 50, 43, 8.6, 2), beam(50, 43, 8, 11, 21, 4.4, 9), beam(11, 21, 5, 66, -3, 5.6, 5),
+    glass(50.6, 43, 7.4), glass(9.6, 21.500, 5.2),
+    fill('M22 66.4L33.6 65L31 69.6H24.6Z'), keyed('M27 55.6L27.4 64.4L22.4 65Z', PAPER, 1.4), keyed('M29.4 57.4L33 63.6L29.4 64Z', RED, 1.4),
+    tower(9, 96, 44));
+}
+
 export const STAMPS: Readonly<Record<StampId, string>> = {
   'first-light': firstLight(),
   'two-clocks': twoClocks(),
@@ -252,4 +273,5 @@ export const STAMPS: Readonly<Record<StampId, string>> = {
   'old-station': oldStation(),
   'shifting-bar': shiftingBar(),
   equinox: equinox(),
+  'long-gallery': longGallery(),
 };

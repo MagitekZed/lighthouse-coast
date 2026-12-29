@@ -88,6 +88,11 @@ const PALETTES: Readonly<Record<string, Palette>> = {
     scale: [D, E, F, G, A, C], motif: [74, 72, 67, 62], lead: ['reed', 'whistle'], body: ['bow'],
     safe: [[D, A, F], [C, G, E], [A, E, C]], open: [[D, A, E], [C, G, D], [E, B, F]],
   },
+  // E and F lie against each other here, and B under them: cold rock on both sides.
+  'long-gallery': {
+    scale: [E, F, A, B, D], motif: [76, 71, 69, 65], lead: ['whistle', 'harp'], body: ['air', 'bow'],
+    safe: [[D, A, E, F], [A, E, B, D], [F, C, E, A]], open: [[E, B, F], [B, E, A], [E, A, D]],
+  },
 };
 const ORDER = Object.values(PALETTES);
 

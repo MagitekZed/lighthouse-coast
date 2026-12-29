@@ -1,5 +1,5 @@
 import type { Progress, View } from '../app/view';
-import { CAMPAIGN } from '../game/maps';
+import { CAMPAIGN, mapById } from '../game/maps';
 import { newRun, type Run } from '../game/run';
 import type { GiftId } from '../game/gifts';
 import { challengeOf } from '../game/deal';
@@ -45,6 +45,16 @@ describe('the notes about uncharted water', () => {
     lightLamps(s);
     expect(note()).toBeNull();
   });
+});
+
+it('points at water that is still uncharted, where a new channel runs on in an old one', () => {
+  const map = mapById('long-gallery')!;
+  const s = newSession(map, undefined, { ...newSession(map).dayStart, nightIndex: 3 });
+  const [old, fresh] = s.world.lanes;
+  const p = WATER_NOTES[0]!.first!(s);
+  const from = (lane: typeof old): number => Math.min(...lane!.points.map((q) => Math.hypot(p.x - q.x, p.y - q.y)));
+  expect(from(fresh)).toBeLessThan(1);
+  expect(from(old)).toBeGreaterThan(50);
 });
 
 describe('the note about uncharted water on a run', () => {

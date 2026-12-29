@@ -84,6 +84,12 @@ export function laneHeading(lane: LanePath, s: number): number {
   return Math.atan2(b.y - a.y, b.x - a.x);
 }
 
+/** How far a point is from a square; nothing inside it. */
+export function offSquare(c: Cell, p: Vec2): number {
+  const { x, y } = cellCentre(c);
+  return Math.hypot(Math.max(0, Math.abs(p.x - x) - CELL / 2), Math.max(0, Math.abs(p.y - y) - CELL / 2));
+}
+
 export const hazardDistance = (w: World, x: number, y: number): number => between(w.hazard, x, y);
 
 /** What a grid of distances says of a point that lies between its own. */

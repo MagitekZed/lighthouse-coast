@@ -1,10 +1,10 @@
 // What may be built where, and what it costs. Pure: callers apply the result.
-import type { BuildKind, Building, Cell } from './types';
+import type { BuildKind, Building, Cell, Vec2 } from './types';
 import {
   COLS, JETTY_COST, LENS, MAX_LAMPS, TRACK_COST,
 } from './tuning';
 import { RULES, type Rules } from './rules';
-import { cellIndex, cellsOf, inBounds, type World } from './world';
+import { cellAt, cellIndex, cellsOf, inBounds, offSquare, type World } from './world';
 
 export type Refusal =
   | 'water' | 'land' | 'ridge' | 'reef' | 'deep' | 'taken' | 'meadow' | 'harbour' | 'crowded' | 'too-many' | 'oil' | 'chart'
@@ -122,6 +122,18 @@ export function siteRefusal(w: World, buildings: readonly Building[], kind: Buil
     return 'crowded';
   }
   return lanternRefusal(w, buildings, cell);
+}
+
+/**
+ * The square something that wants dry land goes in when this is the point meant, give or take `slack`. A square is dry or steep if its
+ * middle is, so a ledge drawn under the pointer may lie in a square that is not one: then it is the nearest beside it, within reach, that will do.
+ */
+export function footingAt(w: World, buildings: readonly Building[], kind: BuildKind, p: Vec2, slack: number, rules: Rules = RULES): Cell {
+  const cell = cellAt(p.x, p.y);
+  const why = siteRefusal(w, buildings, kind, cell, rules);
+  if (why !== 'water' && why !== 'ridge') return cell;
+  return [-1, 0, 1].flatMap((row) => [-1, 0, 1].map((col) => ({ col: cell.col + col, row: cell.row + row })))
+    .filter((c) => offSquare(c, p) <= slack && siteRefusal(w, buildings, kind, c, rules) === null).sort((a, b) => offSquare(a, p) - offSquare(b, p))[0] ?? cell;
 }
 
 /** Oil for this many new squares of track. */

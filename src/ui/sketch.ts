@@ -18,7 +18,8 @@ export function sketch(map: Pick<MapDef, 'land' | 'ridges' | 'meadows' | 'lanes'
   const el = svg(`0 0 ${WORLD_W} ${WORLD_H}`, `<g class="sea">${sketchSea()}</g><path class="land" d="${outline(land)}"/>`
     + '<g class="lights"></g>'
     + `<path class="ridge" d="${outline(ridges)}"/>`
-    + map.lanes.map((l) => `<path class="lane" d="${poly(smoothPath(l.points))}"/>`).join('')
+    // From the harbour out, or the dashes of two that end alike fill each other's gaps.
+    + map.lanes.map((l) => `<path class="lane" d="${poly([...smoothPath(l.points)].reverse())}"/>`).join('')
     + map.reefs.map((r) => `<circle class="reef" cx="${r.x}" cy="${r.y}" r="${r.r}"/>`).join(''), cls);
   el.setAttribute('preserveAspectRatio', 'xMidYMid slice');
   return el;

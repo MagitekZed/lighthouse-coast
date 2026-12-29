@@ -1,21 +1,26 @@
-// The story told along the campaign: a letter from the Harbour Office before each coast, and after
+// The story told along the campaign: a letter before each coast, and after
 // it a page of the log that the last keeper left there. Nothing in the game waits on any of it.
 
 /** The coasts that have something to read: each has a stamp and a drawing in every print. */
-export type StampId = 'first-light' | 'two-clocks' | 'blind-side' | 'yellow-fields' | 'stepping-stones' | 'haar' | 'old-station' | 'shifting-bar' | 'equinox';
+export type StampId = 'first-light' | 'two-clocks' | 'blind-side' | 'yellow-fields' | 'stepping-stones' | 'haar' | 'old-station' | 'shifting-bar' | 'equinox' | 'long-gallery';
 
 export interface Paper {
   /** What `Progress.told` keeps once it has been read. */
   readonly id: string;
   readonly kind: 'letter' | 'page';
   readonly coast: StampId;
+  /** At the head of a letter, whose paper it is on. On a page, the station. */
   readonly from: string;
   readonly date: string;
   readonly text: readonly string[];
 }
 
+/** What the Office sends has its name printed at the head. */
+export const OFFICE = 'Harbour Office';
 const letter = (coast: StampId, date: string, ...text: string[]): Paper =>
-  ({ id: `letter:${coast}`, kind: 'letter', coast, from: 'Harbour Office', date, text });
+  ({ id: `letter:${coast}`, kind: 'letter', coast, from: OFFICE, date, text });
+/** From Pell alone, on paper of his own. */
+const note = (coast: StampId, date: string, ...text: string[]): Paper => ({ ...letter(coast, date, ...text), from: 'J. Pell' });
 const page = (coast: StampId, from: string, date: string, ...text: string[]): Paper =>
   ({ id: `page:${coast}`, kind: 'page', coast, from, date, text });
 
@@ -107,6 +112,17 @@ export const PAPERS: readonly Paper[] = [
     'The flat water comes to a lamp that is lit night after night, and as long as there is only the one it stays by it. I am as sure of that as I am ever going to be. That means it isn\'t enough to put them all out, because sooner or later somebody will come along and light one again, and I wouldn\'t blame them for it.',
     'I have thought of something else that might work, and I am going north to try it. I have enough oil to last the winter if I am careful with it.',
     'If you have found this because you have come to light the lamps again, I wish you would come and find me first.'),
+
+  note('long-gallery', '27 March',
+    'I have had the page from Lantern Haven for two days now, and the last line of it has rather got in the way of my work. The harbour master considers the job finished. You should have had his letter of thanks, and he would like the file closed by the end of the month.',
+    'So this is from me and not from the Office, and I would be glad if you didn\'t mention it. There are a few small places further north that kept lights of their own once. The first of them is Ulgarth. No ship has called there in eleven years, and they are asking for flour, lamp glass and a doctor. That seems to me a good enough reason for going, and if you should happen to find out where Fenn went, so much the better.',
+    'The way in is a long inlet between cliffs. It turns twice before it reaches the town, so a lamp in one part of it can\'t be seen from the next, and at the bends the rock comes down so steeply that there is no room for a tower. They tell me there are ledges, though, and that the light used to be handed along from one mirror to another.',
+    'I have sent some oil of my own. The accounts department believes it is for a stove.'),
+  page('long-gallery', 'Ulgarth', '28 September',
+    'Rain, clearing towards evening. There is no station here, only a few old mirrors in a shed, so I have been using the lamps from the boat.',
+    'If the flat water comes to a single lamp and stays by it, then it ought to be possible to take it somewhere, by lighting a lamp, waiting until it comes, and then lighting another further on. I tried it last night. It came in from the sea a little after one and followed me up as far as the first bend, and there it stopped, because the next lamp was round the corner and it couldn\'t have seen it any more than I could. So I put out the lamp behind it, climbed up to the ledge and stood a mirror there. It had gone round the corner before I had finished wedging the thing upright.',
+    'An old man brought me down some soup and wanted to know who I was signalling to. I told him I was testing the mirrors, and he said that they seemed to be working.',
+    'I am leaving them where they are, since they are too heavy for the boat and somebody may want them one day.'),
 ];
 
 const find = (id: string): Paper | null => PAPERS.find((p) => p.id === id) ?? null;

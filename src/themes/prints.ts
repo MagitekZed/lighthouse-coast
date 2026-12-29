@@ -28,13 +28,21 @@ export const PRINTS: readonly PrintInfo[] = [
   {
     id: 'chart', name: 'Sea Chart', earn: 'Finish the campaign to earn this print',
     // One already hung stays, however the campaign grows.
-    earned: (p) => Boolean(p.printsSeen?.includes('chart')) || CAMPAIGN.every((m) => p.marks[m.id]?.kept), scrap: CHART_SCRAP,
+    earned: (p) => Boolean(p.prints?.includes('chart') || p.printsSeen?.includes('chart')) || CAMPAIGN.every((m) => p.marks[m.id]?.kept), scrap: CHART_SCRAP,
     load: async () => (await import('./chart')).theme,
   },
 ];
 
 export const unlockedPrints = (progress: Readonly<Progress>): PrintId[] =>
   PRINTS.filter((p) => p.earned(progress)).map((p) => p.id);
+
+/** Write down what is earned by now, so that it stays however the campaign grows. */
+export function keepPrints(progress: Progress): void {
+  // Finished when there were nine coasts, and never written down. Since there are ten, keeping the ninth opens one more than this.
+  const tenth = CAMPAIGN.findIndex((m) => m.id === 'long-gallery');
+  const finished = progress.unlocked === tenth - 1 && CAMPAIGN.slice(0, tenth).every((m) => progress.marks[m.id]?.kept);
+  progress.prints = [...new Set([...unlockedPrints(progress).filter((id) => id !== FIRST_PRINT), ...(finished ? ['chart' as const] : [])])];
+}
 
 /** What to print in, whatever a save file or a button asks for. */
 export function allowedPrint(wanted: unknown, progress: Readonly<Progress>): PrintId {

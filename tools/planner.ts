@@ -1,13 +1,13 @@
 // A quick stand-in for forecastNight, cheap enough to search with, and the search
 // itself. The bots commit what it finds through the real session, whose own
 // forecast stays the judge.
-import type { Building, Cell, LensKind, NightDef } from '../src/game/types';
+import type { Building, Cell, LensKind, NightDef, Vec2 } from '../src/game/types';
 import {
-  COLS, DRIFT_RAMP, ENTRY_FIX, HULL, JETTY_COST, LENS, LOST_SPEED, MAX_LAMPS, OMEGA,
+  COLS, DRIFT_RAMP, ENTRY_FIX, HULL, JETTY_COST, LENS, LOST_SPEED, MAX_LAMPS, MIRROR, OMEGA,
   PERIOD, PILOT, RECOVER, ROWS, SHIP, TAU,
 } from '../src/game/tuning';
 import { lineOfSight } from '../src/game/geometry';
-import { shineAmong, spinOf } from '../src/game/light';
+import { shineAmong, shineOf, spinOf } from '../src/game/light';
 import type { Rules } from '../src/game/rules';
 import { makeShip, nextFix, onChart, takeBearings } from '../src/game/ships';
 import { earshotOf } from '../src/game/signals';
@@ -15,7 +15,7 @@ import { makeNight, nightOver, seaOf, stepNight } from '../src/game/night';
 import { forecastNight, type Forecast } from '../src/game/forecast';
 import { basePrice, burnOf, feeders, needsTrack, quote, siteRefusal, trackCells, trackPrice } from '../src/game/build';
 import { canUse, place, reachedByLamp, setCounter, setFacing, setLens, type Session } from '../src/game/session';
-import { cellCentre, cellIndex, cellsOf, hazardDistance, laneAt, worksAt, type World } from '../src/game/world';
+import { cellAt, cellCentre, cellIndex, cellsOf, hazardDistance, laneAt, worksAt, type World } from '../src/game/world';
 
 export interface Item {
   kind: Building['kind'];
@@ -56,6 +56,7 @@ export class Chart {
   private readonly far: number;
   private readonly drift: number;
   private readonly sight = new Map<number, Uint8Array[]>();
+  private readonly between = new Map<number, boolean>();
 
   constructor(private readonly w: World, private readonly def: NightDef, private readonly rules: Rules, private readonly berth: number, private readonly runs = 8) {
     const far = this.far = w.map.run ? FAR.run : FAR.usual;
@@ -116,8 +117,12 @@ export class Chart {
     };
   }
 
+  /** Asked of the same few squares over and over, and dear to work out. */
   private clear(from: Beam, to: { x: number; y: number }): boolean {
-    return lineOfSight(from.x, from.y, to.x, to.y, this.w.occluders);
+    const k = from.site * COLS * ROWS + cellIndex(cellAt(to.x, to.y));
+    let clear = this.between.get(k);
+    if (clear === undefined) this.between.set(k, clear = lineOfSight(from.x, from.y, to.x, to.y, this.w.occluders));
+    return clear;
   }
 
   /** The mirrors, and when a lamp strikes each of them, straight or by way of others. */
@@ -485,6 +490,21 @@ const EASED = 0.85;
 /** How often the search tries one of those. */
 const TRICK = 0.15;
 
+/** What is worked out of a square but once. */
+function remembered<T>(of: (cell: Cell) => T): (cell: Cell) => T {
+  const known = new Map<number, T>();
+  return (cell) => {
+    const k = cellIndex(cell);
+    if (!known.has(k)) known.set(k, of(cell));
+    return known.get(k)!;
+  };
+}
+/**
+ * How many chains of mirrors are thought of, for the best of them to be worked on; how many times over while the night
+ * still looks bad; and how many lamps, and then mirrors, are weighed for each place in one.
+ */
+const STRINGS = { each: 10, goes: 4, lamps: 30, mirrors: 60 };
+
 /** Enough of a building to ask the game about. */
 const asBuilt = (b: Item): Building => ({ ...b, id: 0, x: 0, y: 0, path: [], jetty: false, paid: 0, builtOn: 0, fuelled: true });
 
@@ -566,67 +586,148 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
     const cells = b && by ? pool[b.kind].filter((c) => near(c, by.cell) === 1) : [];
     if (b && cells.length > 0) b.cell = pick(cells);
   };
-  const tricks = [...tricksOf(s.rules, r, toLane), ...(s.rules.fieldLights ? [beside] : [])];
+  const seen = (a: Vec2, b: Vec2, range: number): boolean => Math.hypot(b.x - a.x, b.y - a.y) <= range && lineOfSight(a.x, a.y, b.x, b.y, w.occluders);
+  const throws = shineOf('mirror', 'standard', s.def, s.rules).range;
+  /** The water on tonight's lanes that a mirror here could light. */
+  const overWater = remembered((cell) => {
+    const at = worksAt('mirror', cell);
+    return lanes.flatMap((l) => l.points.filter((p, i) => i % 8 === 0 && seen(at, p, throws)));
+  });
+  /** Where a mirror could stand that this one can strike, and light some water itself. */
+  const struckBy = (from: Item): readonly Cell[] => {
+    const { range } = shineAmong({ ...from, id: 0, fuelled: true }, [], s.def, s.rules);
+    return fromHere(from.kind, range)(from.cell);
+  };
+  const reaches = new Map<string, (cell: Cell) => readonly Cell[]>();
+  const fromHere = (kind: Item['kind'], range: number): (cell: Cell) => readonly Cell[] => {
+    const key = `${kind} ${range}`;
+    const known = reaches.get(key) ?? remembered((from) => {
+      const at = worksAt(kind, from);
+      return shore.filter((c) => near(c, from) > 0 && seen(at, worksAt('mirror', c), range) && overWater(c).length > 0);
+    });
+    reaches.set(key, known);
+    return known;
+  };
+  /** Hand the light on: stand one more mirror where a lamp or another mirror can strike it, that one turned to do so. */
+  const relay = (items: Item[]): void => {
+    const from = items[Math.floor(r() * items.length)];
+    if (from?.kind !== 'lamp' && from?.kind !== 'mirror') return;
+    const within = struckBy(from);
+    if (within.length === 0) return;
+    const cell = pick(within);
+    const a = worksAt(from.kind, from.cell);
+    const b = worksAt('mirror', cell);
+    // Seldom straight at it: the edge of a beam will do, and the rest of it lights the water beside.
+    if (from.kind === 'mirror') from.facing = Math.atan2(b.y - a.y, b.x - a.x) + (r() * 2 - 1) * 0.9 * MIRROR.halfArc;
+    const p = pick(overWater(cell));
+    items.push({ kind: 'mirror', cell, facing: Math.atan2(p.y - b.y, p.x - b.x), lens: 'standard', id: null });
+  };
+  // The gift that makes mirrors do so on a run was weighed without this, and there it makes little odds.
+  const relays = s.rules.chain && !w.map.run && kinds.includes('mirror');
+  const tricks = [...tricksOf(s.rules, r, toLane), ...(s.rules.fieldLights ? [beside] : []), ...(relays ? [relay, relay] : [])];
   const mostLamps = Math.min(greatLight ? 1 : MAX_LAMPS, style.maxLamps);
   const most = crops.length + s.buildings.filter((b) => b.kind === 'field').length;
 
+  const affords = (items: readonly Item[]): boolean => {
+    const spend = cost(items);
+    return spend === 0 || spend + burn(items) + style.reserve <= s.oil;
+  };
+  const allowed = (items: readonly Item[]): boolean => affords(items) && items.filter((b) => b.kind === 'lamp').length <= mostLamps
+    && items.every((b) => b.id !== null || legal(items, b));
+  /** Of so many ways to add to a plan, the one that does most good; null if none does any. */
+  const added = (to: readonly Item[], ways: number, add: (items: Item[]) => void): Item[] | null => {
+    let least = energy(to);
+    let found: Item[] | null = null;
+    // Most squares are out of the light's reach, and to find that out costs next to nothing.
+    for (let i = 0, tried = 0; i < 12 * ways && tried < ways; i++) {
+      const items = to.map((b) => ({ ...b }));
+      add(items);
+      if (items.length === to.length || !allowed(items)) continue;
+      tried++;
+      const e = energy(items);
+      if (e < least) [least, found] = [e, items];
+    }
+    return found;
+  };
+  /** A lamp, and mirrors to hand its light on, chosen one after another: a chain does little until it is whole, so the search seldom finds one by itself. */
+  const string = (): Item[] => {
+    const lit = kinds.includes('lamp') && r() < 0.7 ? added(standing, STRINGS.lamps, (items) => items.push({ kind: 'lamp', cell: pick(pool.lamp), facing: r() * TAU, lens: 'standard', id: null })) : null;
+    let items = lit ?? standing;
+    for (let more = added(items, STRINGS.mirrors, relay); more; more = added(items, STRINGS.mirrors, relay)) items = more;
+    return items;
+  };
+
   const standing = standingNow(s);
-  let best = standing;
+  let best: readonly Item[] = standing;
   let bestE = energy(standing);
-  let now = best;
-  let e = bestE;
-  // A cold search can stick; while the chart is still bad, look again from the start.
-  for (let n = 0, again = 2; n < style.tries || (again > 0 && judge(best).trouble > 0.2); n++) {
-    if (n === style.tries) {
-      n = 0;
-      again--;
-      now = standing;
-      e = energy(standing);
-    }
-    const heat = 0.35 * (1 - n / style.tries) ** 2 + 0.01;
-    const next = now.map((b) => ({ ...b }));
-    const trick = tricks.length > 0 && next.length > 0 && r() < TRICK ? pick(tricks) : null;
-    trick?.(next);
-    // Past every other move.
-    const roll = trick ? Infinity : r();
-    const mine = next.filter((b) => b.id === null);
-    if (kinds.length > 0 && (roll < 0.25 || next.length === 0)) {
-      next.push(fresh());
-    } else if (roll < 0.35 && mine.length > 0) {
-      next.splice(next.indexOf(pick(mine)), 1);
-    } else if (roll < 0.6 && mine.length > 0) {
-      const b = pick(mine);
-      const step = { col: b.cell.col + Math.floor(r() * 3) - 1, row: b.cell.row + Math.floor(r() * 3) - 1 };
-      if (r() < 0.6 && pool[b.kind].some((c) => near(c, step) === 0)) b.cell = step;
-      else Object.assign(b, fresh());
-    } else if (roll < 0.7 && lenses.length > 1) {
-      const lampsNow = next.filter((b) => b.kind === 'lamp');
-      if (lampsNow.length > 0) {
-        const b = pick(lampsNow);
-        const was = b.id === null ? 'standard' : old.get(b.id)!.lens;
-        b.lens = was === 'standard' ? pick(lenses) : was;
+  const anneal = (start: readonly Item[], restarts: number): void => {
+    let now = start;
+    let e = energy(start);
+    // A cold search can stick; while the chart is still bad, look again from the start.
+    for (let n = 0, again = restarts; n < style.tries || (again > 0 && judge(best).trouble > 0.2); n++) {
+      if (n === style.tries) {
+        n = 0;
+        again--;
+        now = start;
+        e = energy(start);
       }
-    } else if (!trick && next.length > 0) {
-      const b = pick(next);
-      b.facing = r() < 0.4 ? aim(b.kind, b.cell) : b.facing + (r() - 0.5) * 0.9;
-    }
-    const lampCount = next.filter((b) => b.kind === 'lamp').length;
-    if (lampCount > mostLamps && lampCount > now.filter((b) => b.kind === 'lamp').length) continue;
-    if (next.filter((b) => b.kind === 'field').length > most) continue;
-    if (!next.every((b) => b.id !== null || legal(next, b))) continue;
-    // Whatever else the game says about buoys (it costs nothing to ask).
-    const bells = next.filter((b) => b.kind === 'buoy').map(asBuilt);
-    if (bells.some((b, i) => next.length > now.length && quote(w, bells.slice(0, i), Infinity, 'buoy', b.cell, s.rules).refusal)) continue;
-    const spend = cost(next);
-    if (spend > 0 && spend + burn(next) + style.reserve > s.oil) continue;
-    const e2 = energy(next);
-    if (e2 < e || r() < Math.exp((e - e2) / heat)) {
-      now = next;
-      e = e2;
-      if (e < bestE) {
-        best = now;
-        bestE = e;
+      const heat = 0.35 * (1 - n / style.tries) ** 2 + 0.01;
+      const next = now.map((b) => ({ ...b }));
+      const trick = tricks.length > 0 && next.length > 0 && r() < TRICK ? pick(tricks) : null;
+      trick?.(next);
+      // Past every other move.
+      const roll = trick ? Infinity : r();
+      const mine = next.filter((b) => b.id === null);
+      if (kinds.length > 0 && (roll < 0.25 || next.length === 0)) {
+        next.push(fresh());
+      } else if (roll < 0.35 && mine.length > 0) {
+        next.splice(next.indexOf(pick(mine)), 1);
+      } else if (roll < 0.6 && mine.length > 0) {
+        const b = pick(mine);
+        const step = { col: b.cell.col + Math.floor(r() * 3) - 1, row: b.cell.row + Math.floor(r() * 3) - 1 };
+        if (r() < 0.6 && pool[b.kind].some((c) => near(c, step) === 0)) b.cell = step;
+        else Object.assign(b, fresh());
+      } else if (roll < 0.7 && lenses.length > 1) {
+        const lampsNow = next.filter((b) => b.kind === 'lamp');
+        if (lampsNow.length > 0) {
+          const b = pick(lampsNow);
+          const was = b.id === null ? 'standard' : old.get(b.id)!.lens;
+          b.lens = was === 'standard' ? pick(lenses) : was;
+        }
+      } else if (!trick && next.length > 0) {
+        const b = pick(next);
+        b.facing = r() < 0.4 ? aim(b.kind, b.cell) : b.facing + (r() - 0.5) * 0.9;
       }
+      const lampCount = next.filter((b) => b.kind === 'lamp').length;
+      if (lampCount > mostLamps && lampCount > now.filter((b) => b.kind === 'lamp').length) continue;
+      if (next.filter((b) => b.kind === 'field').length > most) continue;
+      if (!next.every((b) => b.id !== null || legal(next, b))) continue;
+      // Whatever else the game says about buoys (it costs nothing to ask).
+      const bells = next.filter((b) => b.kind === 'buoy').map(asBuilt);
+      if (bells.some((b, i) => next.length > now.length && quote(w, bells.slice(0, i), Infinity, 'buoy', b.cell, s.rules).refusal)) continue;
+      const spend = cost(next);
+      if (spend > 0 && spend + burn(next) + style.reserve > s.oil) continue;
+      const e2 = energy(next);
+      if (e2 < e || r() < Math.exp((e - e2) / heat)) {
+        now = next;
+        e = e2;
+        if (e < bestE) {
+          best = now;
+          bestE = e;
+        }
+      }
+    }
+  };
+  anneal(standing, 2);
+  if (relays) {
+    for (let go = 0; go < STRINGS.goes && (go === 0 || judge(best).trouble > 0.2); go++) {
+      const strings = Array.from({ length: STRINGS.each }, string).sort((a, b) => energy(a) - energy(b));
+      anneal(strings[0]!, 0);
+    }
+    // Mirrors that light nothing are cheap enough to be left standing by the search.
+    for (const b of best) {
+      const without = best.filter((o) => o !== b);
+      if (b.id === null && energy(without) < bestE) [best, bestE] = [without, energy(without)];
     }
   }
 

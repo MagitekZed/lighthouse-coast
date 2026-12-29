@@ -104,6 +104,13 @@ function morning(id: string, night: number, ...built: readonly (readonly [col: n
   s = newSession({ ...map, opensAtNight: false }, undefined, { ...s.dayStart, nightIndex: night - 1, oil: 200 });
   for (const [col, row, facing] of built) put('lamp', col, row, facing);
 }
+/** The Long Gallery with its light passed from ledge to ledge. */
+function gallery(): void {
+  fresh(false, 0, { ...CAMPAIGN.find((m) => m.id === 'long-gallery')!, startOil: 200 });
+  put('lamp', 32, 15, 4.05);
+  put('mirror', 25, 14, -2.64);
+  put('mirror', 18, 7, 2.05);
+}
 /** The same coast with gifts, and the lamp it is about. */
 const given = (...gifts: GiftId[]): void => fresh(true, 0, coast, gifts);
 function ghost(kind: BuildKind, col: number, row: number, facing: number, aiming: boolean): void {
@@ -223,6 +230,8 @@ const states: Record<string, () => void> = {
   greatday: () => { fresh(false, 0, coast, ['great']); view.selected = put('lamp', 20, 6, 2); },
   great: () => { fresh(false, 0, coast, ['great']); put('lamp', 20, 6, 2); put('mirror', 24, 6, 1.9); toNight(21); },
   greathold: () => { states['great']!(); point({ x: 640, y: 740 }, 2.4); },
+  gallery: () => { gallery(); },
+  'gallery-night': () => { gallery(); toNight(26); },
   // Charted water, with ships in trouble on it and without, beside a channel that opens tonight.
   uncharted: () => { morning('two-clocks', 3); },
   'uncharted-held': () => { morning('two-clocks', 3, [21, 8, 1.2], [21, 11, 1.2 + Math.PI]); },

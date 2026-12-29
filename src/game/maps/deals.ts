@@ -37,6 +37,10 @@ export const DEALS: Readonly<Record<string, readonly number[]>> = {
     2, 12, 13, 18, 20, 22, 24, 27, 28, 30, 34, 35, 36, 42, 47, 49, 51, 53, 54, 56, 57, 58, 61, 62, 63, 65, 68, 70, 77, 82, 83, 85,
     89,
   ],
+  'long-gallery': [
+    // About one seed in four was fair: with all the water uncharted, a chain of mirrors has to be judged by eye.
+    1, 2, 3, 10, 13, 14, 16, 20, 35, 36, 43, 44, 50, 51, 53, 60, 65, 66, 67, 68, 69, 72, 81, 91,
+  ],
 };
 
 /** The next attempt at a coast: any of its deals but the last one played. */

@@ -1,4 +1,4 @@
-// The stamps on the Harbour Office's letters: nine small engravings, 60 by 72, one for each coast.
+// The stamps on the letters: small engravings, 60 by 72, one for each coast.
 import type { StampId } from '../../ui/dress';
 
 export const C = {
@@ -169,5 +169,13 @@ export const STAMPS: Readonly<Record<StampId, string>> = {
     shape('M6 50H54L49 67H11Z', C.land), pen(hatch([36, 53, 53, 52, 49, 66, 34, 66], 74, 2, 0.4), 0.6),
     shape('M5 49C8 34 52 34 55 49Z', C.hill), pen('M23 43l3-3M30 43v-4M37 43l-3-3M12 45q3-4 7-5', 0.9), shape(`M3 51${'q3-5 6 0'.repeat(9)}q-27 4-54 0Z`, C.land, 0.8),
     ...[2.4, 1.2].map((w, i) => pen('M25 36C19 27 28 21 34 25S46 23 57 11M31 36C28 29 36 27 41 30S52 28 61 22M38 36C39 33 43 34 47 34', w, i ? C.paper : C.ink)),
+  ),
+  'long-gallery': plate(
+    wash(ALL, C.hill), pen(hatch([24, 0, 60, 0, 60, 40, 30, 30], 62, 3.4, 0.7) + hatch([0, 30, 34, 50, 0, 68], 118, 3.4, 0.7), 0.45),
+    shape('M-1 60L31 42L2 26L0 14L30-2H61V8L34 26L61 38V61L20 73H-1Z', C.soft, 0.8), shape('M-1 68L36 47L6 31L4 25L40-1H55L28 28L59 44L60 50L20 73H-1Z', C.nSea, 0.8),
+    pen(hatch([0, 60, 31, 43, 34, 47, 0, 66], 90, 1.8, 0.2) + hatch([29, 27, 60, 41, 60, 46], 90, 1.8, 0.2) + hatch([3, 25, 38, -1, 30, -1, 2, 15], 90, 1.8, 0.2), 0.5), pen(rows(6, 36, 60, 72, 5, 9, 2), 0.5, C.nLine),
+    ...[[9, 60, 2, 50, 43, 8.4], [50, 43, 8, 11, 21, 4.4], [11, 21, 5, 66, -3, 5.4]].map(([a = 0, b = 0, c = 0, d = 0, e = 0, f = 0]) => shape(`M${a} ${b - c}L${d} ${e - f}V${e + f}L${a} ${b + c}Z`, C.warm, 0.6) + pen(`M${at(a + (d - a) * 0.2)} ${at(b + (e - b) * 0.2 - c * 0.3)}L${at(a + (d - a) * 0.8)} ${at(b + (e - b) * 0.8 - f * 0.3)}M${at(a + (d - a) * 0.35)} ${at(b + (e - b) * 0.35 + c * 0.4)}L${at(a + (d - a) * 0.9)} ${at(b + (e - b) * 0.9 + f * 0.4)}`, 0.5, C.hill)),
+    ...[[50.6, 43, 7.6], [9.6, 21.5, 5.4]].map(([x = 0, y = 0, r = 0]) => wash(`M${at(x - r)} ${at(y + r * 1.9)}l${at(r * 0.5)}-${at(r)}h${at(r)}l${at(r * 0.5)} ${at(r)}Z`, C.ink) + shape(disc(x, y, r, r * 1.36), C.magenta) + shape(disc(x, y, r * 0.7, r * 1.02), C.paper, 0.6) + pen(`M${at(x - r * 0.4)} ${at(y + r * 0.3)}l${at(r * 0.6)}-${at(r * 0.9)}M${at(x - r * 0.1)} ${at(y + r * 0.6)}l${at(r * 0.4)}-${at(r * 0.6)}`, 0.6, C.nLine)),
+    shape('M27.6 55L28 64.4L22.6 65Z', C.paper, 0.6), shape('M29.4 57.4L33 63.8L29.4 64.2Z', C.paper, 0.6), shape('M21.6 66.4L34 65L31.4 69.4H24.6Z', C.ink, 0.6), lights([9, 92, 32, 13]),
   ),
 };

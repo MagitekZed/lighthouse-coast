@@ -83,8 +83,8 @@ spikes/               the original prototypes, kept for history; not built
 | `npm run solve run [runs] [seedSet] [keeper] [road]` | Bots sail whole runs of The Long Watch. A run takes about 8 s, and the gates need all keepers and 50 runs or more; name one keeper (`builder`, `hands`, `grower`) for a quick look, and a road (`first`, `second`, `chance`, or a water to sail for: `fair`, `rough`, `uncharted`) to force the forks. `-j4` anywhere on the line shares this, and the next three, between four processes |
 | `npm run solve gifts [runs] [seedSet] [keeper] [gift]` | What each gift is worth: the same runs with it alone and with none. All of it takes the better part of an hour on one core, so name a keeper and a gift, or use `-j4` |
 | `npm run solve stops [runs] [seedSet] [keeper] [answer]` | The same for each answer at a stop. Every year is steered to that stop. The pilot's `ask` is left out: it only helps to choose the way |
-| `npm run solve deals <coast> [from] [count] [seedSet]` | Bots play the deals of a challenge from the seed `from` on, each 18 times, and say which are fair. 30 to 60 s a deal: run ranges and coasts side by side. For `from`, `3,5,8` tries those and `listed` all that are played now |
-| `npm run solve alike <coast> [deals] [seedSet]` | How often what kept one listed deal clean would keep another, and the same for the campaign's own nights. 1 to 5 min a coast |
+| `npm run solve deals <coast> [from] [count] [seedSet]` | Bots play the deals of a challenge from the seed `from` on, each 18 times, and say which are fair. 30 to 60 s a deal, 2 to 5 min on The Long Gallery: run ranges and coasts side by side. For `from`, `3,5,8` tries those and `listed` all that are played now |
+| `npm run solve alike <coast> [deals] [seedSet]` | How often what kept one listed deal clean would keep another, and the same for the campaign's own nights. 1 to 5 min a coast; on The Long Gallery ask for 12 deals |
 | `npm run solve coast-of-run <coast> <leg> [years] [seedSet] [flip] [water]` | One coast of a run by itself on one leg, or `every` coast that may stand there: the quick way to tune one. A flip is `plain`, `across`, `down` or `round`; a water is `fair`, `rough`, `uncharted` or `all` |
 | `npx vite-node tools/preview.ts <dir> [coast]` | PNG previews of the maps |
 
@@ -99,8 +99,12 @@ spikes/               the original prototypes, kept for history; not built
 - A bot goes by the forecast on charted lanes and by its own table (`planner.ts`) on the rest, where it misreads the tide and the crews
   (`MISREAD`), and worst where no lane is charted. Only the books (`outlook`) see it all.
 - A hint that a channel opens comes the day before, as the first `day` hint of that night, or it may never be seen.
+- A `day` hint is gone once anything is built that day, and a `placed` one never comes to a keeper who builds nothing. What must be read is `today`. A hint with
+  `until` asks for a building and makes way for the next when one stands, so several may follow each other.
 - A rule that can differ from coast to coast is a field of `Rules`, read from `session.rules`. Saves keep
   what led to it (the gifts), never the numbers.
+- A coast of the campaign may have rules of its own, in `rules` on its map: on The Long Gallery `chain` lets mirrors light mirrors, as a gift does on a run.
+  Its challenges keep them. Ask `session.rules.chain`, never which coast it is.
 - A gift only sets fields of `Rules` (and prices): the night, forecast, chart and bots then follow by
   themselves. It must change where one builds or what one does, whatever it does by itself must show in
   the forecast, and it may leave no ship that nothing could have saved. Those that would spoil each other
@@ -125,7 +129,7 @@ spikes/               the original prototypes, kept for history; not built
   `maps/deals.ts` are played, and a seed is only fair for the rules it was tried under. **Make the list again** when any of these change: `deal.ts` or
   `DEAL`, a campaign map (its banks too, where it has bells), a price, pay, a lens or mirror, or how ships sail. For each coast run `npm run solve deals <coast> 1 56 1`, run the fair
   ones again on another seed set, and list at least 24 that were fair both times, with the channels opening in every order
-  (on The Old Station that takes some 500 seeds): about an hour and a half with 12 processes. `tools/deals.test.ts`
+  (on The Old Station that takes some 500 seeds, on The Long Gallery 100, at 2 to 5 minutes each): about an hour and a half with 12 processes. `tools/deals.test.ts`
   only catches deals that are unsound, not unfair.
 - A challenge has an id of its own (`two-clocks-challenge`), which is in neither `CAMPAIGN` nor `mapById`. Ask `coastOf(map)` which coast a
   chart is of. Like a run it is saved step for step in a slot of its own, and it never touches the campaign's marks, unlocks or letters.
@@ -137,7 +141,9 @@ spikes/               the original prototypes, kept for history; not built
   one shape.
 - Bells lie only in shallow water: `World.shallows`, worked out by `shoalness` (`world.ts`), which the picture asks too (`Field.shoal`). It is
   shallow within `SHELF` of a shore, or a map's own `shelf`, and on its `banks` (circles; those that overlap are one bank). Rock makes nothing shallow.
-  A pointer near the edge of a bank is helped to the shallow square beside its own by `mooringAt`, which only the controller asks.
+  With `shelf: 0` (The Long Gallery) only the banks are shallow. The shaders get a map's shelf as `uShelf`: never write `SHELF` into one.
+  A pointer near the edge of a bank is helped to the shallow square beside its own by `mooringAt`, and one just off dry land to the square that will do by
+  `footingAt` (`build.ts`). Only the controller asks them.
 - **Placing a bank.** A cell counts by its centre, so a bank needs one inside it, in open water. Keep it off the land. Draw it with circles some
   18 apart whose sizes change little by little, or in the Sea Chart it looks like a cloud. Redrawn round the same cells, it changes nothing in play. Some must be useful most
   years, some now and then and some hardly ever, or shallow water comes to mean "lay a bell". A bank lies on every leg and flip its coast is used on, so
@@ -145,7 +151,7 @@ spikes/               the original prototypes, kept for history; not built
   (`tools/bells.ts`), and `npm run solve <coast>` says the same of the campaign's nights. The builders should lay about 1.5 on average
   (`npm run solve run` says how many with and without the two gifts that lean on bells),
   and the coasts of a leg must stay as hard as each other.
-- A bank or shelf that changes on Haar, The Old Station, The Shifting Bar or The Equinox changes what their challenges can be kept with: make
+- A bank or shelf that changes on Haar, The Old Station, The Shifting Bar, The Equinox or The Long Gallery changes what their challenges can be kept with: make
   those deals again. The other campaign coasts have no bells, so there it touches only the run.
 - A test that needs a bell in a certain place sets `shelf: 2000`, as `coast()` in `testkit.ts` does, and does not count on a bank.
 - Keep to about 10 lamps and 18 ships.

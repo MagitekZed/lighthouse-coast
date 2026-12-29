@@ -218,7 +218,7 @@ export const DEAL = {
   coasts: {
     'first-light': { tide: 1.6 }, 'two-clocks': { tide: 1.35 }, 'blind-side': { tide: 1.4 },
     'yellow-fields': { tide: 1.8, stipend: -3 }, 'stepping-stones': { tide: 1.1 }, 'haar': { tide: 1.8, stipend: -8 },
-    'old-station': { tide: 1.1, stipend: 6 }, 'shifting-bar': { tide: 1.45 }, 'equinox': { stipend: 7 },
+    'old-station': { tide: 1.1, stipend: 6 }, 'shifting-bar': { tide: 1.45 }, 'equinox': { stipend: 7 }, 'long-gallery': { tide: 0.85, stipend: 6 },
   } as Readonly<Record<string, { readonly tide?: number; readonly stipend?: number }>>,
 } as const;
 

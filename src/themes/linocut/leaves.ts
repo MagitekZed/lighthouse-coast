@@ -269,6 +269,41 @@ function equinox(): string {
     + cut(SEA, rows(118, 142, 3, 281, (x, y, _, k) => nib(x, y + 6, 26 + 20 * wild(k), 3, wild(k) * 0.4 - 0.2), 70));
 }
 
+function longGallery(): string {
+  const calm = (x: number, y: number): boolean => inside(x, y, 332, 113, 132, 21) || y < 92 && x > 346;
+  /** Strokes along a beam, between where it leaves (a to b) and where it falls (c to d). */
+  const along = (count: number, seed: number, w: number, [ax, ay, bx, by, cx, cy, dx, dy]: readonly [number, number, number, number, number, number, number, number]): string =>
+    Array.from({ length: count }, (_, i) => {
+      const u = (i + 0.5) / count;
+      const [x, y, p, q] = [ax + (bx - ax) * u, ay + (by - ay) * u, cx + (dx - cx) * u, cy + (dy - cy) * u];
+      const k = 0.08 + 0.42 * wild(i + seed);
+      return nib(x + (p - x) * k, y + (q - y) * k, Math.hypot(p - x, q - y) * (0.36 + 0.2 * wild(i * 3 + seed)), w, Math.atan2(q - y, p - x));
+    }).join('');
+  return ground(DEEP)
+    + cut(MID, Array.from({ length: 11 }, (_, i) => nib(150 + 190 * wild(i), 2 + 24 * wild(i * 5), 40 + 40 * wild(i), 2.6, -0.05)).join(''))
+    // The far cliff shuts the reach off; what is round the corner of the near one can only be guessed at.
+    + cut(NIGHT, 'M130 80L142 52 158 44 170 28 190 32 206 16 232 22 250 8 276 14 300 6 330 16 346 40 372 60 372 82z')
+    + cut(MID, Array.from({ length: 16 }, (_, i) => nib(152 + 196 * wild(i + 9), 34 + 28 * wild(i * 3), 8 + 12 * wild(i + 4), 2.6, 1.35 + 0.3 * wild(i))).join(''))
+    + cut(SEA, choppy(82, 140, 6, 41, 44, calm))
+    + cut(LAMP, rays(366, 34, 26, 8, 46, 4.6, 6))
+    + cut(NIGHT, 'M482-2H384L374 8 362 14 366 28 356 40 362 56 350 70 356 82 340 91 376 96 424 93 482 102z')
+    + cut(MID, Array.from({ length: 18 }, (_, i) => nib(376 + 100 * wild(i), 6 + 66 * wild(i * 3), 12 + 14 * wild(i + 4), 3.6, 1.4 + 0.3 * wild(i))).join(''))
+    + cut(SEA, 'M206 114L236 102 296 95 352 93 416 98 456 109 434 122 374 131 300 132 236 125z')
+    + cut(PAPER, 'M360 125L398 119 440 108 416 120 382 127zM250 121L292 127 336 127 296 129zM408 101L438 107 428 109z')
+    + cut(COLZA, 'M362 30L112 20 110 84 360 42z') + cut(LAMP, along(6, 3, 4.4, [362, 31, 361, 41, 122, 20, 122, 80]))
+    + cut(HOT, 'M118 24L390 96 402 102 396 110 372 117 336 121 298 121 262 118 116 92z') + cut(LAMP, along(8, 12, 5, [120, 28, 118, 90, 392, 99, 280, 119]))
+    // The ledge, and the glass wedged up on it.
+    + cut(NIGHT, 'M-2-2H56L50 16 30 32 36 58 18 94 60 98 120 96 172 100 186 107 164 116 156 142H-2z')
+    + cut(COLZA, 'M128 98L172 100 187 107 170 104 146 102z')
+    + cut(INK, 'M66 98L72 52 73 18 86 5 110 1 132 14 138 40 134 73 127 98z')
+    + slip(RED, 'M74 94L78 52 79 21 90 10 109 7 127 18 132 40 128 72 122 93z', 0.8, 0.4)
+    + cut(HOT, 'M84 86L87 53 88 25 96 18 109 15 120 23 123 41 120 70 115 86z') + cut(SEA, 'M88 62L112 17 117 20 88 74zM90 80L118 32 119 38 98 80z')
+    + cut(INK, 'M48 108L52 96 64 91 78 97 84 108zM112 107L117 97 130 94 142 100 146 108z') + cut(SEA, 'M54 104L57 97 65 94 72 99 62 100zM118 104L121 99 130 97 136 101 126 101z')
+    // What was left of the soup.
+    + cut(PAPER, 'M20 101L44 101 41 113 24 113z') + cut(RED, 'M22 104H43L42 107H23z') + cut(PAPER, 'M36 101L48 86 50 88 40 101z')
+    + cut(MID, Array.from({ length: 13 }, (_, i) => nib(2 + 140 * wild(i), 116 + 14 * wild(i * 3), 14 + 14 * wild(i), 3.4, 0.6)).join('') + Array.from({ length: 8 }, (_, i) => nib(4 + 26 * wild(i), 4 + 9 * i, 12 + 8 * wild(i), 3, 1.4)).join(''));
+}
+
 export const LEAVES: Readonly<Record<StampId, string>> = {
   'first-light': firstLight(),
   'two-clocks': twoClocks(),
@@ -279,4 +314,5 @@ export const LEAVES: Readonly<Record<StampId, string>> = {
   'old-station': oldStation(),
   'shifting-bar': shiftingBar(),
   equinox: equinox(),
+  'long-gallery': longGallery(),
 };

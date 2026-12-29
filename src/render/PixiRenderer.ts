@@ -9,7 +9,7 @@ import { feeders, trackCells } from '../game/build';
 import { seaOf, type Night } from '../game/night';
 import { canFeed, type Phase, type Session } from '../game/session';
 import { earshotOf } from '../game/signals';
-import { CELL, DAWN_TIME, DUSK_TIME, PERIOD, WORLD_H } from '../game/tuning';
+import { CELL, DAWN_TIME, DUSK_TIME, PERIOD, SHELF, WORLD_H } from '../game/tuning';
 import type { Building, Cell, SimEvent, Vec2 } from '../game/types';
 import { spinOf } from '../game/light';
 import { cellCentre, cellIndex, type World } from '../game/world';
@@ -82,6 +82,7 @@ export class PixiRenderer implements IRenderer {
     uKeep: { value: 0, type: 'f32' },
     uFine: { value: 1, type: 'f32' },
     uMoor: { value: 0, type: 'f32' },
+    uShelf: { value: SHELF, type: 'f32' },
   });
   private readonly mask = target(true);
   private ghosts: [RenderTexture, RenderTexture] = [target(), target()];
@@ -260,6 +261,7 @@ export class PixiRenderer implements IRenderer {
     this.field = bakeField(w);
     this.fieldSource.resource = packField(this.field);
     this.fieldSource.update();
+    this.frame.uniforms.uShelf = w.map.shelf ?? SHELF;
     this.setting!.print.load(w, this.field);
   }
 

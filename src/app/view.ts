@@ -1,8 +1,7 @@
 // What the player is looking at and pointing to: everything the renderer, UI and
 // audio need that is not part of the simulation. Owned by the controller.
 import type { BuildKind, Building, Cell, MapDef, SimEvent, Vec2 } from '../game/types';
-import { cellCentre, cellsOf } from '../game/world';
-import { CELL } from '../game/tuning';
+import { cellsOf, offSquare } from '../game/world';
 import type { Quote } from '../game/build';
 import type { Forecast } from '../game/forecast';
 import type { Reach } from '../game/night';
@@ -121,6 +120,8 @@ export interface Progress {
   watches: Watch[];
   /** Notes about a run, letters and pages of the log that have been read: each is given only once. */
   told: string[];
+  /** Prints earned by finishing the campaign as it then was: they stay when it grows. */
+  prints?: PrintId[];
   /** Earned prints the player has been shown. */
   printsSeen?: PrintId[];
 }
@@ -241,14 +242,13 @@ export interface IAudio {
 }
 
 // ── Shared pointer geometry ──────────────────────────────────────────────────
+/** Aim snaps to eighths of a second of the turn; hold Shift for free aim. */
+export const AIM_STOPS = 64;
 /** World distance from a lamp to its aim handle: far enough to grab on a small screen. */
 export const handleReach = (scale: number): number => Math.max(70, 44 / scale);
 /** World radius within which a press by day picks something up. */
 export const grabRadius = (scale: number): number => Math.max(22, 20 / scale);
 /** How far a point is from the ground a building fills, lantern and foot alike; nothing on it. */
 export function offBuilding(b: Pick<Building, 'kind' | 'cell'>, p: Vec2): number {
-  return Math.min(...cellsOf(b.kind, b.cell).map((c) => {
-    const { x, y } = cellCentre(c);
-    return Math.hypot(Math.max(0, Math.abs(p.x - x) - CELL / 2), Math.max(0, Math.abs(p.y - y) - CELL / 2));
-  }));
+  return Math.min(...cellsOf(b.kind, b.cell).map((c) => offSquare(c, p)));
 }

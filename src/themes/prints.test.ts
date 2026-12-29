@@ -21,6 +21,11 @@ describe('prints', () => {
     expect(unlockedPrints(kept(CAMPAIGN.length - 1))).toEqual(['linocut']);
     expect(unlockedPrints(kept(CAMPAIGN.length))).toEqual(['linocut', 'chart']);
   });
+  it('leaves the Sea Chart with whoever had it before the campaign grew', () => {
+    const p: Progress = { ...kept(CAMPAIGN.length - 1), printsSeen: ['chart'] };
+    expect(unlockedPrints(p)).toEqual(['linocut', 'chart']);
+    expect(allowedPrint('chart', p)).toBe('chart');
+  });
   it('does not count a coast that was only played', () => {
     const p = kept(CAMPAIGN.length);
     const id = CAMPAIGN[2]!.id;

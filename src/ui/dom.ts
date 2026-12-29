@@ -37,6 +37,36 @@ export function button(cls: string, press: () => void, ...children: (Node | stri
   return b;
 }
 
+/** Seconds a button is held before it presses itself again, and between those presses. */
+const HELD = { first: 0.35, next: 0.07 };
+/** A button that goes on pressing for as long as it is held down. */
+export function heldButton(cls: string, press: () => void, ...children: (Node | string)[]): HTMLButtonElement {
+  let timer = 0;
+  let again = false;
+  const b = button(cls, () => {
+    // Letting go of a long press is not one more press.
+    if (!again) press();
+    again = false;
+  }, ...children);
+  const stop = (): void => clearTimeout(timer);
+  const go = (): void => {
+    // The card may have been put away under the finger.
+    if (b.offsetParent === null) return;
+    again = true;
+    press();
+    timer = window.setTimeout(go, HELD.next * 1000);
+  };
+  b.addEventListener('pointerdown', (e) => {
+    stop();
+    again = false;
+    if (e.button === 0) timer = window.setTimeout(go, HELD.first * 1000);
+  });
+  for (const end of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(end, stop);
+  // What a long press brings up on a phone.
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+  return b;
+}
+
 /** A button that has to be pressed twice: the first press only asks. A double click is still one press. */
 export function sureButton(label: string, asks: string, press: () => void): { el: HTMLButtonElement; reset: () => void } {
   const el = h('button', { type: 'button', class: 'plain' });

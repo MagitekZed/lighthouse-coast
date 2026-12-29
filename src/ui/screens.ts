@@ -99,12 +99,14 @@ export function createCharts(actions: Actions, openLetters: () => void, brief: (
   const entry = (art: IconName, { name, means }: { name: string; means: string }): HTMLElement => h('li', {}, icon(art), h('strong', {}, name), ` ${means}`);
   const dares = h('ul', { class: 'legend' }, ...BADGES.map((b) => entry(b.icon, b)));
   const showDares = show(dares);
+  const endless = h('li', { class: 'endless' }, button('sheet', () => actions.playMap(LONG_WATCH), sketch(LONG_WATCH), h('span', { class: 'legend-block' },
+    h('span', { class: 'words' }, h('strong', {}, LONG_WATCH.name), h('span', {}, 'Nights without end. See how long the lights hold.')), best)));
+  // It takes whatever the last row of three has left over.
+  endless.style.setProperty('--room', String(3 - (CAMPAIGN.length % 3)));
   const el = h('main', { class: 'charts', 'data-plate': 'day' },
     h('div', { class: 'index' },
       h('header', {}, h('h1', {}, 'Charts of the coast'), h('div', { class: 'ways-out' }, letters, button('plain', () => actions.openTitle(), 'Back'))),
-      h('ol', { class: 'sheets' }, ...sheets.map((s) => s.el)),
-      button('sheet legend-block', () => actions.playMap(LONG_WATCH),
-        h('span', { class: 'words' }, h('strong', {}, LONG_WATCH.name), h('span', {}, 'Nights without end. See how long the lights hold.')), best),
+      h('ol', { class: 'sheets' }, ...sheets.map((s) => s.el), endless),
       h('ul', { class: 'legend' }, ...MARKS.map((m) => entry(m.id, m))), dares));
   const visible = show(el);
   const setBest = text(best);

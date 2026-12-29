@@ -4,7 +4,8 @@ import type { BuildKind, Building, Cell, MapDef, Ship, Vec2 } from '../game/type
 import { CELL, DT, TAU, WORLD_H, WORLD_W } from '../game/tuning';
 import { angleDiff } from '../game/geometry';
 import { matchesFor } from '../game/light';
-import { cellAt, mooringAt, worksAt } from '../game/world';
+import { footingAt } from '../game/build';
+import { mooringAt, worksAt } from '../game/world';
 import { isSettled } from '../game/forecast';
 import { pickLamp } from '../game/night';
 import { CAMPAIGN, LONG_WATCH, mapById } from '../game/maps';
@@ -12,26 +13,26 @@ import { drawDeal } from '../game/maps/deals';
 import { challengeId, challengeOf } from '../game/deal';
 import * as game from '../game/session';
 import { aheadOf, answerStop, chooseCoast, choicesOf, giveIn, leaveCoast, newRun, saveRun, stepRun, wake, type Run } from '../game/run';
-import { allowedPrint, FIRST_PRINT, type PrintId } from '../themes/prints';
+import { allowedPrint, FIRST_PRINT, keepPrints, type PrintId } from '../themes/prints';
 import { attractSession } from './attract';
 import type { Dresser } from './dresser';
 import { beatsOf, type Beat, type Part } from './leaving';
 import { letterFor, pageFor, type Paper } from './story';
 import { dropOldRun, load, loadChallenge, loadRun, openSlots, restore, saveDay, type SaveFile, type Saved } from './save';
 import {
-  grabRadius, handleReach, nextUp, offBuilding, offering, runInPlay, type Actions, type IAudio, type IRenderer, type IUi, type Progress, type Screen, type UiSound, type View,
+  AIM_STOPS, grabRadius, handleReach, nextUp, offBuilding, offering, runInPlay, type Actions, type IAudio, type IRenderer, type IUi, type Progress, type Screen, type UiSound, type View,
 } from './view';
 import { watchOf, withWatch } from './watches';
 
 const MAX_FRAME = 0.25;
-/** Aim snaps to eighths of a second of the turn; hold Shift for free aim. */
-const AIM_STOPS = 64;
 /** Pressing this close to a tower at night takes that lamp: world units, or css pixels where those are more. */
 const GRAB = { near: 2, finger: 8 };
 /** A press this close to a ship's middle is on the ship, even where it lies in front of a tower. */
 const ABOARD = 10;
 /** A press that has moved no further than this is still only a press: world units, or css pixels where those are more. */
 const STILL = { near: 14, finger: 8 };
+/** How far outside a square that will do a building may be put down and still go there: css pixels, so it is on a phone that it tells. */
+const SLACK = 9;
 /** World units of dragging over which an aim passes from the press to the light itself. */
 const LEAD = 140;
 /** Seconds between saves of a run or a challenge while a night runs. */
@@ -434,6 +435,7 @@ export class Controller {
         };
         const next = CAMPAIGN.indexOf(s.map) + 1;
         progress.unlocked = Math.max(progress.unlocked, Math.min(CAMPAIGN.length - 1, next));
+        keepPrints(progress);
       }
     });
     if (phase === 'won' || (phase === 'lost' && s.map.endless)) this.forget(s.map);
@@ -712,6 +714,11 @@ export class Controller {
     return snap(Math.atan2(at.y - p.y, at.x - p.x), false);
   }
 
+  private footing(kind: BuildKind, p: Vec2): Cell {
+    const { world, buildings, rules } = this.session;
+    return footingAt(world, buildings, kind, p, SLACK / this.renderer.toScreen(p).scale, rules);
+  }
+
   private makeGhost(kind: BuildKind, cell: Cell, facing: number, aiming: boolean): void {
     const s = this.session;
     const quote = game.quoteAt(s, kind, cell);
@@ -762,7 +769,7 @@ export class Controller {
         this.aimDirty = true;
         return;
       }
-      const cell = view.tool === 'buoy' ? mooringAt(this.session.world, p) : cellAt(p.x, p.y);
+      const cell = view.tool === 'buoy' ? mooringAt(this.session.world, p) : this.footing(view.tool, p);
       if (g && g.cell.col === cell.col && g.cell.row === cell.row && g.kind === view.tool) return;
       this.makeGhost(view.tool, cell, aims(view.tool) ? this.facingFor(worksAt(view.tool, cell)) : 0, false);
       return;

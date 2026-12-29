@@ -1,4 +1,4 @@
-import { SHELF, WORLD_H, WORLD_W } from '../../game/tuning';
+import { WORLD_H, WORLD_W } from '../../game/tuning';
 import { HEAD, penFrag, PLATE } from '../../render/glsl';
 
 // How much of the night plate has been taken away at this pixel: by a beam, by its
@@ -44,7 +44,7 @@ float line(float d, float hw) {
 }
 float over(float d) { return clamp(d / slope(d) + 0.5, 0.0, 1.0); }
 /** To the edge of the shallows. The last channel is the meadow's up to the shore, so there it is made up. */
-float shoalOf(vec4 f) { return f.r < 3.0 ? f.r - ${SHELF}.0 : f.a; }
+float shoalOf(vec4 f) { return f.r < 3.0 ? f.r - uShelf : f.a; }
 /** Sand: grains strewn at random, one to a cell, in as many cells as there is sand for. */
 float grains(vec2 w, float cell, float sand) {
   vec2 q = w / cell, id = floor(q);
@@ -83,7 +83,8 @@ void main() {
       + shoalOf(field4(at + vec2(0.0, 34.0))) + shoalOf(field4(at - vec2(0.0, 34.0)))) * 0.25 + outside * 2.0;
   }
   float bed = mix(shoal, round4, 0.85 * smoothstep(10.0, 50.0, shoal)) + (nz.r - 0.5) * 46.0 * smoothstep(10.0, 60.0, shoal);
-  float c1 = shoal + 30.0 + nf.g * 12.0, c2 = shoal, c3 = bed - 74.0;
+  // Where it is deep right up to the cliffs the deepest tint begins there too, or it would only be a patch in the widest water.
+  float c1 = shoal + 30.0 + nf.g * 12.0, c2 = shoal, c3 = bed - (uShelf > 0.0 ? 74.0 : 10.0);
   float a1 = over(c1), a2 = over(c2), a3 = over(c3);
   vec3 dWater = mix(mix(hex(0xF1F2E4), hex(0xE3EEE8), a1), hex(0xBBDAE0), a2);
   dWater = mix(dWater, hex(0xA9CFD9), a3);

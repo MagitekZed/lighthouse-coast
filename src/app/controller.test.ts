@@ -13,12 +13,13 @@ import { DEALS } from '../game/maps/deals';
 import { challengeId } from '../game/deal';
 import { Controller } from './controller';
 import type { Dresser } from './dresser';
-import { loadRun, openSlots, readRun } from './save';
-import { letterFor, pageFor } from './story';
+import { load, loadRun, openSlots, readRun } from './save';
+import { letterFor, pageFor, PAPERS } from './story';
 import { aheadOf, answerStop, chooseCoast, choicesOf, crewOf, leaveCoast, legOf, newRun, saveRun, stepRun, type Run } from '../game/run';
 import { rng } from '../game/rng';
 import { STOP_IDS, type ChoiceId, type StopId } from '../game/stops';
 import type { IAudio, IRenderer, IUi } from './view';
+import { waitingPrints } from '../ui/prints';
 
 const disk = new Map<string, string>();
 let full = false;
@@ -1162,6 +1163,48 @@ describe('a run in the controller', () => {
       expect(again.view.reading).toBe(pageFor(first.id));
       putAway(again);
       expect(again.view.reading).toBe(letterFor(second.id));
+    });
+
+    it('goes on from a campaign that was finished before it grew, with the Sea Chart still on the wall', () => {
+      const before = CAMPAIGN.slice(0, -1);
+      const marks = { kept: true, allHome: false, clockwork: false, steadyHand: false };
+      disk.set('lighthouse-coast:4', JSON.stringify({
+        progress: { marks: Object.fromEntries(before.map((m) => [m.id, marks])), unlocked: before.length - 1, printsSeen: ['chart'], told: PAPERS.filter((p) => p.coast !== last.id).map((p) => p.id) },
+        settings: { print: 'chart' },
+      }));
+      const c = visit();
+      expect(c.view.settings.print).toBe('chart');
+      c.actions.playMap(last);
+      expect([c.view.reading, c.current.map.id]).toEqual([letterFor(last.id), last.id]);
+      putAway(c);
+      win(c);
+      c.actions.openCharts();
+      expect(c.view.reading).toBe(pageFor(last.id));
+    });
+
+    it('keeps the Sea Chart for whoever finished nine coasts and never went to look at it, and for nobody else', () => {
+      const marks = { kept: true, allHome: false, clockwork: false, steadyHand: false };
+      const nine = CAMPAIGN.slice(0, CAMPAIGN.findIndex((m) => m.id === 'long-gallery'));
+      const waiting = () => waitingPrints(load(openSlots().file).progress);
+      const wallOf = (coasts: typeof nine, unlocked: number): Controller => {
+        disk.set('lighthouse-coast:4', JSON.stringify({ progress: { marks: Object.fromEntries(coasts.map((m) => [m.id, marks])), unlocked, told: PAPERS.map((p) => p.id) } }));
+        return visit();
+      };
+      const c = wallOf(nine, 8);
+      expect(waiting().map((p) => p.id)).toEqual(['chart']);
+      // It is still there once a win has moved the campaign on.
+      c.actions.playMap(nine.at(-1)!);
+      win(c);
+      expect(progress().unlocked).toBe(9);
+      expect(waiting().map((p) => p.id)).toEqual(['chart']);
+      // Nine kept since there were ten, or eight with the ninth open.
+      wallOf(nine, 9);
+      expect(waiting()).toEqual([]);
+      const d = wallOf(nine.slice(0, -1), 8);
+      expect(waiting()).toEqual([]);
+      d.actions.playMap(nine.at(-1)!);
+      win(d);
+      expect(waiting()).toEqual([]);
     });
 
     it('puts a letter away with Enter or Escape, but not with a key held down', () => {

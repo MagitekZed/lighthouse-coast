@@ -53,7 +53,7 @@ Ships bring it, building costs it, lamps burn it, and your hand burns it.
 | Lighthouse | 20 + track | One beam. You choose where it points at nightfall |
 | Twin lens | 14 | Two opposite beams, shorter reach: fixes rhythm |
 | Long lens | 14 | One narrow, far beam: fixes reach |
-| Mirror | 8 + track | Struck by a lamp, throws light where you aimed it, nearly as far as a lamp: round a ridge |
+| Mirror | 8 + track | Struck by a lamp, throws light where you aimed it, nearly as far as a lamp: round a ridge. On The Long Gallery, and under one gift of The Long Watch, a mirror strikes others too |
 | Bell buoy | 20 | Ships nearby keep their course by ear, in shadow and in fog. Shallow water only |
 | Colza field | 6 + track | Oil every dawn. Better beside other fields. Meadow only |
 
@@ -73,7 +73,7 @@ north. The foot needs low ground, and track is priced to it; reach and shadow ar
 lantern, which may hang over water. It fills both squares, though track may pass behind it. It
 cannot stand where high ground would swallow the lantern, or at the very top of the chart.
 
-**A bell buoy needs shallow water**: within a square and a half of a shore (a single square on Yellow Fields), or on a sandbank. Rocks stand up out of
+**A bell buoy needs shallow water**: within a square and a half of a shore (a single square on Yellow Fields, nothing at all on The Long Gallery), or on a sandbank. Rocks stand up out of
 deep water, so it is not enough to be near one. That is the point of the rule. A bell works best beside rocks and asks for no aim,
 no track and no oil, so while it could lie anywhere it was nearly always the better buy: bots that build laid
 2.4 on each coast of The Long Watch, and 1.0 mirrors. With shallows along the shores and nowhere else they laid about 1.0. The aim is about
@@ -111,6 +111,18 @@ which moves the danger to the other side of the lane.
    something has to be built. On the last night the old channel opens again, and wants the old lamps turned back.
 8. **The Shifting Bar**: new shoals every morning, so the channels have to be lit from end to end.
 9. **The Equinox**: everything, with gales and turning tides.
+10. **The Long Gallery**: three dark reaches between cliffs, with two bends, and a town at the end. Light handed along from mirror to mirror.
+    - **Mirrors light mirrors here**, as a rule of the coast and not a gift. A lamp at the mouth can light all three reaches by way of two mirrors, and
+      while it is held on the first, every one after it stays lit as well. No tower can light the second reach by itself, and the ledges at the bends
+      have room for a mirror and none for a tower.
+    - **It is deep right up to the cliffs**, as in a drowned valley, so the shores make no shallows and a bell lies on one of two sills of sand or nowhere.
+      Bots lay a bell on the one across the second reach in about two of five stays, and on the one just inside the mouth, where crews still know their
+      course, in about one of four. That keeps bells one answer among several without a limit made for this coast.
+    - **More than one build wins**: a lamp whose light is handed along, a lamp at either end with mirrors later, or lamps, bells and a busy hand with
+      hardly a mirror, though that last wins only just. Bots nearly always end with mirrors on both ledges, because those are the cheapest light there is.
+    - **The first morning is the hard one.** Only a few squares near the first bend can strike the ledge there, so the notes point at the lamp's place first
+      and then at each ledge, one making way for the next as it is built.
+    - **On the last night fog** shortens what a mirror throws until one bend no longer reaches the other. Light has to come from the town's end as well.
 
 The last night of every coast changes something (a new lane, a stronger or shifted current), so
 the chart that held yesterday has to be looked at again.
@@ -123,13 +135,13 @@ guesses. Where ships take more than one channel the panel says how many take eac
 - **Every attempt is dealt afresh.** The land, the rocks, the harbour, the tools, the oil it opens with and the number of nights are the coast's own,
   and so are how many ships sail each night and of what kinds. Which channel opens first, how busy each is, which nights bring fog or a gale, and the
   tide are dealt (`DEAL` in `tuning.ts`). The first night is always clear, and its tide no stronger than the campaign's. After it the water runs harder
-  on most coasts, by as much as each can take. Fog comes only where there are long lenses or bells to answer it, and never before the third night unless
+  on most coasts, by as much as each can take. On The Long Gallery, where a whole chain has to be judged by eye, it runs a little weaker. Fog comes only where there are long lenses or bells to answer it, and never before the third night unless
   the coast is known for it. The same deal never comes twice running.
 - **No night is empty.** A tide that would carry nearly everyone clear of the rocks, or wreck them off the edge of the chart, is not dealt.
 - **Only fair deals are played.** Bots that judge by eye have kept every one of them most times, and lost ships on it now and then; a bot that sees the
   forecast nearly always keeps it, and at least every other time loses nobody.
 - **What won last time seldom wins again.** Stood night for night through another deal, an answer that lost nobody again loses nobody 1 to 13 times in
-  100 on seven of the coasts, and 36 to 38 on First Light and The Blind Side, which have one channel each. On the campaign's own
+  100 on eight of the coasts, and 36 to 38 on First Light and The Blind Side, which have one channel each. On the campaign's own
   nights it is 55 to 97, and the coast is always kept. `npm run solve alike` measures it.
 - **Two badges for each coast**: *By Eye* for keeping it, and *True Eye* for keeping it with no ship lost and no night begun twice. Beginning a day again
   before the lamps are lit costs nothing. A challenge is saved as it stands, mid-night too, so closing the game is neither a second try nor a lost badge.
@@ -187,6 +199,8 @@ drawn from its seed before it sets out, so nothing can be drawn again.
   | Haar | 2, 3, 4 |
   | The Shifting Bar | 2, 3, 4 |
   | The Equinox | 3, 4 |
+
+  The Long Gallery is not among them yet.
 
   A coast has nights, tides and lanes of its own for each leg. All that may stand on one leg see as many ships, of the
   same kinds, and in the same water are about as hard. What makes one harder and richer than another is its water.

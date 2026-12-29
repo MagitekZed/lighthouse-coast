@@ -1,7 +1,7 @@
 // The letters and the pages of the old log. Each comes once, as what it is: a letter out of its
 // envelope, or a leaf of the keeper's book. Afterwards they are kept in an album, a coast to a spread.
 import type { Actions, Progress } from '../app/view';
-import { letterFor, pageFor, papersRead, type Paper } from '../app/story';
+import { letterFor, OFFICE, pageFor, papersRead, type Paper } from '../app/story';
 import { CAMPAIGN } from '../game/maps';
 import { button, differ, h, showDialog, svg, text, type Part } from './dom';
 import { icon, leaf, stamp } from './dress';
@@ -23,8 +23,8 @@ const signature = (): HTMLElement => h('p', { class: 'signed' }, h('span', { cla
 const letterSheet = (p: Paper): HTMLElement => h('article', { class: 'post', 'data-plate': 'day', 'aria-label': `Letter of ${p.date}` },
   h('div', { class: 'envelope', 'aria-hidden': 'true' },
     h('p', { class: 'address' }, 'To the Keeper', h('strong', {}, pageFor(p.coast)!.from)), h('span', { class: 'stamp' }, stamp(p.coast)), postmark(p.date)),
-  h('div', { class: 'letter' },
-    h('header', {}, icon('allHome'), h('strong', {}, p.from), h('span', { class: 'dated' }, p.date)),
+  h('div', { class: p.from === OFFICE ? 'letter' : 'letter own' },
+    h('header', {}, ...(p.from === OFFICE ? [icon('allHome'), h('strong', {}, p.from)] : []), h('span', { class: 'dated' }, p.date)),
     h('p', {}, 'Dear Keeper,'), ...paragraphs(p), signature()));
 
 const field = (name: string, value: string): HTMLElement => h('div', {}, h('dt', {}, name), h('dd', {}, value));
@@ -52,7 +52,7 @@ export function createPaper(actions: Actions): Part {
     // Nothing is left behind: two copies of a drawing on the page would mix up what each refers to.
     if (!p) return body.replaceChildren();
     const letter = p.kind === 'letter';
-    setTitle(letter ? 'From the Harbour Office' : 'From the old log');
+    setTitle(!letter ? 'From the old log' : p.from === OFFICE ? `From the ${OFFICE}` : `From ${p.from}`);
     setGo(letter ? 'Begin' : 'Go on');
     body.replaceChildren(letter ? letterSheet(p) : logLeaf(p));
     // One may follow another without the panel ever closing.

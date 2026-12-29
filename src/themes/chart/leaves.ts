@@ -1,4 +1,4 @@
-// The nine pages of the old log, each with a view across its head as a chart has them in its
+// The pages of the old log, each with a view across its head as a chart has them in its
 // margins: one even pen, ruled water, flat washes. Drawn on 480 by 140, and cropped there.
 import type { StampId } from '../../ui/dress';
 
@@ -276,7 +276,24 @@ const EQUINOX = plate(
   swell('M-4 122C50 128 90 114 160 114S270 118 330 107S430 106 484 120', 'M30 129Q90 120 150 120M176 120Q250 125 316 116M340 112Q410 110 470 122M20 137Q90 126 160 126M190 127Q260 131 330 122M356 119Q410 117 456 128M110 135Q140 131 176 132M206 134Q260 138 326 130M360 127Q400 125 436 133M352 135Q380 132 406 136'),
 );
 
+const LONG_GALLERY = plate(
+  night(4, 84),
+  land('far', 'M130 84L140 54L158 46L170 30L190 34L206 18L232 24L250 10L276 16L300 8L330 18L346 42L372 62V84Z', DARK, PALE, 1.1, ruled(5, [-150, 90], [6, 6], 0.8, PALE, SHORT, `opacity=".5" ${slope(80, 240, 40)}`, undefined, [130, 360])),
+  pen(chop(10, [92, 142], [8, 14], [21, 46], [3.6, 9], 0.6, smooth(336, 113, 122, 18)), 1.1, PALE),
+  glow(362, 36, 22),
+  wash('M362 31L112 20V84L362 41Z', LAMP, 'opacity=".26"'),
+  land('near', 'M484-4H384L374 8L362 14L366 28L356 40L362 56L350 70L356 82L340 91L376 96L424 93L484 102Z', DARK, PALE, 1.5, ruled(7, [-52, 112], [6, 6], 0.9, PALE, SHORT, `opacity=".55" ${slope(84, 420, 40)}`, undefined, [350, 480])),
+  calm(6, 336, 113, 108, 13.6, LAMP, 0.4, LAMP),
+  wash('M116 22L410 104Q424 116 336 124Q250 126 236 116L112 92Z', LAMP, 'opacity=".5"'),
+  pen('M140 34L330 88M170 52L380 108M136 50L300 96M150 70L330 116', 0.9, SEA, 'stroke-dasharray="70 9 40 14 90 20"'),
+  land('ledge', 'M-4-4H56L50 16L30 32L36 58L18 94L60 98L120 96L172 100L186 107L164 116L156 146H-4Z', DARK, PALE, 1.6, ruled(8, [60, 200], [5, 5], 0.9, PALE, SHORT, `opacity=".6" ${slope(40, 90, 120)}`, undefined, [-60, 220])),
+  body('M68 97L73 50L74 19Q84 3 108 3T135 26L132 66L125 97Z', HILL, LAMP, 1.5), body('M80 90L84 52L85 26Q92 13 108 13T125 30L122 66L116 90Z', LAMP, LINE, 1.3),
+  pen('M88 66L110 20M92 78L120 24M106 78L121 48', 1.4, PALE), pen('M76 40Q74 70 72 90M130 34Q128 70 122 92', 0.8),
+  body('M48 108L52 96L64 91L78 97L84 108ZM112 107L117 97L130 94L142 100L146 108Z', SEA, LAMP, 1.3), pen('M58 96L62 104M66 95L72 104M124 98L126 104M132 98L138 104', 0.8, PALE),
+  body('M20 101H46Q44 113 38 114H28Q22 113 20 101Z', PAPER, LINE, 1.2), pen('M36 101L49 85', 2.4, LAMP), pen('M23 105H43', 1, LIGHT), pen('M26 95Q23 91 27 88T27 80M33 94Q30 90 34 86T34 78', 1, PALE),
+);
+
 export const LEAVES: Readonly<Record<StampId, string>> = {
   'first-light': FIRST_LIGHT, 'two-clocks': TWO_CLOCKS, 'blind-side': BLIND_SIDE, 'yellow-fields': YELLOW_FIELDS, 'stepping-stones': STEPPING_STONES,
-  haar: HAAR, 'old-station': OLD_STATION, 'shifting-bar': SHIFTING_BAR, equinox: EQUINOX,
+  haar: HAAR, 'old-station': OLD_STATION, 'shifting-bar': SHIFTING_BAR, equinox: EQUINOX, 'long-gallery': LONG_GALLERY,
 };

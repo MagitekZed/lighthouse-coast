@@ -174,6 +174,8 @@ export interface HintDef {
   readonly text: string;
   /** World point the note's leader line points to. */
   readonly at?: Vec2;
+  /** Said only until one of these stands: it asks for it. */
+  readonly until?: BuildKind;
 }
 export interface PresetBuilding {
   readonly kind: BuildKind;

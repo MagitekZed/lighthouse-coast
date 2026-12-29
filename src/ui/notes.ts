@@ -31,10 +31,15 @@ const kept = (progress: Readonly<Progress>, ...coasts: string[]): boolean => coa
 const lamps = (s: Readonly<Session>): number => s.buildings.filter((b) => b.kind === 'lamp').length;
 const chosen = (s: Readonly<Session>, view: Readonly<View>): Building | undefined => s.buildings.find((b) => b.id === view.selected);
 
-/** In the middle of the first channel that is uncharted tonight. */
+/** Two channels closer than this are the same water. */
+const SHARED = 60;
+/** In the middle of the first channel that is uncharted tonight, leaving out what it shares with one that is charted. */
 const channel = (s: Readonly<Session>): Vec2 => {
-  const lane = s.world.lanes[s.forecast.uncharted[0]!]!;
-  return laneAt(lane, lane.length / 2);
+  const { uncharted } = s.forecast;
+  const lane = s.world.lanes[uncharted[0]!]!;
+  const charted = s.world.lanes.filter((l, i) => !uncharted.includes(i) && l.opens <= s.nightIndex).flatMap((l) => l.points.filter((_, i) => i % 6 === 0));
+  const own = charted.length > 0 ? lane.points.filter((p, i) => i % 6 === 0 && charted.every((q) => Math.hypot(p.x - q.x, p.y - q.y) > SHARED)) : [];
+  return own[own.length >> 1] ?? laneAt(lane, lane.length / 2);
 };
 
 /** The first that is due is the one shown: what is in hand comes before what can wait, and what is true all day comes last. */

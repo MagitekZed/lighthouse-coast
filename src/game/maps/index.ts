@@ -9,6 +9,7 @@ import { haar } from './haar';
 import { oldStation } from './oldStation';
 import { shiftingBar } from './shiftingBar';
 import { equinox } from './equinox';
+import { longGallery } from './longGallery';
 import { longWatch } from './longWatch';
 
 /**
@@ -17,7 +18,7 @@ import { longWatch } from './longWatch';
  * some of those too.
  */
 export const CAMPAIGN: readonly MapDef[] = [
-  firstLight, twoClocks, blindSide, yellowFields, steppingStones, haar, oldStation, shiftingBar, equinox,
+  firstLight, twoClocks, blindSide, yellowFields, steppingStones, haar, oldStation, shiftingBar, equinox, longGallery,
 ].map((map) => ({ ...map, rules: { ...map.rules, uncharted: 'new', field: { ...RULES.field, sells: false } } }));
 export const LONG_WATCH: MapDef = longWatch;
 export const mapById = (id: string): MapDef | undefined => [...CAMPAIGN, LONG_WATCH].find((m) => m.id === id);

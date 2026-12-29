@@ -1,7 +1,7 @@
 // Notes that belong to a place on the chart: the selected building, the ghost's price
 // and the margin hints. All of them stay between the top and bottom furniture.
 import type { Actions, Box, Ghost, ScreenPoint, View } from '../app/view';
-import { handleReach, runInPlay } from '../app/view';
+import { AIM_STOPS, handleReach, runInPlay } from '../app/view';
 import { lastLeg, sentBy } from '../game/run';
 import type { Building, Cell, HintDef, HintWhen, LensKind, Vec2 } from '../game/types';
 import type { Mark } from '../game/forecast';
@@ -12,7 +12,7 @@ import { partnersOf } from '../game/light';
 import { fieldYield } from '../game/build';
 import { TAU, WORLD_H } from '../game/tuning';
 import { cellCentre, cellsOf } from '../game/world';
-import { attr, button, differ, h, show, svg, text, type Part } from './dom';
+import { attr, button, differ, h, heldButton, show, svg, text, type Part } from './dom';
 import { icon } from './dress';
 import type { Hud } from './hud';
 import { builtToday, noteOf, READING, type Note } from './notes';
@@ -21,7 +21,8 @@ import { BUILD_NAME, buoyText, compass, feedText, fieldText, lampText, LENS_NAME
 type ToScreen = (p: Vec2) => ScreenPoint;
 interface Boxed extends Part { box(): Box | null }
 const MARGIN = 14;
-const NUDGE = TAU / 24;
+/** A press of the card's arrows turns a light by one stop, or it could step over the only aim that is any good. Held, they go on turning. */
+const NUDGE = TAU / AIM_STOPS;
 /** A note beside a card is folded to the room there is, if that is between these: css pixels. No theme's notes are wider. */
 const NOTE = { narrowest: 180, widest: 310 };
 
@@ -131,7 +132,7 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
   const line = h('p', { class: 'what' });
   const bearing = h('span');
   const turn = (by: number, label: string, glyph: 'turnBack' | 'turnOn'): HTMLButtonElement =>
-    Object.assign(button('tool', () => actions.turn(id, by), icon(glyph)), { ariaLabel: label });
+    Object.assign(heldButton('tool', () => actions.turn(id, by), icon(glyph)), { ariaLabel: label });
   const facing = h('div', { class: 'facing' },
     turn(-NUDGE, 'Turn anticlockwise', 'turnBack'), bearing, turn(NUDGE, 'Turn clockwise', 'turnOn'));
   const ways = ([[false, 'With the clock'], [true, 'Against the clock']] as const).map(([counter, label]) => {
@@ -418,7 +419,8 @@ function createHint(actions: Actions, toScreen: ToScreen, layout: () => Layout, 
       if (s.night?.hold && s.night.ships.some((x) => x.lit)) steered = s.night;
       const when = moments(s, steered !== null && steered === s.night);
       // A shoal rises every morning and is drawn on the chart; the coast says its piece once.
-      now = when.flatMap((m) => [...s.map.hints, ...(s.notice ? [s.notice] : [])].filter((x) => x.night === s.nightIndex && x.when === m && !gone.has(x)))[0] ?? null;
+      now = when.flatMap((m) => [...s.map.hints, ...(s.notice ? [s.notice] : [])]
+        .filter((x) => x.night === s.nightIndex && x.when === m && !gone.has(x) && !s.buildings.some((b) => b.kind === x.until)))[0] ?? null;
       if (telling && gone.has(telling)) actions.tell(telling.id);
       const due = noteOf(s, view, progress);
       if (telling !== due) {

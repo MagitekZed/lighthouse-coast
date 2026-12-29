@@ -8,7 +8,7 @@ import { FLIPS } from '../game/flip';
 import type { Building, MapDef, Vec2, Weather } from '../game/types';
 import { answerStop, chartOf, chooseCoast, choicesOf, dreaming, resumeRun, stepRun, summaryOf, type Run, type RunStage, type SavedRun } from '../game/run';
 import { COST, DT, LENS, RUN, SHIP } from '../game/tuning';
-import { allowedPrint } from '../themes/prints';
+import { allowedPrint, keepPrints } from '../themes/prints';
 import type { Progress, Settings } from './view';
 
 const KEY = 'lighthouse-coast:4';
@@ -94,9 +94,11 @@ export function load(slot: Slot): SaveFile {
     progress.challenges ??= {};
     progress.underway ??= {};
     if (!Array.isArray(progress.printsSeen)) progress.printsSeen = [];
+    if (!Array.isArray(progress.prints)) progress.prints = [];
     if (!Array.isArray(progress.told)) progress.told = [];
     progress.watches = (Array.isArray(progress.watches) ? progress.watches : [])
       .filter((w) => [w?.coasts, w?.home, w?.lost].every(Number.isFinite));
+    keepPrints(progress);
     const settings = { ...base.settings, ...data.settings };
     settings.print = allowedPrint(settings.print, progress);
     return { progress, settings, coasts: data.coasts ?? {}, dealt: data.dealt ?? {} };

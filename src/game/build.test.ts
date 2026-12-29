@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Building, BuildKind, LensKind, MapDef } from './types';
 import { COLS, COST, JETTY_COST, LENS, MAX_BUOYS, MAX_LAMPS, SHELF } from './tuning';
-import { fieldYield, harvest, quote, REFUSAL_TEXT, route, trackPrice, upkeep } from './build';
+import { fieldYield, footingAt, harvest, quote, siteRefusal, REFUSAL_TEXT, route, trackPrice, upkeep } from './build';
 import { RULES } from './rules';
 import { signedDistance } from './geometry';
 import { buildWorld, cellAt, cellCentre, cellIndex, mooringAt, type World } from './world';
@@ -207,6 +207,27 @@ describe('water shallow enough for a bell', () => {
     const [k] = x.ground.flatMap((g, i) => (g === 'land' ? [i] : []));
     const dry = at(k! % COLS, Math.floor(k! / COLS));
     expect(mooringAt(x, cellCentre(dry))).toEqual(dry);
+  });
+});
+
+describe('putting something down beside the square that would take it', () => {
+  // Low ground begins below y = 160 here, under the high ground from x = 900 to 1100.
+  const steep = at(25, 3);
+  it('finds the nearest that will do, within reach of the pointer', () => {
+    expect([siteRefusal(w, [], 'mirror', steep), siteRefusal(w, [], 'mirror', at(25, 4))]).toEqual(['ridge', null]);
+    expect(footingAt(w, [], 'mirror', { x: 1020, y: 155 }, 9)).toEqual(at(25, 4));
+    // Further off than that the high ground is what was meant.
+    expect(footingAt(w, [], 'mirror', { x: 1020, y: 145 }, 9)).toEqual(steep);
+    expect(footingAt(w, [], 'mirror', { x: 1020, y: 145 }, 30)).toEqual(at(25, 4));
+  });
+  it('leaves the pointer where it is over any other kind of mistake, or over a square that will do', () => {
+    expect(footingAt(w, [], 'mirror', { x: 1020, y: 165 }, 30)).toEqual(at(25, 4));
+    // Dry land that is taken, and dry land that is no meadow.
+    const there = [building('mirror', at(25, 4))];
+    expect(footingAt(w, there, 'mirror', { x: 1020, y: 165 }, 30)).toEqual(at(25, 4));
+    expect(footingAt(w, [], 'field', { x: 1020, y: 165 }, 30)).toEqual(at(25, 4));
+    // The square beside it is taken, so there is nothing to help with.
+    expect(siteRefusal(w, there, 'mirror', footingAt(w, there, 'mirror', { x: 1020, y: 159 }, 1))).toBe('ridge');
   });
 });
 
