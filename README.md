@@ -11,7 +11,7 @@ tonight's ships will run into trouble. By night the lamps turn, the ships sail t
 courses, and whatever oil you kept lets you swing a light by hand.
 
 - **Campaign:** ten coasts, each with a new danger, and a small story told in letters. A coast you have kept can be taken on again as a challenge: other tides, other weather, and no danger marked on the chart.
-- **The Long Watch:** four coasts in one sitting, three nights on each, by a way you choose. The coasts change places from one run to the next, and most of them lie turned over. What you build stays behind, but the crew learn from it. Five gifts along the way, chosen from sixteen, each change how the coast is kept, and there is a bargain to weigh at every stop between two coasts.
+- **The Long Watch:** four coasts in one sitting, three nights on each, by a way you choose. The coasts change places from one run to the next, and most of them lie turned over. What you build stays behind, but the crew learn from it. Five gifts along the way, chosen from sixteen, each change how the coast is kept, and there is a bargain to weigh at every stop between two coasts. Some coasts have a rule of their own, and every run ends with one of three great nights, named before you set out.
 - **Watch Island:** one coast, for as long as you can hold it.
 - **Drawn in code:** the art, music and sound are all made as the game runs. The only asset is one font.
 

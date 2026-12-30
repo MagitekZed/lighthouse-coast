@@ -10,7 +10,7 @@ import { icon, lantern } from './dress';
 import { giftList } from './gifts';
 import { counter, legSketch, onlyAhead } from './route';
 import { keepsake } from './sketch';
-import { behindText, crewText, farewellText, plural, WATER_NAME } from './words';
+import { behindText, crewText, farewellText, plural, waterAndTwist } from './words';
 
 export interface LeavingSheet { readonly parts: HTMLElement[]; update(count: number): void }
 
@@ -42,7 +42,9 @@ export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): 
   const lamps = h('span', { class: 'lanterns' }, ...Array.from({ length: Math.max(a.lanterns, s.map.lives) }, lantern));
   steps.push((told) => [...lamps.children].forEach((x, i) => x.classList.toggle('out', i >= told.lantern)));
   const share = (whole: number, n: number, of: number): string => (n === 0 || of === 0 ? '0' : gain(Math.round((whole * n) / of)));
-  const income = h('dl', { class: 'takings' }, ...incomeOf(a).map(([label, n], i) => line(h('div', {}, h('dt', {}, label), h('dd', {}, gain(n))), 'income', i + 1)));
+  const unpaid = s.map.run!.twist === 'quarantine';
+  const sources = incomeOf(a, unpaid);
+  const income = h('dl', { class: 'takings' }, ...sources.map(([label, n], i) => line(h('div', {}, h('dt', {}, label), h('dd', {}, gain(n))), 'income', i + 1)));
 
   const gifts = giftsOf(run);
   const crew = crewOf(run);
@@ -51,11 +53,12 @@ export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): 
   const total = h('p', { class: 'aboard' }, icon('oil'), aboard, h('span', {}, only ? `oil to begin ${only}` : 'oil to begin the next coast'));
   const books = h('div', { class: 'books' },
     h('h3', {}, `Earned in ${plural(a.nights, 'night')}`), income,
+    ...(unpaid ? [h('p', { class: 'unpaid' }, 'In quarantine no ship pays, and the harbour sends nothing at dawn.')] : []),
     h('h3', {}, 'Sailing on with you'),
     h('dl', { class: 'takings pay' },
       row('dawn', icon('lamp'), 'Earned on the last night', () => String(earned)),
       row('oil', icon('oil'), lost > 0 ? `Unspent oil (${lost} left behind)` : 'Unspent oil', () => (saved === 0 ? '0' : gain(saved))),
-      row('kept', icon('allHome'), 'For keeping the coast', () => gain(c.kept)),
+      row('kept', icon('allHome'), unpaid ? 'For keeping a coast in quarantine' : 'For keeping the coast', () => gain(c.kept)),
       row('ship', icon('sloop'), `${a.clean === 0 ? 'No ship' : plural(a.clean, 'ship')} home without a scrape`, (n) => share(c.clean, n, a.clean), Math.min(1, a.clean)),
       row('lantern', lamps, `${plural(a.lanterns, 'lantern')} still lit`, (n) => share(c.lanterns, n, a.lanterns))),
     total, ...(gifts.length > 0 ? [giftList(gifts, 'And your gifts')] : []));
@@ -78,7 +81,7 @@ export function leavingSheet(run: Readonly<Run>, a: Account, actions: Actions): 
   });
   // Until now only their water was known: the counters on the map turn over, and there are the coasts.
   const ahead = line(h('div', { class: 'ahead' }, h('span', { class: 'sr' }, 'In sight now:'), ...legs.map((leg) => h('div', { class: 'found' }, h('span', { class: 'turned' }, counter(leg.water), legSketch(leg)), h('span', { class: 'words' },
-    h('strong', {}, planOf(leg).chart.name), h('span', {}, WATER_NAME[leg.water]))))), 'ahead');
+    h('strong', {}, planOf(leg).chart.name), h('span', {}, waterAndTwist(leg)))))), 'ahead');
   return {
     parts: [
       h('h2', { tabindex: '-1' }, `Farewell to ${s.map.name}`), farewell, books,

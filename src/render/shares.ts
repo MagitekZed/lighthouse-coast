@@ -19,12 +19,15 @@ export interface ShareSize {
   readonly wide: number;
   /** What hides part of the chart, in world units. */
   readonly panels?: readonly Box[];
+  /** Another mark that nothing may be printed on. */
+  readonly taken?: Box | null;
 }
+const under = (x: number, y: number, hw: number, hh: number, p: Box): boolean => x + hw > p.x && x - hw < p.x + p.w && y + hh > p.y && y - hh < p.y + p.h;
 
 /** Above, below, beside, then cornerwise: which way, and what part of the cross's reach has to be cleared each way. */
 const AROUND = [[0, -1], [0, 1], [1, 0], [-1, 0], [0.6, -0.8], [-0.6, -0.8], [0.6, 0.8], [-0.6, 0.8]] as const;
 
-export function placeShares(crosses: readonly Cross[], { high, wide, cross, rim, panels = [] }: ShareSize, w: World, f: Field, names: readonly Name[]): ShareNote[] {
+export function placeShares(crosses: readonly Cross[], { high, wide, cross, rim, panels = [], taken = null }: ShareSize, w: World, f: Field, names: readonly Name[]): ShareNote[] {
   const placed: (ShareNote & { hw: number })[] = [];
   const hh = high * 0.42;
   // The worst are lettered first; one with no room left goes without, for the cross still says it all.
@@ -39,10 +42,11 @@ export function placeShares(crosses: readonly Cross[], { high, wide, cross, rim,
       if (x - hw < rim + 14 || x + hw > WORLD_W - rim - 14 || y - hh < rim + 14 || y + hh > WORLD_H - rim - 14) continue;
       if (placed.some((p) => Math.abs(p.x - x) < p.hw + hw + 5 && Math.abs(p.y - y) < hh * 2 + 4)) continue;
       if (crosses.some((c) => c !== m && Math.abs(c.x - x) < hw + cross && Math.abs(c.y - y) < hh + cross)) continue;
+      if (taken && under(x, y, hw, hh, taken)) continue;
       let cost = i * 0.6 - (ux * Math.cos(m.away) + uy * Math.sin(m.away)) * 2;
       // Halfway to another cross it would be read as that one's.
       if (crosses.some((c) => c !== m && Math.abs(c.x - x) < hw + cross + 16 && Math.abs(c.y - y) < hh + cross / 2)) cost += 9;
-      if (panels.some((p) => x + hw > p.x && x - hw < p.x + p.w && y + hh > p.y && y - hh < p.y + p.h)) cost += 60;
+      if (panels.some((p) => under(x, y, hw, hh, p))) cost += 60;
       for (const k of [-0.8, 0, 0.8]) {
         for (const q of [-0.8, 0.8]) {
           const px = x + k * hw;
@@ -65,11 +69,14 @@ export function placeShares(crosses: readonly Cross[], { high, wide, cross, rim,
 
 /** Works them out again only when the forecast or the page changes. */
 export class ShareCache {
+  private crosses: readonly Cross[] | null = null;
   private key = '';
   private notes: ShareNote[] = [];
   get(crosses: readonly Cross[], size: ShareSize, w: World, f: Field, names: readonly Name[]): readonly ShareNote[] {
-    const key = `${w.map.id} ${w.reefs.length} ${size.high} ${size.panels?.map((p) => `${p.x},${p.y}`).join(' ')} ${crosses.map((c) => `${c.x},${c.y},${c.share}`).join(' ')} ${names.map((n) => `${n.x},${n.y}`).join(' ')}`;
-    if (key !== this.key) {
+    const key = `${w.map.id} ${w.reefs.length} ${size.high} ${size.panels?.map((p) => `${p.x},${p.y}`).join(' ')} ${size.taken ? `${size.taken.x},${size.taken.y}` : ''} ${names.map((n) => `${n.x},${n.y}`).join(' ')}`;
+    // The same forecast always comes with the same crosses: see `PlanCache`.
+    if (crosses !== this.crosses || key !== this.key) {
+      this.crosses = crosses;
       this.key = key;
       this.notes = placeShares(crosses, size, w, f, names);
     }

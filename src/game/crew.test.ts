@@ -1,4 +1,5 @@
 // The trades a crew learns from what it leaves standing, and what each is worth on the next coast.
+import { TWISTS } from './twists';
 import { describe, expect, it } from 'vitest';
 import type { BuildKind, Cell, LensKind, MapDef } from './types';
 import { CREW, DT, GIFT, JETTY_COST, LENS, RUN } from './tuning';
@@ -77,7 +78,8 @@ describe('a trade', () => {
       const { rules } = run.session;
       leave(run);
       expect([run.accounts[0]!.crew, crewOf(run), run.session.map.run!.crew]).toEqual([[id], [id], [id]]);
-      expect(run.session.rules).toEqual({ ...rules, ...TRADES[id].rules });
+      const { twist } = run.session.map.run!;
+      expect(run.session.rules).toEqual({ ...rules, ...(twist && TWISTS[twist].rules), ...TRADES[id].rules });
       if (id !== 'growers') expect(run.session.rules, id).not.toEqual(rules);
     }
   });

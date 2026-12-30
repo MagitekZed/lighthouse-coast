@@ -185,6 +185,9 @@ drawn from its seed before it sets out, so nothing can be drawn again.
   | Uncharted | No channel is charted until ships have sailed it, from the first night on. Every ship brings 2 oil more |
 
   The last coast is never in fair water.
+- **From the second coast on, some coasts have a twist**: one rule that is different there, on all three nights (see Twists). On the second leg
+  it lies where the water is fair, so one road always has none; on the third every coast has one, no two alike.
+- **Every run ends with one of three last nights** (see Last nights), and names it before it sets out. Nothing else is told so far ahead.
 - **Ten coasts for the eleven places on the map.** None is met twice on any way that can be sailed:
 
   | Coast | May stand on leg |
@@ -216,13 +219,14 @@ drawn from its seed before it sets out, so nothing can be drawn again.
 - **The tide moves every night**, so a coast built for today alone is caught out tomorrow. One line by
   day says what tomorrow brings: ships, tide, weather and any lane that opens. Bells sit still and
   cannot be aimed afresh, but fog does not trouble them; on a run they cost 28.
-- **Lighthouses do not travel.** Leaving a coast, the harbour pays a **commission**: 30 for keeping it,
+- **Lighthouses do not travel.** Leaving a coast, the harbour pays a **commission**: 30 for keeping the first, 20 for the second and 15 for the third,
   1 for each ship home without a scrape, 5 for each lantern still lit. All that the last dawn brings in
   sails on too, and up to 20 oil that was kept back the night before, so nothing earned is thrown away and
   hoarding buys little. Nothing is sold. The fixed part keeps one bad coast from sinking the next; the
   rest makes a fine stay clearly better than a poor one.
 - **Five fresh lanterns on every coast.** Lose all five and the run is over.
-- **Money starts tight** and eases for whoever keeps their coasts well. A run starts with 60 oil, ships
+- **Money starts tight** and eases for whoever keeps their coasts well. It used to ease so much that the first coast was the hardest and the last the
+  easiest, so the harbour now pays less from coast to coast. A run starts with 70 oil, ships
   pay under half of what they do in the campaign, and the harbour sends 5 a dawn. Holding a lamp
   burns twice what it does there, so oil kept back for the night is worth as much thought as what is built
   by day. `RUN.ease` can make every ship and dawn kinder; it stands at nothing since there are gifts.
@@ -264,6 +268,36 @@ she is on the map of the way, in what tomorrow brings and in the forecast. She c
 her: bare masts, a rag of sail and no light at the bow.
 
 A harvest cannot be sold early: three fields on the first coast would buy a lighthouse on the second at once.
+
+### Twists
+A twist changes one rule for a whole coast. It stands in full on the coast's card, so it is chosen, and hangs beside the coast's name while one is there.
+Numbers are `TWIST` in `tuning.ts`, words in `twists.ts`.
+
+| Twist | What is different | What it asks of you |
+|---|---|---|
+| Bad oil | The lighthouse that overlooks the most water goes out for the middle third of every night | Two good lamps rather than one great one |
+| Sea smoke | Lighthouses left to turn reach 30% less; one in the hand burns through it | Closer lamps, or a busier hand |
+| Green crews | Ships keep their course 40% less long | Light more often, not further |
+| Quarantine | Ships pay nothing and the harbour sends nothing at dawn. It pays 20 oil on arrival and 70 for keeping the coast | Plan three days on the first morning |
+
+On the second leg keeping a coast with a twist pays 15 oil more, but for quarantine, which has its own terms. Without that hardly anybody would take the road to it.
+
+### Last nights
+A rich keeper hardly minds a tide that turns or ships that come all at once. What hurts is losing light, or ships that need more of it. So each of the three
+takes away something that has carried the run so far, and leaves two days on the last coast to prepare.
+
+| Last night | What happens | What helps |
+|---|---|---|
+| The Great Storm | A gale. At midnight the tide turns right round and runs harder, lighthouses reach 45% less and crews keep their course 45% less long | Light on both sides of a channel, bells, oil kept back |
+| The Long Dark | Clear air, but the lighthouses go out for good one by one, the furthest from the harbour first. The nearest burns until dawn | Bells, lamps near home, one strong last lamp |
+| The Great Ship | Fog, and in the middle of the night one enormous ship. She is slower than any freighter, keeps her course a quarter as long, and puts out three lanterns if she founders | A lit way for her, or a free hand |
+
+- **A night that changes is shown in parts.** Under the forecast lies a strip of the night, and pressing a part shows on the chart how ships fare in it alone:
+  its tide, its lamps, its crosses. The figure above the strip is always for the whole night. A small clock beside a lamp says when it goes out.
+- **The hand always has something to hold.** The only lamp on a coast never goes out: it burns low instead and reaches half as far. The great light burning low
+  reaches as far as a long lens.
+- **It is about as hard as this**, for bots that keep a coast well, in lanterns lost: about a sixth on the first coast, a tenth on the second, a third on the third
+  and half on the last, where nearly all of it falls on the last night. Nine runs in ten are finished. Before there were twists the first coast cost the most and the last hardly anything.
 
 ### The crew
 **The crew learn from what still stands when a coast is left**, and it helps for the rest of the run. But at the Yard, nobody

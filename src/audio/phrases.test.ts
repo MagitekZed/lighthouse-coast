@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { CAMPAIGN } from '../game/maps';
 import { rng } from '../game/rng';
-import { Composer, lengthOf, LONGEST, paletteFor, type Bell, type Ease, type Phrase, type Scene } from './phrases';
+import { Composer, lengthOf, LONGEST, paletteFor, TURN, type Bell, type Ease, type Phrase, type Scene } from './phrases';
 import { BEAT, D4, DORIAN, pitchClass } from './theory';
 
 const EASES: readonly Ease[] = ['safe', 'even', 'tense'];
 const bells: readonly Bell[] = [62, 65, 62, 69].map((note, i) => ({ note, t: 100 + i }));
 const scene = (over: Partial<Scene> = {}): Scene =>
-  ({ night: true, ease: 'safe', palette: paletteFor('first-light', 0), bells, ...over });
+  ({ night: true, ease: 'safe', palette: paletteFor('first-light', 0), burning: 1, bells, ...over });
 const write = (s: Scene, count: number, seed = 1): Phrase[] => {
   const c = new Composer(rng(seed));
   return Array.from({ length: count }, () => c.next(s));
 };
 const last = (p: Phrase): number => [...p.tones].sort((a, b) => a.at - b.at).at(-1)!.note;
-const everywhere: readonly Scene[] = [...CAMPAIGN.map((m) => m.id), 'long-watch'].flatMap((id, i) =>
-  EASES.flatMap((ease) => [true, false].map((night) => scene({ night, ease, palette: paletteFor(id, i) }))));
+const everywhere: readonly Scene[] = [1, 0.1].flatMap((burning) => [...CAMPAIGN.map((m) => m.id), 'long-watch'].flatMap((id, i) =>
+  EASES.flatMap((ease) => [true, false].map((night) => scene({ night, ease, burning: night ? burning : 1, palette: paletteFor(id, i) })))));
 
 describe('the composer', () => {
   it('stays in D dorian, in a comfortable range, on every coast', () => {
@@ -62,6 +62,52 @@ describe('the composer', () => {
       }
       expect(sound / (sound + silence)).toBeGreaterThan(0.45);
       expect(sound / (sound + silence)).toBeLessThan(0.8);
+    }
+  });
+
+  it('thins as the lamps go out, and never falls silent for good', () => {
+    const perMinute = (burning: number): { notes: number; level: number } => {
+      const c = new Composer(rng(5));
+      const s = scene({ ease: 'even', burning });
+      let [notes, level, seconds] = [0, 0, 0];
+      for (let i = 0; i < 300; i++) {
+        const p = c.next(s);
+        notes += p.tones.length;
+        level += p.tones.reduce((a, t) => a + t.level, 0);
+        seconds += lengthOf(p, BEAT) + c.rest(s);
+      }
+      return { notes: (notes / seconds) * 60, level: level / notes };
+    };
+    const [all, half, one] = [perMinute(1), perMinute(0.5), perMinute(0.1)];
+    expect(half.notes).toBeLessThan(all.notes);
+    expect(one.notes).toBeLessThan(half.notes);
+    expect(one.level).toBeLessThan(all.level);
+    expect(one.notes).toBeGreaterThan(5);
+  });
+
+  it('builds its pairs on the lamp still burning, with a note that agrees with it', () => {
+    for (const note of [62, 65, 67, 69, 72]) {
+      const alone = scene({ burning: 0.1, bells: [{ note, t: 100 }] });
+      const pairs = write(alone, 60).filter((p) => p.kind === 'pair');
+      expect(pairs.length).toBeGreaterThan(5);
+      for (const p of pairs) {
+        const [low, high] = p.tones.map((t) => t.note).sort((a, b) => a - b);
+        expect(pitchClass(high! - note)).toBe(0);
+        expect([3, 4, 7]).toContain(pitchClass(high! - low!));
+      }
+    }
+  });
+
+  it('turns the harmony with the tide: a chord that rests, then one that does not', () => {
+    for (const s of everywhere) {
+      const { tones } = new Composer(rng(11)).herald('turn', s);
+      const [before, after] = [tones.filter((t) => t.at < TURN), tones.filter((t) => t.at >= TURN)];
+      const [from, to] = [before, after].map((ts) => ts.map((t) => pitchClass(t.note)));
+      expect(before.length).toBeGreaterThan(1);
+      expect(after.length).toBeGreaterThan(1);
+      expect(s.palette.safe[0]).toEqual(expect.arrayContaining(from!));
+      expect(s.palette.open.some((chord) => to!.every((pc) => chord.includes(pc)))).toBe(true);
+      for (const t of tones) expect(t.length).toBeLessThanOrEqual(LONGEST);
     }
   });
 

@@ -17,5 +17,5 @@ export const FACE = `
   ${flats(78, 1, 'slip', 4, 4)}${flats(78, 2, 'rim')}<circle r="71" class="through" pathLength="1" transform="rotate(-90)"/><g class="arrivals"></g>${flats(64, 3, 'paper-disc')}
   ${Array.from({ length: 16 }, (_, k) => wedge((k * TAU) / 16, k % 2 === 0 ? 47 : 53, 60, 0.035)).join('')}
   ${[1, 3, 5, 7].map((k) => petal((k * TAU) / 8, 27)).join('')}${[0, 2, 4, 6].map((k) => petal((k * TAU) / 8, 40)).join('')}
-  <g class="lamps"></g>
+  <g class="hours"></g><g class="lamps"></g>
   <g class="hand"><path d="M-4 14L-3 -36L-10 -36L0 -61L10 -36L3 -36L4 14Z"/><circle r="6"/></g>`;

@@ -6,6 +6,7 @@ import { challengeOf } from '../game/deal';
 import { beginDay, hold, lightLamps, newSession, place, release, step, takeBoon } from '../game/session';
 import { at, decline, until } from '../game/testkit';
 import { COLS, DT, RUN } from '../game/tuning';
+import { TWISTS } from '../game/twists';
 import { landing, noteOf, WATER_NOTES } from './notes';
 
 const told = (...ids: string[]): Partial<Progress> => ({ told: ids, marks: {} });
@@ -134,6 +135,32 @@ describe('notes about a run', () => {
     expect(seen(ending(run))).toBeNull();
     const { map } = run.session;
     expect(seen({ ...run, session: { ...run.session, map: { ...map, run: { ...map.run!, crew: ['growers'] } } } })).toBeNull();
+  });
+
+  it('says what the rule of a coast is, once for each, and once that a night changes part-way', () => {
+    const run = ashore();
+    const { map } = run.session;
+    const s = newSession({ ...map, startOil: 400, rules: { ...map.rules, badOil: true }, run: { ...map.run!, twist: 'badOil' } }, 1);
+    s.clock = 10;
+    decline(s);
+    const there = { ...run, session: s };
+    // With no lamp there is nothing yet that could go out.
+    expect([seen(there), seen(there, {}, told('twist-badOil'))]).toEqual(['twist-badOil', 'behind']);
+    // The note itself says the rule: on a phone it may lie over the picture that would.
+    expect(noteOf(s, { tool: null, run: there } as unknown as View, told() as Progress)!.text).toBe(`${TWISTS.badOil.name} on this coast. ${TWISTS.badOil.text}`);
+    for (let k = 0; !s.buildings.length; k++) place(s, 'lamp', at(k % COLS, Math.floor(k / COLS)));
+    expect([seen(there), seen(there, {}, told('twist-badOil')), seen(there, {}, told('twist-badOil', 'parts'))]).toEqual(['twist-badOil', 'parts', null]);
+
+    // How ships fare in a part is not said of water nobody has sailed, nor ever under a blind chart.
+    const under = (uncharted: 'unsailed' | 'all'): string | null => {
+      const t = newSession({ ...s.map, rules: { ...s.map.rules, uncharted } }, 1);
+      t.clock = 10;
+      decline(t);
+      for (let k = 0; !t.buildings.length; k++) place(t, 'lamp', at(k % COLS, Math.floor(k / COLS)));
+      expect(t.forecast.parts.length).toBeGreaterThan(1);
+      return seen({ ...run, session: t }, {}, told('twist-badOil', 'unsailed', 'blind'));
+    };
+    expect([under('unsailed'), under('all')]).toEqual([null, 'parts-blind']);
   });
 
   it('explains a tool the campaign has not taught, and no other', () => {

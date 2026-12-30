@@ -2,10 +2,13 @@
 import type { Weather } from '../game/types';
 import { Fader, type Graph } from './Graph';
 
-const SEA: Readonly<Record<Weather, { level: number; tone: number; foam: number }>> = {
+/** `storm` is a gale that has broken: the Great Storm, from the turn of the tide to dawn. */
+type Sky = Weather | 'storm';
+const SEA: Readonly<Record<Sky, { level: number; tone: number; foam: number }>> = {
   clear: { level: 0.2, tone: 480, foam: 0.03 },
   fog: { level: 0.16, tone: 230, foam: 0.004 },
   gale: { level: 0.36, tone: 760, foam: 0.075 },
+  storm: { level: 0.5, tone: 980, foam: 0.12 },
 };
 
 export class Bed {
@@ -54,7 +57,7 @@ export class Bed {
     };
   }
 
-  set(weather: Weather, night: boolean, now: number): void {
+  set(weather: Sky, night: boolean, now: number): void {
     const sea = SEA[weather];
     this.fade.level.to(sea.level * (night ? 1 : 0.75), now);
     this.fade.tone.to(sea.tone, now);

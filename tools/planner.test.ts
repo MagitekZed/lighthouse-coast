@@ -2,7 +2,8 @@
 import { forecastNight } from '../src/game/forecast';
 import { FLIPS } from '../src/game/flip';
 import { withGift, type GiftId } from '../src/game/gifts';
-import { drawLeg, planOf, RUN_LEGS, runCoast, withConvoy, withDerelict } from '../src/game/maps/run';
+import { LAST_IDS, TWISTS } from '../src/game/twists';
+import { asLast, drawLeg, planOf, RUN_LEGS, runCoast, withConvoy, withDerelict } from '../src/game/maps/run';
 import { holdLight, makeNight, releaseLight, type Arrival } from '../src/game/night';
 import { rng } from '../src/game/rng';
 import { chartOf, newRun } from '../src/game/run';
@@ -11,10 +12,10 @@ import { beginDay, lightLamps, newSession, place, step, type Session } from '../
 import { makeShip } from '../src/game/ships';
 import { at, building, calm, coast, reefAt, run, until } from '../src/game/testkit';
 import { COLS, DT, GIFT, ROWS, TAU } from '../src/game/tuning';
-import type { MapDef, ShipKind } from '../src/game/types';
+import type { LastId, MapDef, ShipKind, TwistId } from '../src/game/types';
 import { buildWorld } from '../src/game/world';
 import { Hand, strike, work } from './bots';
-import { Chart, expected, outlook, standingNow } from './planner';
+import { Chart, expected, outlook, sites, standingNow } from './planner';
 
 const { ways } = newRun(4);
 const legs = ways.flatMap((coasts, leg) => coasts.map((_, i) => chartOf({ ways, path: ways.map(() => i), leg, accounts: [], answers: [] })));
@@ -231,4 +232,25 @@ describe('the bots looking ahead', () => {
     expect(strike(near, n, ship, 5)?.due ?? Infinity).toBeGreaterThan(due);
     expect(GIFT.horn).toBeGreaterThan(240);
   });
+});
+
+describe('a night that changes, on the table', () => {
+  const last = RUN_LEGS.length - 1;
+  it.each([...LAST_IDS, 'badOil', 'smoke', 'green'] as const)('is judged about as the forecast has it: %s', (odd) => {
+    const off: number[] = [];
+    for (let seed = 1; seed <= 6; seed++) {
+      const leg = drawLeg(RUN_LEGS[last]![seed % RUN_LEGS[last]!.length]!, last, 'rough', rng(seed));
+      const at = odd in TWISTS ? { ...leg, twist: odd as TwistId } : asLast(leg, odd as LastId);
+      const map = runCoast(at, 300, [0, 0, 0], { seed: 1, gifts: [], crew: [], pledge: null });
+      const s = newSession({ ...map, nights: map.nights.slice(-1), lanes: map.lanes.map((l) => ({ ...l, opens: 0 })) }, seed);
+      s.boons = [];
+      const all = sites(s, 'lamp', 300);
+      const r = rng(seed);
+      for (let i = 0; i < 40 && s.buildings.length < 3; i++) place(s, 'lamp', all[Math.floor(r() * all.length)]!, r() * 6);
+      off.push(new Chart(s.world, s.def, s.rules, 0, 24).judge(standingNow(s)).trouble - s.forecast.trouble);
+    }
+    // One coast may be well out, for the table does not follow a ship from one hour into the next. They must not all be out the same way.
+    expect(Math.abs(off.reduce((a, b) => a + b) / off.length)).toBeLessThan(1.2);
+    for (const x of off) expect(Math.abs(x)).toBeLessThan(3);
+  }, 30_000);
 });

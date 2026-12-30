@@ -10,5 +10,5 @@ export const FACE = `
   ${[1, 3, 5, 7].map((k) => petal((k * TAU) / 8, 24)).join('')}${[0, 2, 4, 6].map((k) => petal((k * TAU) / 8, 34)).join('')}
   ${Array.from({ length: 32 }, (_, k) => spoke((k * TAU) / 32, k % 4 === 0 ? 56 : 60, 64, 'grad')).join('')}
   <g class="arrivals"></g><circle r="71" class="through" pathLength="1" transform="rotate(-90)"/>
-  <g class="lamps"></g>
+  <g class="hours"></g><g class="lamps"></g>
   <g class="hand"><path d="M0 9V-54"/><path d="M0 -62L4.5 -50H-4.5Z" class="tip"/><circle r="4" class="tip"/></g>`;

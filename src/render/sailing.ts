@@ -1,6 +1,6 @@
 // Night, before anyone draws it: where each ship is between steps, the wake behind it, the
 // water it still knows, and what the keeper's hand is reaching for.
-import type { View } from '../app/view';
+import type { ScreenPoint, View } from '../app/view';
 import { lineOfSight } from '../game/geometry';
 import type { Night } from '../game/night';
 import { FOUNDER, LOST_SPEED, RECOVER, SHIP } from '../game/tuning';
@@ -167,8 +167,12 @@ export function handPose(w: World, n: Night, view: Readonly<View>): HandPose | n
 }
 
 // ── Things that just happened ────────────────────────────────────────────────
+/** What the Great Ship does is told by marks of its own. */
+export type EffectKind = SimEvent['type'] | 'greatHome' | 'greatLost';
+export const isGreat = (type: EffectKind): type is 'greatHome' | 'greatLost' => type === 'greatHome' || type === 'greatLost';
+const GREAT: Readonly<Partial<Record<SimEvent['type'], EffectKind>>> = { home: 'greatHome', foundered: 'greatLost' };
 export interface Effect {
-  type: SimEvent['type'];
+  type: EffectKind;
   x: number;
   y: number;
   age: number;
@@ -176,8 +180,11 @@ export interface Effect {
   id: number;
   /** Cross bearings: which way each of the two lamps lies. */
   toward: readonly number[];
+  /** Reduced motion was asked for when it happened. */
+  still: boolean;
 }
-export type EffectLives = Readonly<Partial<Record<SimEvent['type'], number>>>;
+export type EffectLives = Readonly<Partial<Record<EffectKind, number>>>;
+export type EffectWords = Readonly<Partial<Record<EffectKind, string>>>;
 let count = 0;
 
 /** Which way the last two lamps to light a ship lie from it. */
@@ -187,17 +194,36 @@ export function bearingsFrom(n: Night | null, id: number): number[] {
   return n.emitters.filter((e) => ship.lamps.includes(e.id)).map((e) => Math.atan2(e.y - ship.y, e.x - ship.x));
 }
 
+/** Panels along the top hide this much of any page, in css pixels. */
+const TOP = 60;
+/**
+ * The height on the page for words about something at `y` on the chart: over a mark that reaches `reach` world units from
+ * it, or under it where they would leave the chart. `size` is how high a line of them is, in css pixels.
+ */
+export function besideMark(at: ScreenPoint, y: number, reach: number, text: string, size: number): number {
+  const half = (text.split('\n').length * size * 1.15) / 2;
+  const off = reach * at.scale + half + 4;
+  return at.y - off - half < Math.max(TOP, at.y - y * at.scale) ? at.y + off : at.y - off;
+}
+
 export class Effects {
   live: Effect[] = [];
+  still = false;
 
   /** How long each kind lasts, and what it says if it says anything. */
-  constructor(readonly life: EffectLives, private readonly words: Readonly<Partial<Record<SimEvent['type'], string>>>) {}
+  constructor(readonly life: EffectLives, private readonly words: EffectWords) {}
 
   add(events: readonly SimEvent[], night: Night | null): void {
     for (const e of events) {
-      if (this.life[e.type] === undefined || !('x' in e)) continue;
+      const great = GREAT[e.type];
+      const type = great && 'ship' in e && night?.ships.find((s) => s.id === e.ship)?.kind === 'liner' ? great : e.type;
+      if (this.life[type] === undefined) continue;
+      // What happens to a lamp happens at its lantern.
+      const at = 'x' in e ? e : 'emitter' in e ? night?.emitters.find((l) => l.id === e.emitter) : null;
+      if (!at) continue;
       this.live.push({
-        type: e.type, x: e.x, y: e.y, age: 0, text: e.type === 'home' ? (e.pay > 0 ? `+${e.pay}` : '') : this.words[e.type] ?? '', id: count++,
+        type, x: at.x, y: at.y, age: 0, id: count++, still: this.still,
+        text: [this.words[type], e.type === 'home' && e.pay > 0 ? `+${e.pay}` : ''].filter(Boolean).join('\n'),
         toward: e.type === 'crossed' ? bearingsFrom(night, e.ship) : [],
       });
     }

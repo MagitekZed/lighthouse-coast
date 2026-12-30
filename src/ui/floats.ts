@@ -1,26 +1,29 @@
 // Notes that belong to a place on the chart: the selected building, the ghost's price
 // and the margin hints. All of them stay between the top and bottom furniture.
 import type { Actions, Box, Ghost, ScreenPoint, View } from '../app/view';
-import { AIM_STOPS, handleReach, runInPlay } from '../app/view';
+import { AIM_STOPS, handleReach, partIndex, runInPlay, shownPart } from '../app/view';
 import { lastLeg, sentBy } from '../game/run';
 import type { Building, Cell, HintDef, HintWhen, LensKind, Vec2 } from '../game/types';
-import type { Mark } from '../game/forecast';
+import type { LaneForecast, Mark } from '../game/forecast';
 import type { Night } from '../game/night';
 import type { Session } from '../game/session';
 import { canFeed, canLight, canUse, lensPrice, refundFor, withOneMore } from '../game/session';
 import { partnersOf } from '../game/light';
-import { fieldYield } from '../game/build';
+import { feeders, fieldYield } from '../game/build';
 import { TAU, WORLD_H } from '../game/tuning';
 import { cellCentre, cellsOf } from '../game/world';
 import { attr, button, differ, h, heldButton, show, svg, text, type Part } from './dom';
 import { icon } from './dress';
 import type { Hud } from './hud';
 import { builtToday, noteOf, READING, type Note } from './notes';
+import { failText, smokeText, wouldFailText } from './tonight';
 import { BUILD_NAME, buoyText, compass, feedText, fieldText, lampText, LENS_NAME, LENS_TEXT, mirrorText, pairText, quoteText, rehearsalText, shareText, sparesText, unlitText } from './words';
 
 type ToScreen = (p: Vec2) => ScreenPoint;
 interface Boxed extends Part { box(): Box | null }
 const MARGIN = 14;
+/** By how much of that margin a card may move up against the chart on a phone. */
+const LIFT = 10;
 /** A press of the card's arrows turns a light by one stop, or it could step over the only aim that is any good. Held, they go on turning. */
 const NUDGE = TAU / AIM_STOPS;
 /** A note beside a card is folded to the room there is, if that is between these: css pixels. No theme's notes are wider. */
@@ -37,9 +40,13 @@ function handleOf(b: Vec2 & { readonly facing: number }, toScreen: ToScreen): Sc
 }
 /** The middle of the cell a building stands in, on screen: a tower's is some way below its light. */
 const footOf = (b: { readonly cell: Cell }, toScreen: ToScreen): ScreenPoint => toScreen(cellCentre(b.cell));
-/** The danger marks the chart is showing: tonight's, or tonight's with the ghost built. */
-const dangers = (s: Readonly<Session>, view: Readonly<View>): Mark[] =>
-  s.phase === 'day' ? (view.ghost?.forecast ?? s.forecast).lanes.flatMap((l) => l.marks) : [];
+/** What the chart is showing: tonight, or tonight with the ghost built, or only a part of it. */
+function charted(s: Readonly<Session>, view: Readonly<View>): readonly LaneForecast[] {
+  const f = view.ghost?.forecast ?? s.forecast;
+  return (shownPart(f, view) ?? f).lanes;
+}
+/** The danger marks on it. */
+const dangers = (s: Readonly<Session>, view: Readonly<View>): Mark[] => (s.phase === 'day' ? charted(s, view).flatMap((l) => l.marks) : []);
 
 interface Layout {
   /** The open water between the two bars. */
@@ -100,6 +107,16 @@ const mover = (el: HTMLElement): ((p: Vec2) => void) => {
   return (p) => set(`translate(${p.x}px,${p.y}px)`);
 };
 
+/** The one thing to know of a lamp tonight, in a line, for a card with no room for all of it. `fails`: what `failText` says of it. */
+export function briefText({ rules, buildings }: Pick<Session, 'rules' | 'buildings'>, b: Building, fails: string | null): string | null {
+  if (b.kind !== 'lamp') return null;
+  if (fails) return fails.replace(/^Tonight (it |this is the lamp that )/, '').replace(/^./, (c) => c.toUpperCase()).replace(/, .*$/, '.');
+  if (!b.fuelled) return 'There is no oil to light it tonight.';
+  if (rules.turningReach < 1) return `Reaches ${Math.round((1 - rules.turningReach) * 100)}% less while it turns by itself.`;
+  const matched = rules.pairReach > 1 && partnersOf(b, buildings, rules).length > 0;
+  return [matched ? 'Matched with another lighthouse.' : null, rules.fieldLights && feeders(buildings, b, rules).length > 0 ? 'Burns no oil.' : null].filter(Boolean).join(' ') || null;
+}
+
 /** `left`: oil a dawn that a field will send once its coast is left; 0 if it never will be. */
 const what = (s: Readonly<Session>, b: Building, left: number): string => {
   if (b.kind === 'lamp') return lampText(b, s.buildings, s.rules);
@@ -110,12 +127,12 @@ const what = (s: Readonly<Session>, b: Building, left: number): string => {
   return `${gives}. ${s.rules.field.neighbour > 0 ? 'Better beside other fields.' : ''}`;
 };
 
-/** What else a gift makes of this one, built here: a matched pair, with oil enough to light them all, or a lamp fed by a field. */
+/** What else a gift makes of this one, built here: a matched pair, with oil enough to light them all, a lamp fed by a field, or one that goes out. */
 function besides(s: Readonly<Session>, g: Ghost): string {
-  if (g.quote.refusal || (s.rules.pairReach === 1 && !s.rules.fieldLights)) return '';
+  if (g.quote.refusal || (s.rules.pairReach === 1 && !s.rules.fieldLights && !g.forecast?.parts.length)) return '';
   const all = withOneMore(s, g.kind, g.cell, g.facing, g.quote);
   const paired = partnersOf(all.at(-1)!, all, s.rules).length > 0;
-  return [paired ? 'Makes a matched pair' : null, feedText(all, s.rules)].filter(Boolean).join('. ');
+  return [paired ? 'Makes a matched pair' : null, feedText(all, s.rules), g.forecast && wouldFailText(all.at(-1)!, g.forecast, s.def)].filter(Boolean).join('. ');
 }
 
 function leftBy(s: Readonly<Session>, view: Readonly<View>, b: Building): number {
@@ -141,6 +158,7 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
   });
   const wayBox = h('div', { class: 'ways', role: 'group', 'aria-label': 'Which way it turns' }, ...ways.map((w) => w.el));
   const pair = h('p', { class: 'match' });
+  const brief = h('p', { class: 'brief' });
   const lenses = (['standard', 'twin', 'long'] as const).map((lens: LensKind) => {
     const cost = h('span', { class: 'cost' });
     const el = button('lens', () => actions.setLens(id, lens),
@@ -154,7 +172,7 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
   const remove = button('quiet', () => actions.remove(id));
   const el = h('section', { class: 'paper card', 'aria-label': 'Selected building' },
     h('div', { class: 'card-head' }, name, Object.assign(button('tool', () => actions.select(null), icon('close')), { ariaLabel: 'Close' })),
-    line, facing, wayBox, pair, lensBox, remove);
+    line, facing, wayBox, pair, brief, lensBox, remove);
 
   const visible = show(el);
   const aside = attr(el, 'data-aside');
@@ -166,6 +184,8 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
   const showWays = show(wayBox);
   const showPair = show(pair);
   const setPair = text(pair);
+  const showBrief = show(brief);
+  const setBrief = text(brief);
   const setRemove = text(remove);
   const move = mover(el);
   let box: Box | null = null;
@@ -190,9 +210,13 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
       setBearing(b.kind === 'lamp' ? `Points ${compass(b.facing)} at nightfall` : `Throws light ${compass(b.facing)}`);
       showWays(b.kind === 'lamp' && s.rules.counterTurn);
       for (const w of ways) w.pressed(String(w.counter === Boolean(b.counter)));
-      const more = [fieldText(b, s.buildings, s.rules), pairText(b, s.buildings, s.rules)].filter(Boolean).join(' ');
+      const fails = failText(b, s.forecast, s.def);
+      const more = [fails, b.kind === 'lamp' ? smokeText(s.rules) : null, fieldText(b, s.buildings, s.rules), pairText(b, s.buildings, s.rules, s.forecast.parts.some((p) => p.hour.failing.size > 0))].filter(Boolean).join(' ');
       showPair(more !== '');
       setPair(more);
+      const short = briefText(s, b, fails);
+      showBrief(short !== null);
+      setBrief(short ?? '');
       const choice = b.kind === 'lamp' && (canUse(s, 'twin') || canUse(s, 'long'));
       showLenses(choice);
       if (choice) {
@@ -223,7 +247,8 @@ function createCard(actions: Actions, toScreen: ToScreen, layout: () => Layout):
       const sea = seaBelow(toScreen, layout());
       // A phone's chart is no larger than the card, so there it would sooner stand over the panels.
       // One a little too tall for that takes a strip of the chart's foot rather than the whole of it.
-      const y = sea && Math.min(sea.y, window.innerHeight - MARGIN - hgt);
+      // Before it hides the count of ships and the button under it, it moves up to the very edge of the chart.
+      const y = sea && Math.min(Math.max(sea.y - LIFT, Math.min(sea.y, sea.y + sea.h - hgt)), window.innerHeight - MARGIN - hgt);
       if (sea && y !== null && (sea.h >= hgt || (phone && y >= sea.y - 3 * MARGIN))) {
         side = '';
         const at = { x: Math.round(a.x + (a.w - w) / 2), y: Math.round(y) };
@@ -371,14 +396,14 @@ function createHint(actions: Actions, toScreen: ToScreen, layout: () => Layout, 
     return layout().phone && hgt < free.y ? MARGIN / 2 : null;
   };
   /** Where a note hides least of what it is talking about, as an offset from its point. */
-  const clearest = (s: Readonly<Session>, p: Vec2, w: number, hgt: number, { free: a, panels }: Layout, block: Box | null): Vec2 => {
+  const clearest = (s: Readonly<Session>, view: Readonly<View>, p: Vec2, w: number, hgt: number, { free: a, panels }: Layout, block: Box | null): Vec2 => {
     const busy = [
       ...s.def.ships.flatMap((c) => (s.world.lanes[c.lane]?.points ?? []).filter((_, i) => i % 8 === 0).map((q) => ({ q, cost: 3 }))),
       ...s.world.reefs.map((q) => ({ q, cost: 4 })),
       ...s.buildings.flatMap((b) => cellsOf(b.kind, b.cell).map((c) => ({ q: cellCentre(c), cost: 6 }))),
     ].map(({ q, cost }) => ({ ...toScreen(q), w: 1, h: 1, cost }))
       // Circle, figure and all: they are what most notes are about.
-      .concat(s.forecast.lanes.flatMap((l) => l.marks.map((q) => ({ ...around(toScreen(q), 30), w: 60, h: 60, scale: 1, cost: 30 }))));
+      .concat(charted(s, view).flatMap((l) => l.marks.map((q) => ({ ...around(toScreen(q), 30), w: 60, h: 60, scale: 1, cost: 30 }))));
     // Something has to be covered where there is no room, and then as little of it as can be.
     const hides = (b: Box, box: Box, cost: number): number => {
       const wide = Math.min(b.x + b.w, box.x + box.w) - Math.max(b.x, box.x);
@@ -463,10 +488,10 @@ function createHint(actions: Actions, toScreen: ToScreen, layout: () => Layout, 
         return;
       }
       const p = point ? toScreen(point) : { x: block!.x + block!.w / 2, y: block!.y + block!.h / 2 };
-      const k = `${now.text}${point ? `${point.x},${point.y}` : ''},${s.nightIndex},${a.w}${a.h}${hgt}${block ? `${block.x} ${block.y} ${block.h}` : ''}`;
+      const k = `${now.text}${point ? `${point.x},${point.y}` : ''},${s.nightIndex},${a.w}${a.h}${hgt}${partIndex(view.ghost?.forecast ?? s.forecast, view) ?? ''}${block ? `${block.x} ${block.y} ${block.h}` : ''}`;
       if (k !== key) {
         key = k;
-        spot = clearest(s, p, w, hgt, layout(), block);
+        spot = clearest(s, view, p, w, hgt, layout(), block);
       }
       const at = pushed({ x: p.x + spot.x, y: p.y + spot.y }, w, hgt, a);
       move(at);

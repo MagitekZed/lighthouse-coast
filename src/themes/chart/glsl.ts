@@ -1,5 +1,5 @@
 import { WORLD_H, WORLD_W } from '../../game/tuning';
-import { HEAD, penFrag, PLATE } from '../../render/glsl';
+import { HEAD, penFrag, PLATE, TIDE } from '../../render/glsl';
 
 // How much of the night plate has been taken away at this pixel: by a beam, by its
 // afterimage, or by the sun. Shared by the chart and by every symbol on it.
@@ -29,9 +29,8 @@ out vec4 frag;
 uniform sampler2D uField;  // signed distances: land, ridge, reef, and last meadow on land, the edge of the shallows at sea
 uniform sampler2D uNoise;
 uniform sampler2D uType;   // r: lettering, g: clearing around it, b: names
-uniform vec4 uTide;        // direction xy, speed, distance drifted
 uniform vec2 uAir;         // time, fog
-${SUN}
+${SUN}${TIDE}
 const vec2 WORLD = vec2(${WORLD_W}.0, ${WORLD_H}.0);
 vec4 field4(vec2 p) { return tex(uField, clamp(p, vec2(1.0), WORLD - 1.0) / WORLD); }
 
@@ -140,7 +139,11 @@ void main() {
   float sea = (1.0 - isLand) * (1.0 - dry);
 
   // ── The tide, printed as drifting strokes ──
+  // Judged by the middle of the stroke's own cell, so the new tide turns each stroke whole.
+  float front = ahead(w), coming = front + (nz.g - 0.5) * 50.0;
   vec2 along = uTide.xy, across = vec2(-along.y, along.x);
+  if (abs(front) < 200.0) front = ahead(w - along * ((fract((dot(w, along) - uTide.w) / 112.0) - 0.5) * 112.0));
+  if (front > 0.0) { along = -along; across = -across; }
   vec2 g = vec2(dot(w, along) - uTide.w, dot(w, across)) / vec2(112.0, 62.0);
   g.x += 0.5 * mod(floor(g.y), 2.0);
   vec2 id = floor(g);
@@ -163,6 +166,18 @@ void main() {
   float glint = smoothstep(0.90, 0.99, rip) * smoothstep(0.52, 0.70, tex(uNoise, w / vec2(230.0, 90.0) + vec2(uAir.x * 0.006, 0.0)).g);
   glint *= sea * smoothstep(0.3, 0.9, lit) * (1.0 - day);
 
+  // ── A tide that has just turned comes in behind a ripple; and the Great Storm raises the whole sea ──
+  float race = max(0.0, 1.0 - (coming < 0.0 ? -coming / 110.0 : coming / 24.0));
+  float rough = 0.0;
+  if (max(race, uStorm) > 0.0) {
+    vec2 across_ = vec2(-uTide.y, uTide.x);
+    float bow = dot(w, uTide.xy) - uTide.w * 0.5, side = dot(w, across_);
+    // Short crests, set like the scales of a fish, with bare water between.
+    float crest = abs(fract(bow / 15.0 + 0.30 * sin(side / 8.5 + 3.14159 * floor(bow / 15.0)) + nz.b * 2.0) - 0.5) * 15.0;
+    float some = smoothstep(0.50, 0.60, tex(uNoise, (w - uTide.xy * uTide.w) / 260.0).g);
+    rough = clamp((0.55 + 1.3 * race - crest) / pxw + 0.5, 0.0, 1.0) * max(race, uStorm * some * 0.85) * sea * step(12.0, min(land, reef));
+  }
+
   // ── Ink ──
   vec3 type = tex(uType, vUv).rgb;
   float clearing = 1.0 - type.g * 0.85;
@@ -175,6 +190,8 @@ void main() {
   nCol = mix(nCol, hex(0x4F8478), shoreLine * 0.6);
   dCol = mix(dCol, hex(0x4C8091), tick * 0.7 * clearing);
   nCol = mix(nCol, hex(0x6F9CA0), tick * 0.55 * clearing);
+  dCol = mix(dCol, hex(0x2F6C80), rough * 0.8 * clearing);
+  nCol = mix(nCol, mix(hex(0x8FB9BA), hex(0xE8EFE4), race), rough * mix(0.7, 1.0, race) * clearing);
   dCol = mix(dCol, hex(0x1D2B36), max(coast, type.r * mix(0.86, 1.0, type.b)));
   nCol = mix(nCol, mix(hex(0x86B2B4), hex(0xC6DCD6), type.b), max(coast * 0.85, type.r * mix(0.92, 1.0, type.b)));
 

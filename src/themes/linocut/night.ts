@@ -1,14 +1,14 @@
 // Night: ships, what they know, what the sea is doing to them, and the keeper's hand.
 import type { Night } from '../../game/night';
-import { BUOY_RADIUS, GIFT, TAU } from '../../game/tuning';
-import type { SimEvent, Vec2 } from '../../game/types';
+import { BUOY_RADIUS, GIFT, LAST, TAU, WORLD_H, WORLD_W } from '../../game/tuning';
+import type { Vec2 } from '../../game/types';
 import type { Ink } from '../../render/ink';
 import type { Pen } from '../../render/Pen';
 import type { Marks } from '../../render/print';
-import { plight, trimStart, WAKE_LIFE, type Afloat, type Effect, type EffectLives, type HandPose, type Wake } from '../../render/sailing';
+import { plight, trimStart, WAKE_LIFE, type Afloat, type Effect, type EffectLives, type EffectWords, type HandPose, type Wake } from '../../render/sailing';
 import { chevrons } from './day';
 import { INK } from './palette';
-import { boil, HULL_LENGTH, vessel, wreck } from './symbols';
+import { boil, HULL_LENGTH, lanternMark, vessel, wreck } from './symbols';
 
 /** Lanes are a row of small cuts by night: enough to follow, never enough to compete. */
 export const lanes: Marks['lanes'] = (pen, all, alpha) => {
@@ -98,12 +98,36 @@ export function ship(pen: Pen, { ship, x, y, heading }: Afloat, n: Night, moving
     pen.ring(0, 0, r, 1.6, INK.danger);
     if (left > 0) pen.arc(0, 0, r, 7.5, -Math.PI / 2, -Math.PI / 2 + TAU * left, INK.danger);
     if (saved > 0) pen.arc(0, 0, r - 8, 6, -Math.PI / 2, -Math.PI / 2 + TAU * saved, INK.yellow);
-    vessel(pen, ship.kind, x, y + 3, heading, Math.cos(heading) < 0 ? -0.42 : 0.42, 'aground', 0, 1.6);
+    const great = ship.kind === 'liner';
+    vessel(pen, ship.kind, x, y + 3, heading, (Math.cos(heading) < 0 ? -1 : 1) * (great ? 0.3 : 0.42), 'aground', 0, great ? 1.3 : 1.6);
     return;
   }
-  const yaw = moving ? Math.sin(n.t * (lost ? 2.6 : 1.7) + ship.id * 2) * (lost ? 0.2 : 0.05) : lost ? 0.12 : 0;
+  // A small sea hardly stirs the Great Ship.
+  const stirred = ship.kind === 'liner' ? 0.45 : 1;
+  const yaw = (moving ? Math.sin(n.t * (lost ? 2.6 : 1.7) * stirred + ship.id * 2) * (lost ? 0.2 : 0.05) : lost ? 0.12 : 0) * stirred;
   vessel(pen, ship.kind, x, y, heading, yaw, lost ? 'lost' : 'sailing', n.t);
 }
+
+/** Seconds a stroke of rain is seen for, and how far it falls in that time. */
+const FALL = { lasts: 0.5, by: 150 };
+/** Rain driving across the block in long thin cuts, each somewhere else every time. */
+export const rain: Marks['rain'] = (pen, strength, clock, lean) => {
+  const some = (n: number): number => {
+    const v = Math.sin(n * 78.233 + 1.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const k = pen.stature;
+  const [dx, dy] = [0.34 * lean, 0.94];
+  for (let i = 0; i < 130; i++) {
+    const at = clock / FALL.lasts + some(i);
+    const n = i * 31.7 + Math.floor(at) * 7.3;
+    const t = at % 1;
+    const x = some(n) * (WORLD_W + 200) - 100 + dx * FALL.by * t;
+    const y = some(n + 0.5) * (WORLD_H + 200) - 200 + dy * FALL.by * t;
+    const l = (34 + 34 * some(n + 0.9)) * k;
+    pen.gouge(x + dx * l, y + dy * l, x, y, 3.6 * k * strength * Math.min(1, 4 * t, 4 * (1 - t)), INK.quiet);
+  }
+};
 
 /** A cord of light from the lantern, and a ring round the ship that is cut shorter as the time runs out. */
 export function minding(pen: Pen, e: Vec2, { x, y }: Vec2, length: number, left: number): void {
@@ -148,9 +172,46 @@ export function hand(pen: Pen, { x, y, holding, lamp: e }: HandPose, clock: numb
 }
 
 export const LIFE = {
-  flash: 0.6, home: 2.4, refloat: 1.9, foundered: 2.6, aground: 1.2, lost: 0.8, crossed: 1, woken: 0.8,
+  flash: 0.6, home: 2.4, refloat: 1.9, foundered: 2.6, aground: 1.2, lost: 0.8, crossed: 1, woken: 0.8, out: 2.4, low: 1.8, relit: 1.5,
+  greatHome: 4.6, greatLost: 4.4,
 } as const satisfies EffectLives;
-export const SHOUTS = { refloat: 'Afloat!', foundered: 'Lost', aground: 'Aground!' } as const satisfies Partial<Record<SimEvent['type'], string>>;
+export const SHOUTS = {
+  refloat: 'Afloat!', foundered: 'Lost', aground: 'Aground!', out: 'Out!', low: 'Low', relit: 'Lit!', greatHome: 'Home!', greatLost: 'Lost',
+} as const satisfies EffectWords;
+
+/** How far out from her the mark for what became of the Great Ship is solid, in world units, for its word to keep clear of. */
+export const GREAT = { greatHome: 56, greatLost: 84 } as const;
+/** Flags are out for the Great Ship: rays in two inks, and a second salvo when the first is spent. */
+function greatHome(pen: Pen, e: Effect, t: number): void {
+  const salvo = (from: number, lasts: number, reach: number): void => {
+    const u = (t - from) / lasts;
+    if (u < 0 || u >= 1) return;
+    const out = e.still ? 1 : 1 - (1 - u) ** 3;
+    const b = e.still ? 0 : Math.floor(e.age * 9);
+    const cut = (i: number): number => 0.35 + 0.65 * (((i * 17 + b * 3 + e.id) % 13) / 12);
+    pen.burst(e.x, e.y, 34 + reach * 0.5 * out, 60 + reach * out, 40, 17 * (1 - u), INK.main, cut, 1, e.id);
+    pen.burst(e.x, e.y, 26 + reach * 0.32 * out, 44 + reach * 0.62 * out, 30, 13 * (1 - u), INK.spark, cut, 1, e.id + 0.1);
+  };
+  if (e.still) return salvo(0, 1, 170);
+  salvo(0, 0.6, 170);
+  salvo(0.34, 0.66, 230);
+}
+
+/** The sea closes over her in a wider hole than any other ship leaves, and in it the lanterns go out one by one. */
+function greatLost(pen: Pen, e: Effect, t: number): void {
+  const b = e.still ? 0 : Math.floor(e.age * 9);
+  const out = e.still ? 1 : 1 - (1 - t) ** 3;
+  const thin = Math.max(0, 1 - t * 1.05);
+  const k = pen.stature;
+  const hole = GREAT.greatLost * k * (e.still ? 1 : Math.min(1, t * 9)) * (1 - Math.max(0, t - 0.86) / 0.14);
+  pen.burst(e.x, e.y, hole * 0.9, hole + 60 + 110 * out, 44, 20 * thin, INK.danger, (i) => 0.35 + 0.65 * (((i * 17 + b * 3 + e.id) % 13) / 12), 1, e.id);
+  if (hole < 2) return;
+  pen.disc(e.x, e.y, hole, INK.key);
+  if (hole < 76 * k) return;
+  wreck(pen, e.x, e.y - 24 * k, 1.35, 1);
+  const n = LAST.ship.lanterns;
+  for (let i = 0; i < n; i++) lanternMark(pen, e.x + (i - (n - 1) / 2) * 36 * k, e.y + 42 * k, 1.05, t < 0.2 + (0.4 * i) / n);
+}
 
 /** Rays fly outward and wear thin: nothing here fades, it is cut away. */
 export function effect(pen: Pen, e: Effect, t: number, out: number): void {
@@ -159,7 +220,9 @@ export function effect(pen: Pen, e: Effect, t: number, out: number): void {
   const rays = (from: number, to: number, count: number, width: number, tint: Ink): void => {
     if (thin > 0) pen.burst(e.x, e.y, from, to, count, width * thin, tint, (i) => 0.35 + 0.65 * (((i * 17 + b * 3 + e.id) % 13) / 12), 1, e.id);
   };
-  if (e.type === 'flash') rays(28 + 10 * out, 40 + 18 * out, 14, 4.5, INK.spark);
+  if (e.type === 'greatHome') greatHome(pen, e, t);
+  else if (e.type === 'greatLost') greatLost(pen, e, t);
+  else if (e.type === 'flash') rays(28 + 10 * out, 40 + 18 * out, 14, 4.5, INK.spark);
   else if (e.type === 'lost') pen.ring(e.x, e.y, 46 - 14 * out, 5 * thin, INK.danger);
   else if (e.type === 'crossed') {
     // The two bearings laid down from the lamps, crossing where the ship is.
@@ -179,6 +242,17 @@ export function effect(pen: Pen, e: Effect, t: number, out: number): void {
   } else if (e.type === 'refloat') {
     rays(34 + 60 * out, 70 + 170 * out, 40, 15, INK.yellow);
     rays(26 + 40 * out, 40 + 90 * out, 26, 9, INK.paper);
+  } else if (e.type === 'out' || e.type === 'low') {
+    // What light there was draws in to the lantern, and where it goes out altogether smoke comes off the wick.
+    const shut = Math.max(0, 1 - t * 2.2);
+    if (shut > 0) pen.burst(e.x, e.y, 24, 34 + 74 * shut, 22, 9 * shut, INK.spark, (i) => 0.35 + 0.65 * (((i * 17 + b * 3) % 13) / 12), 1, e.id);
+    if (e.type === 'out') for (let i = 0; i < 5; i++) {
+      const u = t * 1.5 - i * 0.1;
+      if (u > 0 && u < 1) pen.disc(e.x + Math.sin(u * 5 + i) * 9 + u * 12, e.y - (26 + u * 62) * pen.stature, (3 + 8 * Math.sin(u * Math.PI)) * pen.stature, INK.quiet);
+    }
+  } else if (e.type === 'relit') {
+    rays(26 + 20 * out, 40 + 90 * out, 26, 10, INK.spark);
+    rays(24 + 10 * out, 30 + 46 * out, 18, 7, INK.paper);
   } else if (e.type === 'aground') rays(38 + 30 * out, 70 + 90 * out, 30, 12, INK.danger);
   else {
     // The sea closes: a black hole punched in the print, with red torn out round it.

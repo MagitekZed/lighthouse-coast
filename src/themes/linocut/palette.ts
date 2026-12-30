@@ -34,7 +34,11 @@ export const INK = {
   wall: ink(H.paper, 1, 0x8ba39d, 1),
   roof: ink(H.red, 1, 0x7c2c20, 1),
   window: ink(H.black, 1, H.nYellow, 1),
+  /** The windows of the Great Ship, in a wall that is dark by night as by day. */
+  port: ink(H.yellow, 1, H.nYellow, 1),
   crop: ink(H.yellow, 1, 0x9a701f, 1),
+  /** The clock beside a lamp that will fail: plain by day, and at night no brighter than the sea. */
+  dial: ink(H.paper, 1, 0x4f8d92, 1),
   /** Washes multiply what is under them. */
   light: ink(0xffe9a8, 0.9, 0xffffff, 0),
 } as const;

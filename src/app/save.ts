@@ -2,19 +2,20 @@ import { newSession, resumeSession, resumeToday, retryNight, step, type SavedSes
 import { GIFTS } from '../game/gifts';
 import { TRADES } from '../game/crew';
 import { STOPS } from '../game/stops';
+import { LASTS, TWISTS } from '../game/twists';
 import { challengeOf } from '../game/deal';
 import { CAMPAIGN } from '../game/maps';
 import { FLIPS } from '../game/flip';
 import type { Building, MapDef, Vec2, Weather } from '../game/types';
-import { answerStop, chartOf, chooseCoast, choicesOf, dreaming, resumeRun, stepRun, summaryOf, type Run, type RunStage, type SavedRun } from '../game/run';
+import { answerStop, chartOf, chooseCoast, choicesOf, dreaming, lastOf, resumeRun, stepRun, summaryOf, type Run, type RunStage, type SavedRun } from '../game/run';
 import { COST, DT, LENS, RUN, SHIP } from '../game/tuning';
 import { allowedPrint, keepPrints } from '../themes/prints';
 import type { Progress, Settings } from './view';
 
 const KEY = 'lighthouse-coast:4';
-const RUN_KEY = `${KEY}:run:5`;
+const RUN_KEY = `${KEY}:run:6`;
 /** Where runs were kept before they had gifts, before the way forked, and before coasts changed places. They cannot be played on. */
-const OLD_RUN_KEYS = [`${KEY}:run`, `${KEY}:run:2`, `${KEY}:run:3`, `${KEY}:run:4`];
+const OLD_RUN_KEYS = [`${KEY}:run`, `${KEY}:run:2`, `${KEY}:run:3`, `${KEY}:run:4`, `${KEY}:run:5`];
 
 /** One key of the browser's storage as this tab knows it. The game may be open in another tab, writing there too. */
 class Slot {
@@ -172,8 +173,9 @@ const soundAnswers = (saved: SavedRun): boolean => saved.answers.every((a, k) =>
 
 /** Every coast the run may still call at, each a chart that can be sailed, and every road between them. */
 function soundWays({ ways }: SavedRun): boolean {
-  if (!ways.every((coasts, leg) => coasts.length > 0 && coasts.every((l) => l.leg === leg && Number.isFinite(l.seed) && FLIPS.includes(l.flip) && Object.hasOwn(RUN.waters, l.water)
+  if (!ways.every((coasts, leg) => coasts.length > 0 && coasts.every((l) => l.leg === leg && Number.isFinite(l.seed) && FLIPS.includes(l.flip) && Object.hasOwn(RUN.waters, l.water) && (l.twist === undefined || Object.hasOwn(TWISTS, l.twist))
     && (leg === ways.length - 1 ? l.roads.length === 0 : l.roads.length > 0 && l.roads.every((x) => Number.isInteger(x.to) && ways[leg + 1]![x.to] !== undefined && Object.hasOwn(STOPS, x.stop)))))) return false;
+  if (!Object.hasOwn(LASTS, lastOf({ ways }))) return false;
   return ways.every((coasts, leg) => coasts.every((_, i) => {
     const m = chartOf({ ways, path: ways.map((_l, k) => (k === leg ? i : 0)), leg, accounts: [], answers: [] });
     return m.lanes.every((l) => l.points) && m.nights.every((n) => numbers(n, 'currentDir', 'currentSpeed') && WEATHERS.includes(n.weather) && n.ships.length > 0 && n.ships.every((c) => m.lanes[c.lane] && Object.hasOwn(SHIP, c.kind) && Number.isFinite(c.count)));

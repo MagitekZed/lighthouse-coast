@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  Air, BEAT, crossNotes, GRID, handPassed, holdNotes, homeNotes, hz, lampNote, panAt, pentatonic, quantise,
+  Air, BEAT, crossNotes, failNotes, GRID, handPassed, holdNotes, homeNotes, hz, lampNote, LINER, panAt, pentatonic, quantise,
 } from './theory';
 
 const DORIAN = new Set([2, 4, 5, 7, 9, 11, 0]);
@@ -22,13 +22,30 @@ describe('pitch', () => {
     const notes: number[] = [];
     for (let i = 0; i < 10; i++) {
       for (let lane = 0; lane < 6; lane++) notes.push(lampNote(i, lane));
-      notes.push(...Object.values(holdNotes(i)), ...homeNotes(i), ...crossNotes(i));
+      notes.push(...Object.values(holdNotes(i)), ...homeNotes(i), ...crossNotes(i), ...failNotes(i));
     }
+    notes.push(...LINER.home);
+    for (const n of LINER.horn) expect(DORIAN.has(n % 12)).toBe(true);
     for (const n of notes) {
       expect(DORIAN.has(n % 12)).toBe(true);
       expect(hz(n)).toBeGreaterThan(100);
       expect(hz(n)).toBeLessThan(2200);
     }
+  });
+
+  it('lets a failing lamp fall away from its own note', () => {
+    for (let i = 0; i < 12; i++) {
+      const [own, below, last] = failNotes(i);
+      expect(own).toBe(lampNote(i, 0));
+      expect(below).toBeLessThan(own);
+      expect(last).toBeLessThan(below);
+    }
+  });
+
+  it('sets the Great Ship\'s horn below every other voice, and brings her home higher than she came', () => {
+    expect(Math.max(...LINER.horn)).toBeLessThan(lampNote(0, 0));
+    for (let i = 1; i < LINER.home.length; i++) expect(LINER.home[i]).toBeGreaterThan(LINER.home[i - 1]!);
+    for (const n of LINER.home) expect(LINER.horn.map((h) => h % 12)).toContain(n % 12);
   });
 
   it('resolves a held lamp onto the third above its note', () => {

@@ -2,7 +2,9 @@
 import { BUOY_RADIUS, CELL, TAU } from '../../game/tuning';
 import type { LensKind, ShipKind, Vec2 } from '../../game/types';
 import type { World } from '../../game/world';
+import type { Due, DueSize } from '../../render/due';
 import type { Field } from '../../render/field';
+import type { Spell } from '../../render/failing';
 import type { Ink } from '../../render/ink';
 import { seaward } from '../../render/lay';
 import type { Lettering } from '../../render/names';
@@ -33,22 +35,24 @@ const FLARE: Readonly<Record<LensKind, readonly [number, number]>> = {
 /** How far below the middle of its cell a tower stands, in world units. */
 const FOOTING = 9;
 /** The landmark sign for a tower: upright on its ground line, and as tall as its light is far from its foot. */
-function tower(pen: Pen, x: number, y: number, foot: number, alpha: number): void {
+function tower(pen: Pen, x: number, y: number, foot: number, line: Ink, alpha: number): void {
   const sides = [-3, 8, 3, 8, 5.6, foot, -5.6, foot];
   pen.stand(x, y);
   pen.path(sides, 5, INK.paper, alpha, alpha, true);
   pen.path([-10, foot, 10, foot], 5, INK.paper, alpha);
   pen.fill(sides, INK.paper, alpha);
   // Shaded with fine upright rules, as an engraver would.
-  for (const [a, b, w] of [[2.2, 4.1, 1.3], [0.7, 1.5, 0.8]] as const) pen.line(a, 9, b, foot, w, INK.main, alpha * 0.85);
-  pen.path(sides, 1.5, INK.main, alpha, alpha, true);
-  pen.path([-10, foot, 10, foot], 1.8, INK.main, alpha);
+  for (const [a, b, w] of [[2.2, 4.1, 1.3], [0.7, 1.5, 0.8]] as const) pen.line(a, 9, b, foot, w, line, alpha * 0.85);
+  pen.path(sides, 1.5, line, alpha, alpha, true);
+  pen.path([-10, foot, 10, foot], 1.8, line, alpha);
 }
 
 export function lighthouse(pen: Pen, { x, y, drop, bearing, lens, live, alpha }: Tower): void {
   const beams = lens === 'twin' ? 2 : 1;
   const [length, width] = FLARE[lens];
-  tower(pen, x, y, (drop + FOOTING) / pen.stature, alpha);
+  // At night a tower without its light sinks back into the dark.
+  const line = live ? INK.main : INK.unlit;
+  tower(pen, x, y, (drop + FOOTING) / pen.stature, line, alpha);
   if (live) {
     for (let k = 0; k < beams; k++) {
       pen.stand(x, y, bearing + (k * TAU) / beams);
@@ -57,10 +61,10 @@ export function lighthouse(pen: Pen, { x, y, drop, bearing, lens, live, alpha }:
   }
   pen.stand(x, y);
   pen.disc(0, 0, 9.6, INK.paper, alpha);
-  pen.ring(0, 0, 8.4, 2.3, INK.main, alpha);
-  if (lens !== 'standard') pen.ring(0, 0, 5.1, 0.9, INK.main, alpha * 0.8);
+  pen.ring(0, 0, 8.4, 2.3, line, alpha);
+  if (lens !== 'standard') pen.ring(0, 0, 5.1, 0.9, line, alpha * 0.8);
   if (live) pen.disc(0, 0, 3.1, INK.main, alpha);
-  else pen.line(-4.5, 4.5, 4.5, -4.5, 1.6, INK.main, alpha);
+  else pen.line(-4.5, 4.5, 4.5, -4.5, 1.6, line, alpha);
   pen.home();
 }
 
@@ -79,6 +83,31 @@ export function lashing(pen: Pen, { x, y, drop, bearing }: Pick<Tower, 'x' | 'y'
   // A reef knot: two loops through each other, and the ends.
   for (const c of [54, 60]) pen.ring(c, 0, 4.6, 2, INK.magenta);
   for (const s of [-1, 1]) pen.path([64, s * 1.5, 72, s * 7], 2, INK.magenta);
+  pen.home();
+}
+
+export const CLOCK = 12;
+/** A small dial, its dark hours inked in: solid where the lamp is out, and ruled where it burns low. */
+export function clock(pen: Pen, x: number, y: number, { how, from, to }: Spell, now: number | null): void {
+  const r = CLOCK - 1.6;
+  const at = (t: number): number => t * TAU - Math.PI / 2;
+  pen.stand(x, y);
+  pen.disc(0, 0, CLOCK + 1.4, INK.paper);
+  if (how === 'out') pen.fill([0, 0, ...arcPoints(0, 0, r, at(from), at(to))], INK.dial);
+  else {
+    const n = Math.max(3, Math.round((to - from) * 18));
+    for (let i = 0; i <= n; i++) {
+      const a = at(from + ((to - from) * i) / n);
+      pen.line(0, 0, Math.cos(a) * r, Math.sin(a) * r, i % n === 0 ? 1.4 : 0.9, INK.dial);
+    }
+  }
+  pen.ring(0, 0, r, 1.5, INK.dial);
+  for (const t of [0, 0.25, 0.5, 0.75]) pen.line(Math.cos(at(t)) * (r - 2.6), Math.sin(at(t)) * (r - 2.6), Math.cos(at(t)) * r, Math.sin(at(t)) * r, t === 0 ? 2 : 1, how === 'out' && t > from && t < to ? INK.paper : INK.dial);
+  if (now !== null) {
+    const [c, s] = [Math.cos(at(now)), Math.sin(at(now))];
+    pen.line(0, 0, c * (r - 1), s * (r - 1), 3, INK.paper);
+    pen.line(0, 0, c * (r - 1), s * (r - 1), 1.5, INK.magenta);
+  }
   pen.home();
 }
 
@@ -225,19 +254,20 @@ const curve = (l: number, w: number, bow: number, stern: number): number[] => {
   for (let i = top.length - 4; i >= 0; i -= 2) p.push(top[i]!, top[i + 1]!);
   return p;
 };
-export const HULL_LENGTH: HullLengths = { sloop: 28, packet: 37, freighter: 45, derelict: 45 };
+export const HULL_LENGTH: HullLengths = { sloop: 28, packet: 37, freighter: 45, derelict: 45, liner: 78 };
 const HULL_SCALE = 1.2;
 const HULLS: Readonly<Record<ShipKind, number[]>> = {
   sloop: curve(23, 9.5, 0.62, 0.55),
   packet: curve(31, 8.8, 0.55, 0.5),
   freighter: curve(38, 13.5, 0.24, 0.82),
   derelict: curve(38, 11.5, 0.5, 0.7),
+  liner: curve(65, 17, 0.34, 0.6),
 };
 
 /** Hull seen from above. Pale by night, inked by day; the deck tells the kinds apart. */
-export function hull(pen: Pen, kind: ShipKind, x: number, y: number, heading: number, heel: number, body: number): void {
+export function hull(pen: Pen, kind: ShipKind, x: number, y: number, heading: number, heel: number, body: number, size = HULL_SCALE): void {
   const p = HULLS[kind];
-  pen.stand(x, y, heading, HULL_SCALE, HULL_SCALE * (1 - heel * 0.45));
+  pen.stand(x, y, heading, size, size * (1 - heel * 0.45));
   pen.fill(p, INK.main, body);
   pen.fill(p, INK.shade, 1 - body);
   pen.path(p, 1.6, INK.main, 1, 1, true);
@@ -254,10 +284,59 @@ export function hull(pen: Pen, kind: ShipKind, x: number, y: number, heading: nu
     for (const m of [-13, -8.5, -4, 0.5, 5, 9.5]) pen.path([m, -3.2, m, 3.2], 1.3, deck, body);
     pen.path([-12, -10, -3, 8.5], 1.7, INK.main);
     pen.path([9, -9, 4.4, 0.6], 1.7, INK.main);
+  } else if (kind === 'liner') {
+    // Her decks one inside the other, four funnels in a row, and lights all along her rails.
+    pen.path([-23, -5, 14, -5, 19, 0, 14, 5, -23, 5], 1.2, deck, body, body, true);
+    for (const m of [-17, -8.5, 0, 8.5]) {
+      pen.disc(m, 0, 2.9, deck, body);
+      pen.disc(m, 0, 1.5, INK.main, body);
+    }
+    // The first half of an outline runs from stern to bow along one side of her.
+    for (let i = 0; i + 1 < p.length / 4 - 1; i++) {
+      for (const t of [0.25, 0.75]) {
+        const [a, b] = [0, 1].map((k) => p[i * 2 + k]! + (p[i * 2 + 2 + k]! - p[i * 2 + k]!) * t) as [number, number];
+        for (const side of [-1, 1]) pen.disc(a, side * (b - 2), 1.2, INK.lantern, body);
+      }
+    }
+    pen.path([22, 0, 28, 0], 1.2, deck, body);
   } else {
     for (const m of [-2.5, 6.5]) pen.path([m, -4, m + 6, -4, m + 6, 4, m, 4], 1.3, deck, body, body, true);
     pen.fill([-15, -4, -8, -4, -8, 4, -15, 4], deck, body);
     pen.disc(-11.5, 0, 1.9, INK.main, body);
   }
+  pen.home();
+}
+
+/** Her mark lies along the channel: half its length, and half its width. */
+const DUE = [45, 18] as const;
+export const dueSize: DueSize = (heading) => {
+  const [c, s] = [Math.abs(Math.cos(heading)), Math.abs(Math.sin(heading))];
+  return [DUE[0] * c + DUE[1] * s, DUE[0] * s + DUE[1] * c];
+};
+/** The Great Ship, ringed by hand as a correction to the chart, with a leader to the track she will follow. */
+export function due(pen: Pen, { x, y, at, heading }: Due, alpha: number): void {
+  const k = pen.stature;
+  const [a, b] = DUE;
+  const ring = Array.from({ length: 48 }, (_, i) => (i / 48) * TAU).flatMap((t) => [a * Math.sign(Math.cos(t)) * Math.abs(Math.cos(t)) ** 0.6, b * Math.sign(Math.sin(t)) * Math.abs(Math.sin(t)) ** 0.8]);
+  pen.alpha(alpha).stand(x, y, heading);
+  pen.fill([0, 0, ...ring, ring[0]!, ring[1]!], INK.paper, 0.86);
+  pen.path(ring, 1.8, INK.magenta, 1, 1, true);
+  const way = Math.atan2(at.y - y, at.x - x);
+  const [c, s] = [Math.cos(way), Math.sin(way)];
+  const far = Math.hypot(at.x - x, at.y - y);
+  pen.home();
+  pen.line(x + c * b * k, y + s * b * k, at.x - c * 3 * k, at.y - s * 3 * k, 1.8 * k, INK.magenta);
+  if (far > b * k) pen.disc(at.x, at.y, 4 * k, INK.magenta);
+  hull(pen, 'liner', x, y, heading, 0, 1, 1.12);
+  pen.alpha(1);
+}
+
+/** One of the coast's lights, as it is listed: burning, or struck out. */
+export function lanternMark(pen: Pen, x: number, y: number, size: number, burns: boolean): void {
+  pen.stand(x, y, 0, size);
+  pen.disc(0, 0, 8.4, INK.paper);
+  if (burns) pen.disc(0, 0, 5, INK.lantern);
+  pen.ring(0, 0, 7.4, 1.6, burns ? INK.lantern : INK.quiet);
+  if (!burns) pen.line(-8.5, 8.5, 8.5, -8.5, 2.2, INK.danger);
   pen.home();
 }

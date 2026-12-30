@@ -7,7 +7,7 @@
 // Everything on the way is drawn before the run sets out, but no more of it is shown than `isSeen` allows.
 //
 // Day work goes straight to `run.session` through the commands in session.ts.
-import { RUN, STOP } from './tuning';
+import { RUN, STOP, TWIST } from './tuning';
 import { rng } from './rng';
 import { newSession, resumeSession, saveSession, step, type NightReport, type SavedSession, type Session } from './session';
 import { drawWays, runCoast, withConvoy, withDerelict, withTide, type Leg, type Place, type Road } from './maps/run';
@@ -15,7 +15,8 @@ import { learntFrom, type TradeId } from './crew';
 import { choicesAt, type Answer, type Choice, type ChoiceId, type StopId } from './stops';
 import type { GiftId, Offered, Turn } from './gifts';
 import { payOf, RULES, type Rules } from './rules';
-import type { MapDef } from './types';
+import { TWISTS } from './twists';
+import type { LastId, MapDef } from './types';
 
 /**
  * `setting-out`: the first coast is still to be chosen. `coast`: one is in play. `leaving`: it is kept
@@ -189,11 +190,19 @@ export const crewOf = (run: Books): TradeId[] => crewAt(run, run.accounts.length
 export const giftsOf = (run: Pick<Run, 'session'>): GiftId[] =>
   [...run.session.map.run!.gifts, ...run.session.gifts.map((g) => g.id as GiftId)];
 /** The ships a leg sees in its three nights, and the oil they would pay if every one came home clean. */
-export function tradeOf({ nights, water }: Pick<Leg, 'nights' | 'water'>, { payTimes }: Pick<Rules, 'payTimes'> = RULES): { ships: number; oil: number } {
+export function tradeOf({ nights, water, twist }: Pick<Leg, 'nights' | 'water' | 'twist'>, { payTimes }: Pick<Rules, 'payTimes'> = RULES): { ships: number; oil: number } {
   const all = nights.flatMap((n) => n.ships);
   const bonus = RUN.ease.ship + RUN.waters[water];
-  return { ships: sum(all, (c) => c.count), oil: sum(all, (c) => c.count * payOf(c.kind, { pay: RUN.pay, bonus, payTimes })) };
+  return { ships: sum(all, (c) => c.count), oil: sum(all, (c) => c.count * payOf(c.kind, { pay: RUN.pay, bonus, payTimes, ...(twist && TWISTS[twist].rules) })) };
 }
+/** What the harbour of a coast in quarantine pays on arrival; nothing anywhere else. */
+export const advanceOf = ({ twist }: Pick<Leg, 'twist'>): number => (twist && TWISTS[twist].advance) ?? 0;
+/** What any harbour pays on top for keeping a coast with a twist that could have been avoided. */
+export const bravePays = ({ twist, leg }: Pick<Leg, 'twist' | 'leg'>): number => (twist && TWISTS[twist].kept === undefined ? TWIST.pays[leg] ?? 0 : 0);
+/** And for keeping it at all. */
+export const keptPays = (at: Pick<Leg, 'twist' | 'leg'>): number => (at.twist && TWISTS[at.twist].kept) ?? (RUN.commission.kept[at.leg] ?? 0) + bravePays(at);
+/** The night that ends the watch, known from its first minute. */
+export const lastOf = ({ ways }: Pick<RunState, 'ways'>): LastId => ways.at(-1)![0]!.nights.at(-1)!.last!;
 export const totalOf = (c: Commission): number => c.kept + c.clean + c.lanterns;
 
 /** What the coasts left behind, and the answers given on the way, bring to a leg: oil to begin it with, and at an ordinary dawn. */
@@ -216,7 +225,7 @@ export function chartOf(run: Pick<RunState, 'ways' | 'path' | 'leg' | 'accounts'
   const { sends, dawns } = STOP.row;
   const offered = offeredAt(run, leg);
   return runCoast(
-    at, aboard, at.nights.map((_, i) => sent + (answer === 'row' && i < dawns ? sends : 0)),
+    at, aboard + advanceOf(at), at.nights.map((_, i) => sent + (answer === 'row' && i < dawns ? sends : 0)),
     {
       // The first leg's seed was drawn for this run alone, so it can draw the gifts as well, whichever way is taken.
       seed: run.ways[0]![0]!.seed, gifts: giftsAt(run, leg), ...(offered && { offered }), crew: crewAt(run, leg),
@@ -267,7 +276,7 @@ export function choicesOf(run: Run): Choice[] {
   const { aboard, sent } = brought(run, next);
   return choicesAt(stop, {
     aboard, sent, slept: run.answers.some((a) => a.choice === 'sleep'), letGo: letGo(run), last: next === run.ways.length - 1,
-    gifts: giftsAt(run, next), crew: crewAt(run, next), uncharted: legOf(run, next).water === 'uncharted', seed: run.seed * 31 + next * 104729,
+    gifts: giftsAt(run, next), crew: crewAt(run, next), uncharted: legOf(run, next).water === 'uncharted', unpaid: legOf(run, next).twist === 'quarantine', seed: run.seed * 31 + next * 104729,
     // What the run's very last dawn brings can no longer be spent.
     dawns: sum(run.ways.slice(next), (coasts) => coasts[0]!.nights.length) - 1,
   });
@@ -327,7 +336,7 @@ export function accountOf(run: Run): Account {
   const clean = sum(reports, (r) => r.home - r.scraped);
   const moving = !lastLeg(run) && s.phase !== 'lost';
   const commission: Commission = moving
-    ? { kept: RUN.commission.kept, clean: clean * RUN.commission.clean, lanterns: s.lives * RUN.commission.lantern }
+    ? { kept: keptPays(s.map.run!), clean: clean * RUN.commission.clean, lanterns: s.lives * RUN.commission.lantern }
     : { kept: 0, clean: 0, lanterns: 0 };
   // The run ends on its last dawn, before anything it brings could be spent. Only the ships have paid.
   const dawns = (of: (r: NightReport) => number): number =>
@@ -339,7 +348,7 @@ export function accountOf(run: Run): Account {
     nights: reports.length - (s.phase === 'lost' ? 1 : 0),
     home: sum(reports, (r) => r.home), clean, lost: sum(reports, (r) => r.lost), lanterns: s.lives,
     income: {
-      ships: sum(reports, (r) => r.earned), stipend: dawns((r) => r.stipend), fields: dawns((r) => r.harvest),
+      ships: sum(reports, (r) => r.earned), stipend: advanceOf(s.map.run!) + dawns((r) => r.stipend), fields: dawns((r) => r.harvest),
       sent: dawns((r) => r.sent), quay: dawns((r) => r.quay), commission: totalOf(commission),
     },
     commission,

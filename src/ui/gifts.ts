@@ -6,9 +6,11 @@ import { giftOf, GIFTS, type GiftId } from '../game/gifts';
 import { RUN_LEGS } from '../game/maps/run';
 import { dreaming, giftsOf } from '../game/run';
 import { STOPS } from '../game/stops';
+import { LASTS, TWISTS } from '../game/twists';
 import type { Session } from '../game/session';
 import { attr, button, differ, h, show, type Part } from './dom';
 import { icon, type IconName } from './dress';
+import { LAST_ICON, lastText } from './tonight';
 import { crewText, DERELICT, oathText, tomorrowText, tradesOf } from './words';
 
 type AnyGift = BoonId | GiftId;
@@ -101,7 +103,20 @@ function salvageOf({ rules, map, buildings }: Readonly<Session>): Peg[] {
   return found ? [{ id: `hull ${found}`, icon: 'hull', name: 'From the wreck', text: found }] : [];
 }
 
-/** Something that goes with a run: a gift, what the crew brings, or what was agreed at a stop. */
+/** What this coast brings of its own: the rule it changes, or the night that ends the watch. */
+function coastOwn({ map, nightIndex }: Readonly<Session>): Peg[] {
+  const { twist } = map.run!;
+  const last = map.nights.at(-1)!.last;
+  return [
+    ...(twist ? [{ id: `twist ${twist}`, icon: twist, name: TWISTS[twist].name, text: `On this coast. ${TWISTS[twist].text}` }] : []),
+    ...(last ? [{
+      id: `last ${last}`, icon: LAST_ICON[last], name: LASTS[last].name,
+      text: `${nightIndex === map.nights.length - 1 ? 'Tonight' : `On night ${map.nights.length}, the last of the watch`}. ${lastText(map)}`,
+    }] : []),
+  ];
+}
+
+/** Something that goes with a run: a gift, what the crew brings, what was agreed at a stop, or what waits on the coast. */
 interface Peg { readonly id: string; readonly icon: IconName; readonly name: string; readonly text: string }
 
 function pegsOf(s: Readonly<Session>, view: Readonly<View>): Peg[] {
@@ -112,6 +127,7 @@ function pegsOf(s: Readonly<Session>, view: Readonly<View>): Peg[] {
   const trades = crewText(crew, heldOn(s));
   const oath = oathText(s);
   return [
+    ...coastOwn(s),
     ...heldOn(s).map((id) => ({ id, icon: id, name: GIFTS[id].name, text: GIFTS[id].text })),
     ...(trades || dream ? [{
       id: `crew ${trades} ${dream}`, icon: 'crew' as const, name: 'Your crew',
@@ -122,8 +138,8 @@ function pegsOf(s: Readonly<Session>, view: Readonly<View>): Peg[] {
     ...(s.map.run.letGo ? [{ id: 'derelict', icon: 'derelict' as const, name: 'The derelict', text: DERELICT }] : []),
   ];
 }
-/** A gift before setting out and one on every coast, the crew, what was agreed at the stop before this coast, and the ship that was let go. */
-const PEGS = RUN_LEGS.length + 1 + 3;
+/** A gift before setting out and one on every coast, the crew, what was agreed at the stop before this coast, the ship that was let go, and what the coast brings of its own. */
+const PEGS = RUN_LEGS.length + 1 + 4;
 
 export interface Shelf extends Part {
   /** Take the room that every gift of a run would need, or only what those held do. False where there is never any. */

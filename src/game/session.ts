@@ -8,7 +8,7 @@ import { forecastNight, unchartedLanes, type Forecast } from './forecast';
 import { lineOfSight } from './geometry';
 import { inBeam, makeEmitters } from './light';
 import {
-  holdLight, lashLight, looseLight, makeNight, nightOver, releaseLight, resumeNight, saveNight, stepNight, type Fate, type Night, type SavedNight,
+  holdLight, knowHours, lashLight, looseLight, makeNight, nightOver, releaseLight, resumeNight, saveNight, stepNight, tollOf, type Fate, type Night, type SavedNight,
 } from './night';
 import { hash } from './rng';
 import type { Rules } from './rules';
@@ -35,6 +35,8 @@ export interface NightReport {
   readonly wrecks: readonly Vec2[];
   /** What became of the derelict, on a night when one sailed. */
   readonly derelict?: Fate;
+  /** And of the Great Ship. */
+  readonly liner?: Fate;
 }
 
 /** Everything needed to resume from the start of a day. Plain JSON. */
@@ -170,7 +172,7 @@ function setOut(map: MapDef, seed: number, from?: Snapshot): Session {
     def: nightDef(map, from?.seed ?? seed, from?.nightIndex ?? 0),
     oil: from?.oil ?? map.startOil, lives: from?.lives ?? map.lives,
     buildings: from ? structuredClone(from.buildings) as Building[] : buildings,
-    night: null, forecast: { lanes: [], trouble: 0, ships: 0, uncharted: [], unknown: 0 },
+    night: null, forecast: { lanes: [], trouble: 0, ships: 0, uncharted: [], unknown: 0, parts: [], liner: null },
     reports: [...(from?.reports ?? [])], wrecks: [...(from?.wrecks ?? [])],
     shoals, notice: shoalNotice(shoals, from?.nightIndex ?? 0),
     rules: rulesFor(map, from?.gifts ?? [], from?.nightIndex ?? 0), gifts: [...(from?.gifts ?? [])],
@@ -197,7 +199,7 @@ export function resumeSession(map: MapDef, saved: SavedSession): Session {
   const { phase, phaseT, clock, boons, marks, night, morning, ...now } = structuredClone(saved);
   const s = setOut(map, now.seed, now);
   Object.assign(s, { phase, phaseT, clock, boons, marks, dayStart: morning });
-  if (night) s.night = resumeNight(night, s.def, s.rules);
+  if (night) knowHours(s.world, s.night = resumeNight(night, s.def, s.rules), s.buildings);
   s.forecast = foretell(s, s.buildings);
   return s;
 }
@@ -376,6 +378,7 @@ export function lightLamps(s: Session): void {
   if (!canWork(s)) return;
   s.oil = fuel(s, s.buildings, s.oil);
   s.night = makeNight(s.buildings, s.def, { seed: s.seed + s.nightIndex * 7919, oil: s.oil, rules: s.rules });
+  knowHours(s.world, s.night, s.buildings);
   enter(s, 'dusk');
 }
 
@@ -449,7 +452,7 @@ export function step(s: Session, dt: number): void {
   if (s.phase === 'night' && s.night) {
     stepNight(s.world, s.night, s.buildings, dt);
     s.oil = s.night.oil;
-    if (s.night.lost >= s.lives) {
+    if (tollOf(s.night) >= s.lives) {
       closeNight(s, false);
       enter(s, 'lost');
     } else if (nightOver(s.night)) {
@@ -471,11 +474,11 @@ function closeNight(s: Session, dawn: boolean): NightReport {
     night: s.nightIndex, home: n.home, scraped: n.scraped, lost: n.lost, ...came,
     // He cannot take what is not there, and does not come back for it.
     quay: dawn && s.map.run?.pledge ? Math.max(-inStore, settle(s.map.run.pledge, s.reports, n)) || 0 : 0,
-    held: n.held, wrecks: n.wrecks, ...(n.derelict && { derelict: n.derelict }),
+    held: n.held, wrecks: n.wrecks, ...(n.derelict && { derelict: n.derelict }), ...(n.liner && { liner: n.liner }),
   };
   s.reports.push(report);
   s.wrecks.push(...n.wrecks);
-  s.lives = Math.max(0, s.lives - n.lost);
+  s.lives = Math.max(0, s.lives - tollOf(n));
   return report;
 }
 

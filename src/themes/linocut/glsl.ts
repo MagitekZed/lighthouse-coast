@@ -1,5 +1,5 @@
 import { WORLD_H, WORLD_W } from '../../game/tuning';
-import { HEAD, penFrag, PLATE } from '../../render/glsl';
+import { HEAD, penFrag, PLATE, TIDE } from '../../render/glsl';
 
 // How much of the night plate has been taken away at this pixel, by a beam or by the
 // sun. Shared by the chart and by every symbol on it.
@@ -26,13 +26,12 @@ uniform sampler2D uNoise;
 uniform sampler2D uType;   // r: lettering, g: clearing around it, b: how deep the land is cut
 uniform sampler2D uPeaks;  // high ground: rg which way each plane faces, b which ink it prints in
 uniform sampler2D uFlare;  // light arriving on high ground, by where it comes from: +x, -x, +y, -y
-uniform vec4 uTide;        // direction xy, speed, distance drifted
 uniform vec2 uAir;         // time, fog
 uniform float uPlan;       // 1 while the beams shown are only planned, by day
 uniform vec4 uPulseA;      // a shock through the water: x, y, radius, strength
 uniform vec4 uPulseB;
 uniform vec2 uPulseInk;    // 0 paper, 1 yellow, 2 red
-${SUN}
+${SUN}${TIDE}
 const vec2 WORLD = vec2(${WORLD_W}.0, ${WORLD_H}.0);
 
 float pxw;
@@ -44,8 +43,8 @@ float over(float d) { return clamp(d / pxw + 0.5, 0.0, 1.0); }
  * it to a different depth, so one drawing serves day, night and the inside of a beam.
  */
 const float R = 13.0;
-float waves(vec2 w) {
-  vec2 along = uTide.xy, across = vec2(-along.y, along.x);
+float waves(vec2 w, vec2 along) {
+  vec2 across = vec2(-along.y, along.x);
   vec2 q = vec2(dot(w, along) - uTide.w - uAir.x * 1.6, dot(w, across));
   q += (tex(uNoise, w / 1300.0).rg - 0.5) * vec2(56.0, 40.0);
   float best = 0.0;
@@ -142,10 +141,14 @@ void main() {
   }
   float swell = land > -40.0 ? tex(uNoise, w / 760.0 + vec2(uAir.x * 0.004, 0.0)).b - 0.5 : 0.0;
   // Far enough inland no wave can show.
-  float carved = land > -40.0 ? waves(w) : 0.0;
+  float front = ahead(w) + (nz.g - 0.5) * 90.0;
+  vec2 along = front < 0.0 ? uTide.xy : -uTide.xy;
+  float carved = land > -40.0 ? waves(w, along) : 0.0;
+  // The new tide comes in behind a row of breakers.
+  float race = max(0.0, 1.0 - (front < 0.0 ? -front / 130.0 : front / 26.0));
   float hgt = mix(carved + swell * 0.34, surf, shoreward);
   float pa = shock(w, uPulseA), pb = shock(w, uPulseB);
-  hgt += max(pa, pb) * 0.55;
+  hgt += max(max(pa, pb), race * 0.7) * 0.55;
   float soft = pxw / R * 0.9;
   float deep = smoothstep(26.0, 150.0, off + (nz.r - 0.5) * 60.0);
   float still = type.g;
@@ -170,10 +173,10 @@ void main() {
   float stir = (nz.g - 0.5) * 9.0;
   float ring1 = 1.0 - over(abs(off - 15.0 - stir * 0.6) + 1.0 - 2.5 * smoothstep(0.36, 0.52, tex(uNoise, w / 150.0 + 0.3).b));
   float ring2 = 1.0 - over(abs(off - 27.0 - stir) + 1.0 - 2.1 * smoothstep(0.46, 0.60, tex(uNoise, w / 170.0 + 0.6).r));
-  float patch_ = tex(uNoise, (w - uTide.xy * uTide.w * 0.6) / 1500.0 + 0.17).g;
+  float patch_ = tex(uNoise, (w - along * uTide.w * 0.6) / 1500.0 + 0.17).g;
   float near = 1.0 - smoothstep(42.0, 100.0, off + (nz.r - 0.5) * 46.0);
   float gather = smoothstep(0.52, 0.66, patch_);
-  float hs = carved + swell * 0.2 + max(pa, pb) * 0.55 + mask.a * 0.16 - 0.8 * (1.0 - smoothstep(28.0, 46.0, off));
+  float hs = carved + swell * 0.2 + max(max(pa, pb), race * 0.7) * 0.55 + mask.a * 0.16 - 0.8 * (1.0 - smoothstep(28.0, 46.0, off));
   // Crests are flat near their tops, so the edge is found from how fast the height really changes.
   float keen = clamp(fwidth(hs) * 0.75, 0.012, soft);
   float crest = smoothstep(-keen, keen, hs - mix(mix(1.12, 0.94, gather), 0.84, near)) * (1.0 - still) * (1.0 - shallow);
@@ -187,8 +190,10 @@ void main() {
   }
 
   if (byNight) {
-  float nCut = smoothstep(-soft, soft, hgt - mix(0.78, 0.90, deep) + trail * 0.42 - still);
+  // In the Great Storm more of every wave is cut, and the highest of them break.
+  float nCut = smoothstep(-soft, soft, hgt - mix(0.78, 0.90, deep) + uStorm * 0.17 + trail * 0.42 - still);
   vec3 nInk = mix(mix(hex(0x22505A), hex(0x14363F), deep), hex(0xB86F18), 0.5 * smoothstep(0.20, 0.23, trail) + 0.5 * smoothstep(0.46, 0.49, trail));
+  nInk = mix(nInk, hex(0x7FA9A6), uStorm * deep * smoothstep(-soft, soft, hgt - 1.0));
   nSea = mix(mix(hex(0x080C10), hex(0x0C181D), shallow), nInk, nCut);
   float wash = 1.0 - over(abs(slipped - 3.4) - 1.5 * smoothstep(0.30, 0.52, ns.r));
   nSea = mix(nSea, hex(0x6FA7A6), wash);
@@ -263,6 +268,13 @@ void main() {
     nCol = mix(nCol, tint, hit);
     dCol = mix(dCol, tint, hit * 0.9);
     lCol = mix(lCol, tint, hit * 0.8);
+  }
+
+  if (race > 0.0) {
+    float hit = smoothstep(-soft, soft, hgt - 0.80) * (1.0 - isLand) * smoothstep(0.05, 0.12, race) * (1.0 - type.g);
+    nCol = mix(nCol, hex(0xF1E6CA), hit);
+    dCol = mix(dCol, hex(0xF4E9CF), hit);
+    lCol = mix(lCol, hex(0xF4E9CF), hit * 0.8);
   }
 
   // ── Rays cut into the dark beside the beam ──

@@ -28,6 +28,15 @@ export const pentatonic = (step: number): number =>
 export const lampNote = (order: number, lane: number): number =>
   pentatonic(mod(order, 10)) + 12 * LANE_OCTAVE[mod(lane, LANE_OCTAVE.length)]!;
 
+/** A lamp that fails: its own note, and the two it falls to. Lit again, it climbs back the same way. */
+export function failNotes(order: number): readonly [own: number, below: number, last: number] {
+  const step = mod(order, 10);
+  return [pentatonic(step), pentatonic(step - 1), pentatonic(step - 2)];
+}
+
+/** The Great Ship: the chord of her horn, on F; and the same chord climbing, when she is home. */
+export const LINER = { horn: [41, 48, 53, 57], home: [53, 60, 65, 69, 72, 77] } as const;
+
 /** A held lamp: its note, a suspension above it, and the third that resolves it. */
 export function holdNotes(order: number): { note: number; sus: number; third: number } {
   const step = mod(order, 5);

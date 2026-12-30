@@ -161,6 +161,16 @@ export class Controller {
       if (this.exact) this.keep();
       this.audio.play('dusk');
     },
+    showPart: (part) => {
+      const { phase, def } = this.session;
+      // The strip is that of tonight with whatever is in hand built.
+      const { parts } = this.view.ghost?.forecast ?? this.session.forecast;
+      // In the Long Dark an hour is known by how many lamps still burn, however many more are built.
+      const at = part && def.last === 'dark' ? part - parts.length : part;
+      if (phase !== 'day' || parts.length === 0 || this.view.part === at) return;
+      this.view.part = at;
+      this.audio.play('tick');
+    },
     beginDay: () => {
       game.beginDay(this.session);
       this.view.speed = 1;
@@ -382,8 +392,10 @@ export class Controller {
 
   private tick(): void {
     const { run } = this;
+    const held = this.session.night?.hold?.emitter;
     if (run) stepRun(run, DT);
     else game.step(this.session, DT);
+    if (held !== undefined && !this.session.night?.hold) this.passOn(held);
     if (this.view.screen !== 'play') {
       // The title coast never sleeps: roll straight into another quiet night.
       if (this.session.phase !== 'night') {
@@ -678,7 +690,7 @@ export class Controller {
   }
 
   private clearDay(): void {
-    Object.assign(this.view, { tool: null, ghost: null, selected: null, hover: null, aiming: false });
+    Object.assign(this.view, { tool: null, ghost: null, selected: null, hover: null, aiming: false, part: null });
     this.press = null;
     this.placing = false;
     this.aimDirty = false;
@@ -743,7 +755,9 @@ export class Controller {
   private lampAt(p: Vec2): Building | null {
     const near = Math.max(GRAB.near, GRAB.finger / this.renderer.toScreen(p).scale);
     const b = this.buildingAt(p, Math.min(near, ...this.afloat().map((x) => Math.max(0, Math.hypot(x.x - p.x, x.y - p.y) - ABOARD))));
-    return b?.kind === 'lamp' ? b : null;
+    // One that has gone out is only a tower: the press is for whichever lamp can answer it.
+    const out = this.session.night?.emitters.some((e) => e.id === b?.id && !e.on);
+    return b?.kind === 'lamp' && !out ? b : null;
   }
 
   private onHandle(p: Vec2): Building | null {
@@ -921,6 +935,15 @@ export class Controller {
     // Over a tower the pointer takes that lamp; it does not send light to its foot.
     const best = p && !this.grabbed && !this.lampAt(p) ? pickLamp(s.world, s.night, p) : null;
     view.reach = e ? { emitter: e, clear: true } : best;
+  }
+
+  /** The lamp in hand has gone out. Whoever is still pressing meant the ship and not the lamp, so another takes it up if it can. */
+  private passOn(lamp: number): void {
+    const { session: s, view } = this;
+    if (this.press === null || s.phase !== 'night' || s.night?.emitters.find((e) => e.id === lamp)?.on !== false) return;
+    this.grabbed = null;
+    if (this.press === 'space') this.holdNext();
+    else if (view.pointer) game.hold(s, view.pointer);
   }
 
   private moved(p: Vec2): boolean {

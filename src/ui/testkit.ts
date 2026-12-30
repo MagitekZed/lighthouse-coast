@@ -24,6 +24,14 @@ class Fake {
   setAttribute(k: string, v: string): void { this.attrs.set(k, v); }
   getAttribute(k: string): string | null { return this.attrs.get(k) ?? null; }
   append(...all: (Fake | string)[]): void { this.children.push(...all); }
+  replaceChildren(...all: (Fake | string)[]): void {
+    const page = document as unknown as { activeElement: Fake | null };
+    // As in a browser, what is taken off the page loses focus.
+    if (page.activeElement && this.contains(page.activeElement) && page.activeElement !== this) page.activeElement = null;
+    this.children.splice(0, this.children.length, ...all);
+  }
+  contains(x: unknown): boolean { return x === this || this.children.some((c) => typeof c !== 'string' && c.contains(x)); }
+  focus(): void { (document as unknown as { activeElement: Fake | null }).activeElement = this; }
   addEventListener(type: string, f: (e: unknown) => void): void { (this.heard[type] ??= []).push(f); }
   matches(): boolean { return true; }
   blur(): void {}
@@ -38,7 +46,7 @@ export type { Fake };
 
 /** Stand it in for the browser's. `vi.unstubAllGlobals()` takes it away again. */
 export function fakePage(): void {
-  vi.stubGlobal('document', { createElement: (tag: string) => new Fake(tag), createElementNS: (_: string, tag: string) => new Fake(tag) });
+  vi.stubGlobal('document', { activeElement: null, createElement: (tag: string) => new Fake(tag), createElementNS: (_: string, tag: string) => new Fake(tag) });
   vi.stubGlobal('HTMLElement', Fake);
   vi.stubGlobal('ResizeObserver', class { observe(): void {} });
 }

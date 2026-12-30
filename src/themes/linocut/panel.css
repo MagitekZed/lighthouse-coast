@@ -81,6 +81,7 @@
 .lc-ui .title-block h1 { font-size: 27px; line-height: 1.05; }
 .lc-ui .title-block { padding-block: 6px 5px; }
 .lc-ui .title-block p { color: var(--danger); font-size: 16px; margin-top: 5px; }
+.lc-ui .title-block .news { font-size: 20px; margin: 0; }
 .lc-ui .stores { padding: 1px 2px 1px 8px; }
 .lc-ui .oil strong { font-size: 31px; }
 .lc-ui .lantern { width: 25px; height: 34px; }
@@ -116,6 +117,8 @@
 .lc-ui .dial .petal { fill: var(--cut); stroke: none; }
 .lc-ui .dial .petal-line { fill: #5aa0a0; stroke: none; }
 .lc-ui .dial .arrivals path { stroke: var(--face); stroke-width: 2.6; }
+/* The hours of a night that changes: where one ends, right across the rim. */
+.lc-ui .dial .hours path { stroke: var(--face); stroke-width: 8; }
 .lc-ui .dial .through { stroke: #cf3019; stroke-width: 6; opacity: 0.85; }
 .lc-ui .dial .lamp { stroke: var(--hot); stroke-width: 9; }
 .lc-ui .dial .hand path { fill: #ff4f2e; stroke: var(--face); stroke-width: 2.5; }
@@ -337,6 +340,7 @@
   .lc-ui .tonight .primary { font-size: 18px; min-height: 44px; padding: 4px 12px; }
   .lc-ui .title-block h1 { font-size: 22px; }
   .lc-ui .title-block p { font-size: 14px; margin-top: 3px; }
+  .lc-ui .title-block .news { font-size: 16px; margin: 0; }
   .lc-ui .oil strong { font-size: 26px; }
   .lc-ui .lantern { width: 20px; height: 28px; }
 }
@@ -366,6 +370,15 @@
   .lc-ui .books .takings dd { font-size: 17px; }
   .lc-ui .aboard strong { font-size: 40px; }
 }
+/* So that a full shelf still hangs beside the longest name. */
+@media (max-width: 380px) {
+  /* The dial stands beside the tools. */
+  .lc-ui .item { width: 58px; }
+  .lc-ui .item :is(.name, .cost) { font-size: 10px; }
+  .lc-ui .dial { width: 82px; height: 82px; }
+  .lc-ui .ships .icon { width: 23px; height: 23px; }
+  .lc-ui .title-block h1 { font-size: 20px; }
+}
 @media (max-height: 700px) and (min-height: 561px) and (min-width: 700px) {
   .lc-ui .menu .plain:not(.half) { border-top-color: transparent; }
 }
@@ -387,6 +400,7 @@
   .lc-ui .shelf { padding: 0; }
   .lc-ui .title-block h1 { font-size: 19px; }
   .lc-ui .title-block p { font-size: 12px; margin-top: 2px; }
+  .lc-ui .title-block .news { font-size: 12px; margin: 0; }
   .lc-ui .oil strong { font-size: 22px; }
   .lc-ui .hand-left { min-width: 84px; }
   .lc-ui .lantern { width: 17px; height: 23px; }

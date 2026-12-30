@@ -3,9 +3,10 @@ import type { View } from '../app/view';
 import type { GiftId } from '../game/gifts';
 import { hold, newSession, place, step, lightLamps, type Session } from '../game/session';
 import { at, coast, until } from '../game/testkit';
+import { makeShip } from '../game/ships';
 import { DT, FIX_TIME, GIFT, LENS, SHIP } from '../game/tuning';
 import type { SimEvent } from '../game/types';
-import { bearingsFrom, courseLine, Effects, handPose } from './sailing';
+import { bearingsFrom, besideMark, courseLine, Effects, handPose } from './sailing';
 
 const night = (gifts: readonly GiftId[], ...lamps: [col: number, facing: number][]): Session => {
   const s = newSession(coast({ run: { leg: 1, from: 'test', water: 'fair', seed: 5, gifts, crew: [], pledge: null } }));
@@ -51,6 +52,41 @@ describe('cross bearings', () => {
     const p = courseLine(s.world, { ship, x: ship.x, y: ship.y, heading: 0 });
     expect(ship.fix).toBeCloseTo(FIX_TIME * GIFT.crossFix, 1);
     expect(p.at(-2)! - ship.x).toBeCloseTo(SHIP[ship.kind].speed * ship.fix, 0);
+  });
+});
+
+describe('what becomes of the Great Ship', () => {
+  /** A night with her and a sloop on it, both just in or just lost. */
+  const told = (kind: 'liner' | 'sloop', type: 'home' | 'foundered', still = false): Effects => {
+    const s = night([], [10, 1.2]);
+    s.night!.ships = [makeShip(s.world, 7, kind, 0)];
+    const effects = new Effects({ home: 1, foundered: 1, greatHome: 4, greatLost: 5 }, { foundered: 'Lost', greatHome: 'In!', greatLost: 'Gone' });
+    effects.still = still;
+    effects.add([type === 'home' ? { type, ship: 7, x: 5, y: 6, pay: 50 } : { type, ship: 7, x: 5, y: 6 }], s.night);
+    return effects;
+  };
+
+  it('has marks, words and a time of its own', () => {
+    expect(told('liner', 'home').live[0]).toMatchObject({ type: 'greatHome', text: 'In!\n+50', x: 5, y: 6 });
+    expect(told('liner', 'foundered').live[0]).toMatchObject({ type: 'greatLost', text: 'Gone' });
+    expect(told('sloop', 'home').live[0]).toMatchObject({ type: 'home', text: '+50' });
+    expect(told('sloop', 'foundered').live[0]).toMatchObject({ type: 'foundered', text: 'Lost' });
+    const effects = told('liner', 'home');
+    effects.run(2);
+    expect(effects.live).toHaveLength(1);
+    expect(effects.progress(effects.live[0]!)).toBeCloseTo(0.5);
+  });
+
+  it('is told to a print with whether anything may move', () => {
+    expect(told('liner', 'home').live[0]!.still).toBe(false);
+    expect(told('liner', 'home', true).live[0]!.still).toBe(true);
+  });
+
+  it('is written over her mark, or under it where the panels or the end of the chart are in the way', () => {
+    // At y = 400 on a chart drawn half size whose top is 170 down the page.
+    const page = (y: number): { x: number; y: number; scale: number } => ({ x: 0, y: 170 + y / 2, scale: 0.5 });
+    expect(besideMark(page(400), 400, 60, 'Home!\n+50', 30)).toBeLessThan(170 + 200 - 30 - 30);
+    expect(besideMark(page(120), 120, 60, 'Home!\n+50', 30)).toBeGreaterThan(170 + 60 + 30 + 30);
   });
 });
 

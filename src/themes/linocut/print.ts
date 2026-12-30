@@ -12,7 +12,8 @@ import { Names } from '../../render/names';
 import { Pen } from '../../render/Pen';
 import type { PlannedLight } from '../../render/plan';
 import type { Bench, Marks, NoteStyle, Page, Print } from '../../render/print';
-import type { Effects } from '../../render/sailing';
+import { besideMark, isGreat, type Effect, type EffectKind, type Effects } from '../../render/sailing';
+import { stature } from '../../render/fit';
 import { BEAM_CORNER, FAINT, fan, Triangles } from '../../render/Triangles';
 import { drawFurniture, drawLettering, drawPeaks, lettering as cutLetters } from './chart';
 import * as day from './day';
@@ -21,7 +22,7 @@ import { GOUGE } from './gouge';
 import * as night from './night';
 import { HEX } from './palette';
 import { drawSurround, drawSwell, layChart, opening } from './surround';
-import { buoy, colza, feed, glow, harbour, HULL_LENGTH, jetty, lashing, lighthouse, mirror, TALLEST, track, wreck } from './symbols';
+import { buoy, CLOCK, clock, colza, DUE, due, feed, glow, harbour, HULL_LENGTH, jetty, lashing, lighthouse, mirror, TALLEST, track, wreck } from './symbols';
 
 /** How far light climbs the near side of a range, in world units. */
 const CLIMB = 190;
@@ -30,28 +31,38 @@ const program = (name: string, vertex: string, fragment: string): GlProgram =>
   GlProgram.from({ name: `linocut-${name}`, vertex, fragment, preferredFragmentPrecision: 'highp' });
 
 const MARKS: Marks = {
-  hulls: HULL_LENGTH, tallest: TALLEST, upright: true, effectLife: night.LIFE, effectWords: night.SHOUTS,
-  reach: day.reach, earshot: day.earshot, spot: day.spot, risen: day.risen, forecast: day.forecast, unseen: day.unseen, rehearse: day.rehearse,
+  hulls: HULL_LENGTH, tallest: TALLEST, upright: true, clockSize: CLOCK, dueSize: () => DUE, effectLife: night.LIFE, effectWords: night.SHOUTS,
+  reach: day.reach, earshot: day.earshot, spot: day.spot, risen: day.risen, forecast: day.forecast, unseen: day.unseen, due, rehearse: day.rehearse,
   turning: day.turning, pair: day.pair, horn: day.horn,
   brackets: day.brackets, handle: day.handle, refused: day.refused,
   track, jetty, field: colza, feed, glow, lighthouse, mirror, buoy, harbour,
-  lashing, minding: night.minding, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
+  clock, rain: night.rain, lashing, minding: night.minding, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
   hand: night.hand, wreck, effect: night.effect,
 };
 
+/** How large each word is cut. What the Great Ship does is the largest thing on the chart. */
+const BIG: Readonly<Partial<Record<EffectKind, number>>> = { home: 2.1, foundered: 2.6, greatHome: 3, greatLost: 3.4 };
+/** On a small chart there is less room for it. */
+const bigOf = ({ type }: Effect, scale: number): number => (BIG[type] ?? 1.9) * (scale < 0.5 && isGreat(type) ? 0.8 : 1);
 /** Above the ship it is about, or below where the panels along the top would hide it. */
 const cry = (y: number, off: number): number => (y - off < 90 ? y + off : y - off);
 
 const NOTES: NoteStyle = {
-  type: { fontFamily: GOUGE, padding: 10 }, halo: 8,
+  type: { fontFamily: GOUGE, padding: 10, align: 'center' }, halo: 8,
   size: (scale) => Math.max(16, 25 * scale),
   shareDay: [0xb92813, HEX.paper], shareNight: [HEX.nRed, HEX.nBlack], wide: 0.57, cross: 26,
   // Stamped down hard, held, then gone.
   shout: (e, t, p, clear) => ({
-    fill: e.type === 'home' ? HEX.nPaper : e.type === 'refloat' ? HEX.nYellow : HEX.nRed, halo: HEX.nBlack, alpha: Math.min(1, 6 * (1 - t)),
-    big: (e.type === 'home' ? 2.1 : e.type === 'foundered' ? 2.6 : 1.9) * (1 + 0.7 * Math.max(0, 1 - e.age / 0.16)),
-    y: cry(p.y, Math.max(70 * p.scale, clear) + 14 * p.scale * t),
+    fill: e.type === 'home' ? HEX.nPaper : e.type === 'refloat' || e.type === 'greatHome' ? HEX.nYellow : HEX.nRed, halo: HEX.nBlack, alpha: Math.min(1, 6 * (1 - t)),
+    big: bigOf(e, p.scale) * (1 + (e.still ? 0 : 0.7 * Math.max(0, 1 - e.age / 0.16))),
+    y: isGreat(e.type) ? besideMark(p, e.y, night.GREAT[e.type] * stature(p.scale, TALLEST), e.text, NOTES.size(p.scale) * bigOf(e, p.scale))
+      : cry(p.y, Math.max(70 * p.scale, clear) + 14 * p.scale * t),
   }),
+};
+
+/** What rings out through the waves: how far, and in which ink, as the shader counts them. */
+const RINGS: Readonly<Partial<Record<EffectKind, readonly [far: number, ink: number]>>> = {
+  home: [260, 0], refloat: [460, 1], foundered: [460, 2], greatHome: [760, 1], greatLost: [760, 2],
 };
 
 export function linocutPrint(bench: Bench): Print {
@@ -176,11 +187,14 @@ export function linocutPrint(bench: Bench): Print {
     const b = cuts.uniforms.uPulseB as Float32Array;
     const tint = cuts.uniforms.uPulseInk as Float32Array;
     a[3] = b[3] = 0;
-    const e = [...effects.live].reverse().find((x) => x.type === 'home' || x.type === 'refloat' || x.type === 'foundered');
+    const recent = [...effects.live].reverse();
+    const great = recent.find((x) => isGreat(x.type));
+    const e = great && !great.still ? great : recent.find((x) => x !== great && RINGS[x.type] !== undefined);
     if (e) {
       const t = effects.progress(e);
-      a.set([e.x, e.y, 40 + (e.type === 'home' ? 260 : 460) * (1 - (1 - t) ** 2), 1 - t]);
-      tint[0] = e.type === 'home' ? 0 : e.type === 'refloat' ? 1 : 2;
+      const [far, colour] = RINGS[e.type]!;
+      a.set([e.x, e.y, 40 + far * (1 - (1 - t) ** 2), 1 - t]);
+      tint[0] = colour;
     }
     const stuck = s.phase === 'night' && s.night?.ships.find((x) => x.state === 'aground');
     if (stuck) {
@@ -193,6 +207,7 @@ export function linocutPrint(bench: Bench): Print {
   return {
     ground: HEX.nBlack, fade: 3, marks: MARKS, notes: NOTES,
     get names() { return names.all; },
+    get rose() { return names.keepOff; },
     get rim() { return rim; },
     light, scene, wash, pen, top, remembering: [block, ink],
     fit: layChart,
@@ -236,7 +251,7 @@ export function linocutPrint(bench: Bench): Print {
     },
     finish(s, effects, { run, still }) {
       if (!page) return;
-      if (!still) roll += run * (Math.cos(s.def.currentDir) < -0.1 ? -7 : 7);
+      if (!still) roll += run * ((frame.uniforms.uTide as Float32Array)[0]! < -0.1 ? -7 : 7);
       shocks(s, effects);
       // The surround only changes with the window and the date; its sea keeps running.
       const nights = s.map.endless ? 8 : s.map.nights.length;

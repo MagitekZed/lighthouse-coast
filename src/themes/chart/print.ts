@@ -2,7 +2,8 @@
 // ink. A lamp does not glow, it cuts the night plate away.
 import { Container, GlProgram, Mesh, Shader } from 'pixi.js';
 import { beamAngles, isEmber, stops, visibility } from '../../render/beams';
-import { fitChart, phoneRest } from '../../render/fit';
+import { fitChart, phoneRest, stature } from '../../render/fit';
+import { besideMark, isGreat } from '../../render/sailing';
 import type { Field } from '../../render/field';
 import { PEN_VERT, QUAD_VERT } from '../../render/glsl';
 import { Layer } from '../../render/Layer';
@@ -16,31 +17,36 @@ import * as day from './day';
 import { BEAM_FRAG, BEAM_VERT, CHART_FRAG, PEN_FRAG } from './glsl';
 import * as night from './night';
 import { HEX } from './palette';
-import { buoy, colza, feed, harbour, HULL_LENGTH, jetty, lashing, lighthouse, mirror, TALLEST, track, wreck } from './symbols';
+import { buoy, CLOCK, clock, colza, due, dueSize, feed, harbour, HULL_LENGTH, jetty, lashing, lighthouse, mirror, TALLEST, track, wreck } from './symbols';
 
 const program = (name: string, vertex: string, fragment: string): GlProgram =>
   GlProgram.from({ name: `chart-${name}`, vertex, fragment, preferredFragmentPrecision: 'highp' });
 
 const MARKS: Marks = {
-  hulls: HULL_LENGTH, tallest: TALLEST, upright: false, effectLife: night.LIFE, effectWords: {},
-  reach: day.reach, earshot: day.earshot, spot: day.spot, risen: day.risen, forecast: day.forecast, unseen: day.unseen, rehearse: day.rehearse,
+  hulls: HULL_LENGTH, tallest: TALLEST, upright: false, clockSize: CLOCK, dueSize, effectLife: night.LIFE, effectWords: night.WORDS,
+  reach: day.reach, earshot: day.earshot, spot: day.spot, risen: day.risen, forecast: day.forecast, unseen: day.unseen, due, rehearse: day.rehearse,
   turning: day.turning, pair: day.pair, horn: day.horn,
   brackets: day.brackets, handle: day.handle, refused: day.refused,
   track, jetty, field: colza, feed, lighthouse, mirror, buoy, harbour,
   // The flare on a tower is light enough, by night as by day.
   glow: () => {},
-  lashing, minding: night.minding, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
+  clock, rain: night.rain, lashing, minding: night.minding, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
   hand: night.hand, wreck, effect: night.effect,
 };
 
 const NOTES: NoteStyle = {
-  type: { fontFamily: 'Alegreya Sans', fontWeight: '500' }, halo: 4,
+  type: { fontFamily: 'Alegreya Sans', fontWeight: '500', align: 'center' }, halo: 4,
   size: (scale) => Math.max(12.5, 17 * scale),
   shareDay: [HEX.danger, HEX.paper], shareNight: [HEX.nDanger, HEX.nDeep], wide: 0.56, cross: 13,
-  shout: (_e, t, p, clear) => ({
-    fill: HEX.nPaper, halo: HEX.nLand, alpha: Math.min(1, 3 * (1 - t)), big: 1,
-    y: p.y - Math.max(34 * p.scale, clear) - 16 * p.scale * t,
-  }),
+  shout: (e, t, p, clear) => {
+    const great = isGreat(e.type);
+    const k = stature(p.scale, TALLEST);
+    return {
+      fill: e.type === 'greatLost' ? HEX.nDanger : HEX.nPaper, halo: HEX.nLand, alpha: Math.min(1, 3 * (1 - t)), big: great ? 1.6 : 1,
+      y: great ? besideMark(p, e.y, e.type === 'greatHome' ? night.GREAT.greatHome * night.roseSize(k) : night.GREAT.greatLost * k, e.text, NOTES.size(p.scale) * 1.6)
+        : p.y - Math.max(34 * p.scale, clear) - 16 * p.scale * t,
+    };
+  },
 };
 
 export function chartPrint(bench: Bench): Print {
@@ -83,7 +89,7 @@ export function chartPrint(bench: Bench): Print {
 
   return {
     ground: HEX.nDeep, fade: 3.2, marks: MARKS, notes: NOTES,
-    get names() { return names.all; }, rim: 0,
+    get names() { return names.all; }, get rose() { return names.keepOff; }, rim: 0,
     light, scene, wash, pen, top: pen, remembering: [paper, ink],
     fit: (width, height) => fitChart(width, height, phoneRest(width, height, 0.5)),
     load(w, f) {

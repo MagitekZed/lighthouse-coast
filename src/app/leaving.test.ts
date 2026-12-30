@@ -34,6 +34,8 @@ describe('the count on leaving a coast', () => {
 
   it('leaves out what brought in nothing', () => {
     expect(incomeOf(account({})).map(([k]) => k)).toEqual(['Paid by ships', 'Fields here', 'Harbour stipend']);
+    // In quarantine what the harbour paid was no stipend.
+    expect(incomeOf(account({}), true).map(([k]) => k)).toEqual(['Paid by ships', 'Fields here', 'Paid on arrival']);
     // The man on the quay may have taken more than he gave.
     const a = account({});
     expect(incomeOf({ ...a, income: { ...a.income, quay: -16 } }).at(-1)).toEqual(['The man on the quay', -16]);

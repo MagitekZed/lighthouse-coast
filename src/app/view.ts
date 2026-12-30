@@ -3,7 +3,7 @@
 import type { BuildKind, Building, Cell, MapDef, SimEvent, Vec2 } from '../game/types';
 import { cellsOf, offSquare } from '../game/world';
 import type { Quote } from '../game/build';
-import type { Forecast } from '../game/forecast';
+import type { Forecast, Part } from '../game/forecast';
 import type { Reach } from '../game/night';
 import { DAWN_READY, type Badges, type Marks, type Session } from '../game/session';
 import type { Run } from '../game/run';
@@ -53,6 +53,8 @@ export interface View {
   hover: number | null;
   /** Dragging a placed lamp's or mirror's aim handle. */
   aiming: boolean;
+  /** By day, on a night that changes part-way: which part of it the chart is showing; null for the whole night, and less than nothing to count from its end. Ask `partIndex`. */
+  part?: number | null;
   /** Pointer in world units, or null when off the chart. */
   pointer: Vec2 | null;
   /** Night: the lamp that would answer a press at the pointer. */
@@ -80,6 +82,16 @@ export interface View {
   reading?: Paper | null;
   /** The browser refused the last save, so a run or a challenge lasts only as long as the page is open. */
   unsaved: boolean;
+}
+
+/** Which part of tonight the chart shows, of this forecast; null for the whole night. A lamp more or less may leave more parts or fewer than there were. */
+export function partIndex({ parts }: Forecast, { part }: Readonly<View>): number | null {
+  if (typeof part !== 'number' || parts.length === 0) return null;
+  return Math.max(0, Math.min(parts.length - 1, part < 0 ? parts.length + part : part));
+}
+export function shownPart(f: Forecast, view: Readonly<View>): Part | null {
+  const i = partIndex(f, view);
+  return i === null ? null : f.parts[i]!;
 }
 
 /** The run the coast on screen belongs to, if it does. */
@@ -150,6 +162,8 @@ export interface Actions {
   /** Set which way round a lamp turns. */
   setCounter(id: number, counter: boolean): void;
   lightLamps(): void;
+  /** Show one part of a night that changes, or all of it. */
+  showPart(part: number | null): void;
   /** Let go of the lamp in hand and leave it tied where it points. */
   lash(): void;
   beginDay(): void;

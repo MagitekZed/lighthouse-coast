@@ -4,11 +4,11 @@ import { clockBearing } from '../game/light';
 import { CAMPAIGN } from '../game/maps';
 import { newSession, place, quoteAt, setCounter, setFacing, setLens, step, type Session } from '../game/session';
 import { at, coast } from '../game/testkit';
-import { BUOY_RADIUS, CELL, COLS, DT, GIFT, LENS, MIRROR, PERIOD, ROWS, TAU, WORLD_H, WORLD_W } from '../game/tuning';
+import { BUOY_RADIUS, CELL, COLS, DT, GIFT, LAST, LENS, MIRROR, PERIOD, ROWS, TAU, TWIST, WORLD_H, WORLD_W } from '../game/tuning';
 import type { BuildKind } from '../game/types';
 import { worksAt } from '../game/world';
 import { callAt, onSheet } from './lay';
-import { buildSpots, planInHand, ReachCache, rehearsal, type PlannedLight } from './plan';
+import { buildSpots, hourShown, planInHand, ReachCache, rehearsal, type PlannedLight } from './plan';
 
 const aboard = (...gifts: GiftId[]): Session => newSession(coast({ run: { leg: 1, from: 'test', water: 'fair', seed: 5, gifts, crew: [], pledge: null } }));
 const looking = (over: Partial<View> = {}): View => ({
@@ -106,6 +106,42 @@ describe('the light in hand', () => {
     };
     expect(woken('bells')).toMatchObject({ kind: 'buoy', woken: BUOY_RADIUS * GIFT.wokenReach });
     expect(woken('lash')).toMatchObject({ kind: 'buoy', woken: 0 });
+  });
+});
+
+describe('one part of a night that changes', () => {
+  const dark = (last: 'dark' | 'storm', ...cols: number[]): Session => {
+    const map = coast({});
+    const s = newSession({ ...map, startOil: 9999, nights: map.nights.map((n) => ({ ...n, last })) });
+    for (const col of cols) place(s, 'lamp', at(col, 5), 1);
+    return s;
+  };
+
+  it('is asked for by nobody unless a part is chosen', () => {
+    const s = dark('dark', 10, 20);
+    expect(s.forecast.parts.length).toBeGreaterThan(1);
+    expect(hourShown(s, looking())).toBeNull();
+    expect(rehearsal(s, looking())).toHaveLength(2);
+  });
+
+  it('shows no light from a lamp that is out in it', () => {
+    const s = dark('dark', 10, 20);
+    const part = s.forecast.parts.length - 1;
+    const [out] = [...s.forecast.parts[part]!.hour.failing.keys()];
+    const other = s.buildings.find((b) => b.id !== out)!;
+    expect(rehearsal(s, looking({ part })).map((r) => r.x)).toEqual([other.x]);
+    expect(planInHand(s, looking({ part, selected: out! }), new ReachCache())).toBeNull();
+    expect(light(s, looking({ part, selected: other.id })).range).toBe(RANGE);
+    expect(light(s, looking({ part: 0, selected: out! })).range).toBe(RANGE);
+  });
+
+  it('shows a lamp that burns low in it, and one in the storm, at no more than its reach then', () => {
+    const only = dark('dark', 10);
+    const low = only.forecast.parts.findIndex((p) => p.hour.failing.size > 0);
+    expect(light(only, looking({ part: low, selected: only.buildings[0]!.id })).range).toBeCloseTo(RANGE * TWIST.badOil.low);
+    expect(rehearsal(only, looking({ part: low }))[0]!.far).toBeLessThan(rehearsal(only, looking({ part: 0 }))[0]!.far);
+    const storm = dark('storm', 10);
+    expect(light(storm, looking({ part: 1, selected: storm.buildings[0]!.id })).range).toBeCloseTo(RANGE * LAST.storm.reach);
   });
 });
 

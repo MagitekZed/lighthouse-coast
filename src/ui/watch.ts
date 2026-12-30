@@ -4,12 +4,13 @@ import { crewOf, giftsOf, purseOf, type Run } from '../game/run';
 import type { GiftId } from '../game/gifts';
 import type { TradeId } from '../game/crew';
 import { CAMPAIGN } from '../game/maps';
+import { LASTS } from '../game/twists';
 import { attr, button, differ, h, show, sureButton, text, type Part } from './dom';
 import { icon, lantern } from './dress';
 import { crewList, giftList } from './gifts';
 import { landing } from './notes';
 import { marked, way, type Way } from './route';
-import { coastText, plural, RUN_TERMS, WATER_NAME, watchText } from './words';
+import { coastText, lastName, plural, RUN_TERMS, watchText, waterAndTwist } from './words';
 
 export function createWatch(actions: Actions): Part {
   const terms = h('ul', { class: 'terms' }, ...RUN_TERMS.map((t) => h('li', {}, t.icon === 'lantern' ? lantern() : icon(t.icon), h('span', {}, h('strong', {}, t.name), h('span', {}, t.means)))));
@@ -102,9 +103,11 @@ export function createLandfall(): Part {
       const now = landing(s, view);
       shown(String(now));
       if (!now) return;
-      setLeg(`${coastText(s.map.run!.leg)}, ${WATER_NAME[s.map.run!.water].toLowerCase()}`);
+      const { last } = s.map.nights.at(-1)!;
+      setLeg(`${coastText(s.map.run!.leg)}, ${waterAndTwist(s.map.run!).toLowerCase()}`);
       setName(s.map.name);
-      setBlurb(s.map.blurb);
+      // The last coast is remembered for its last night.
+      setBlurb(last ? `It ends with ${lastName(last)}. ${LASTS[last].saying}` : s.map.blurb);
     },
   };
 }

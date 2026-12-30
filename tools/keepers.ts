@@ -1,11 +1,12 @@
 // Who keeps the coasts of a run: how each of them plants, builds and watches, and what each prefers
 // when a gift is held out, a road forks or a stop asks its question.
-import type { Building, ShipKind, WaterId } from '../src/game/types';
+import type { Building, ShipKind, TwistId, WaterId } from '../src/game/types';
 import { harvest } from '../src/game/build';
 import type { TradeId } from '../src/game/crew';
 import { rulesFor, type GiftId } from '../src/game/gifts';
-import { RUN_LEGS } from '../src/game/maps/run';
-import { aheadOf, chartOf, choicesOf, giftsOf, isSeen, legOf, sentBy, totalOf, type Run } from '../src/game/run';
+import { RUN_LEGS, type Leg } from '../src/game/maps/run';
+import { tollOf } from '../src/game/night';
+import { advanceOf, aheadOf, bravePays, chartOf, choicesOf, giftsOf, isSeen, keptPays, legOf, sentBy, totalOf, type Run } from '../src/game/run';
 import { payOf } from '../src/game/rules';
 import { lightLamps, newSession, quoteAt, type NightReport, type Session } from '../src/game/session';
 import { settle, type Choice, type ChoiceId, type StopId } from '../src/game/stops';
@@ -74,6 +75,7 @@ export interface Watch {
   readonly woke: number;
   readonly dusk: number;
   readonly ships: number;
+  /** Lanterns put out. */
   readonly lost: number;
   /** Ships that touched bottom, lost or not. */
   readonly touched: number;
@@ -81,6 +83,8 @@ export interface Watch {
   readonly seconds: number;
   /** What became of the derelict, if one sailed. */
   readonly derelict: NightReport['derelict'];
+  /** And of the Great Ship. */
+  readonly liner: NightReport['liner'];
 }
 export interface Habits {
   readonly thrift: number;
@@ -114,8 +118,9 @@ export function keepNight(s: Session, keeper: Keeper, r: () => number, { thrift,
     hand?.act(s);
     tick();
   }
-  const { lost, scraped, held, derelict } = s.reports.at(-1)!;
-  return { woke, dusk, ships, lost, touched: lost + scraped, held, seconds: s.night!.t, derelict };
+  const report = s.reports.at(-1)!;
+  const { lost, scraped, held, derelict, liner } = report;
+  return { woke, dusk, ships, lost: tollOf(report), touched: lost + scraped, held, seconds: s.night!.t, derelict, liner };
 }
 
 // ── Gifts ────────────────────────────────────────────────────────────────────
@@ -174,6 +179,10 @@ const PRIOR = { ships: 12, touched: 0.3 };
 const DREAD: Readonly<Record<Good, number>> = { builder: 15, hands: 11, grower: 13 };
 
 const LEGS = RUN_LEGS.length;
+/** What each would give on the third leg to have a coast without this. What quarantine costs is reckoned instead. */
+const TWISTED: Readonly<Record<Good, Readonly<Record<TwistId, number>>>> = {
+  builder: { badOil: 20, smoke: 14, green: 15, quarantine: 0 }, hands: { badOil: 20, smoke: 10, green: 14, quarantine: 0 }, grower: { badOil: 20, smoke: 13, green: 13, quarantine: 0 },
+};
 /** How much worse the same trouble is on each leg than on the third. */
 const HEAVY = [0.5, 0.8, 1, 1.3] as const;
 /**
@@ -310,10 +319,14 @@ function suits(s: Session, keeper: Good): number {
 }
 
 /** What the kind of water alone makes of a coast on this leg: what its ships would bring on top, and what it is feared for. All those of a leg see as many ships. */
-function lures(run: Run, keeper: Good, water: WaterId, leg: number): number {
+function lures(run: Run, keeper: Good, at: Pick<Leg, 'water' | 'twist' | 'leg'>): number {
+  const { water, twist, leg } = at;
   const ships = sum(RUN_LEGS[leg]![0]!.nights.flatMap((n) => n.ships));
+  const heavy = HEAVY[leg]! * (1 + wantOf(run));
+  // Without pay there is only what is paid at the end; and a purse that is nearly empty cannot wait for that.
+  if (twist === 'quarantine') return keptPays({ twist, leg }) + advanceOf({ twist }) - (RUN.commission.kept[leg] ?? 0) - RUN.stipend * 3 - payOf('sloop', { pay: RUN.pay, bonus: 0, payTimes: 1 }) * ships * (1 + wantOf(run)) - SHY[keeper][water] * heavy;
   const [pay, fear] = giftsOf(run).includes('siren') ? [GIFT.siren.pay, SIREN] : [1, 1];
-  return RUN.waters[water] * pay * ships * (1 - likelyTouched(run)) - SHY[keeper][water] * fear * HEAVY[leg]! * (1 + wantOf(run));
+  return RUN.waters[water] * pay * ships * (1 - likelyTouched(run)) - (SHY[keeper][water] * fear + (twist ? TWISTED[keeper][twist] : 0)) * heavy + bravePays(at);
 }
 /** The better of the ways on from a coast, by the kind of water; and if the pilot has marked the map, by the coasts as well. */
 function onward(there: Run, keeper: Good, leg: number): number {
@@ -321,7 +334,9 @@ function onward(there: Run, keeper: Good, leg: number): number {
   if (roads.length === 0) return 0;
   return Math.max(...roads.map(({ to }) => {
     const known = isSeen(there, leg + 1, to) ? suits(newSession(chartOf({ ...there, path: [...there.path, to], leg: leg + 1 })), keeper) : 0;
-    return lures(there, keeper, there.ways[leg + 1]![to]!.water, leg + 1) + known;
+    // Whether it has a twist is only told once it can be seen.
+    const { twist, ...plain } = there.ways[leg + 1]![to]!;
+    return lures(there, keeper, isSeen(there, leg + 1, to) ? { ...plain, ...(twist && { twist }) } : plain) + known;
   }));
 }
 
@@ -341,11 +356,12 @@ export function pickRoad(run: Run, keeper: Keeper, road: Road | undefined, by: {
   if (road === 'first' || road === 'second') return Math.min(ahead.length - 1, road === 'first' ? 0 : 1);
   if (road !== undefined && road !== 'chance') return towards(run, road, chance);
   if (road === 'chance' || !isGood(keeper)) return Math.floor(chance * ahead.length);
-  const worth = ahead.map(({ leg: { leg, water }, to, stop }) => {
+  const worth = ahead.map(({ leg: place, to, stop }) => {
+    const { leg } = place;
     // The run as it would stand there: enough of one to read its chart and its stop.
     const there: Run = { ...run, path: [...run.path, to], calls: stop ? [...run.calls, stop] : [], stage: stop ? 'stop' : run.stage };
     return (stop ? UNTOLD[stop] ?? reckon(there, keeper)[0]!.worth : 0) + suits(newSession(chartOf({ ...there, leg })), keeper)
-      + lures(run, keeper, water, leg) + GLANCE * onward(there, keeper, leg) + WHIM * by.r();
+      + lures(run, keeper, place) + GLANCE * onward(there, keeper, leg) + WHIM * by.r();
   });
   return worth.indexOf(Math.max(...worth));
 }

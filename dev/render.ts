@@ -7,19 +7,25 @@
 //   lc.renderer.quality.hold(3)  print at one grade, 0 finest to 4; null lets go
 //   lc.coast('haar', 3, 'down')  a coast of a run, as it lies on that leg turned that way; ?coast=haar,3,down starts at it.
 //                                Then its water, if it is not fair, and gifts, if any: ?coast=haar,4,down,rough,horn,siren. On the last leg a derelict sails too
+//                                A twist or the last night of the watch may be named there too: ?coast=haar,3,down,badOil
+//   lc.twist('badOil', 'haar')  that twist on a coast of the third leg; lc.last('storm')  a last coast on that last morning
+//   lc.part(1)              by day, show only that part of a night that changes; no argument for all of it
+//   lc.hour(1)              sail on until that part of the night begins
+//   lc.her('home')          the Great Ship at the very end of her way in; lc.her('lost') on the rocks, with no time left
 //   lc.morning('haar', 3)   a coast of the campaign on the morning of that night, with its uncharted water
 //   await lc.wear('chart')  change the print; ?print=chart starts in it
 import { PixiRenderer } from '../src/render/PixiRenderer';
 import type { View } from '../src/app/view';
-import { COLS, DAWN_TIME, DT, DUSK_TIME, ROWS, RUN } from '../src/game/tuning';
+import { COLS, DAWN_TIME, DT, DUSK_TIME, FOUNDER, ROWS } from '../src/game/tuning';
 import { hold, lash, lightLamps, newSession, place, quoteAt, rehearse, release, setCounter, setFacing, setLens, step, type Session } from '../src/game/session';
 import type { GiftId } from '../src/game/gifts';
 import { pickLamp } from '../src/game/night';
 import { CAMPAIGN, LONG_WATCH } from '../src/game/maps/index';
-import { drawLeg, planOf, RUN_LEGS, runCoast, withDerelict } from '../src/game/maps/run';
+import { asLast, drawLeg, planOf, RUN_LEGS, runCoast, withDerelict } from '../src/game/maps/run';
 import { rng } from '../src/game/rng';
-import type { BuildKind, Flip, LensKind, MapDef, Vec2, WaterId, Weather } from '../src/game/types';
-import { worksAt } from '../src/game/world';
+import { LAST_IDS, TWIST_IDS } from '../src/game/twists';
+import type { BuildKind, Flip, LastId, LensKind, MapDef, Ship, TwistId, Vec2, WaterId, Weather } from '../src/game/types';
+import { laneAt, worksAt } from '../src/game/world';
 import { wearing } from './wearing';
 
 const coast: MapDef = {
@@ -85,7 +91,7 @@ const put = (kind: BuildKind, col: number, row: number, facing = 0, lens: LensKi
 /** `gifts`: as on a later coast of a run, which arrives with them. */
 function fresh(built = true, weather = 0, map: MapDef = coast, gifts: readonly GiftId[] = []): void {
   s = newSession({ ...map, nights: map.nights.slice(weather), ...(gifts.length > 0 && { run: { leg: 1, from: map.id, water: 'fair' as const, seed: 1, crew: [], pledge: null, ...map.run, gifts } }) });
-  Object.assign(view, { tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null, reach: null, paused: false });
+  Object.assign(view, { part: null, tool: null, ghost: null, selected: null, hover: null, aiming: false, pointer: null, reach: null, paused: false });
   if (!built) return;
   put('lamp', 8, 5, 1.2);
   put('lamp', 20, 6, 2.4, 'long');
@@ -243,14 +249,17 @@ for (const map of [...CAMPAIGN, LONG_WATCH]) {
   states[map.id] = () => fresh(false, Math.max(0, Math.min(2, map.nights.length - 1)), { ...map, opensAtNight: false });
 }
 
+type More = WaterId | GiftId | TwistId | LastId;
 /** A coast of a run on the last morning there, with a few lighthouses that would do it some good. */
-function coastOf(id: string, no: number, flip: Flip = 'plain', ...more: (WaterId | GiftId)[]): void {
-  const isWater = (x: WaterId | GiftId): x is WaterId => x in RUN.waters;
-  const water = more.find(isWater) ?? 'fair';
-  const gifts = more.filter((x): x is GiftId => !isWater(x));
+function coastOf(id: string, no: number, flip: Flip = 'plain', ...more: More[]): void {
+  const water = (['fair', 'rough', 'uncharted'] as const).find((x) => more.includes(x)) ?? 'fair';
+  const twist = TWIST_IDS.find((x) => more.includes(x));
+  const ending = LAST_IDS.find((x) => more.includes(x));
+  const gifts = more.filter((x): x is GiftId => ![water, twist, ending].includes(x as WaterId));
   const leg = no - 1;
   const plan = planOf({ coast: id, leg });
-  const drawn = drawLeg(plan, leg, water, rng(1), flip);
+  const plain = { ...drawLeg(plan, leg, water, rng(1), flip), ...(twist && { twist }) };
+  const drawn = ending ? asLast(plain, ending) : plain;
   const last = leg === RUN_LEGS.length - 1;
   fresh(false, plan.nights.length - 1, runCoast(last ? withDerelict(drawn) : drawn, 200, [], { seed: 1, gifts, crew: [], pledge: null, ...(last && { letGo: true as const }) }), gifts);
   if (s.rules.fieldLights) for (const k of [...s.world.meadowCells].slice(0, 3)) put('field', k % COLS, Math.floor(k / COLS));
@@ -281,7 +290,30 @@ const lc = {
     frame(s.phase === 'day' ? 40 : 2);
     return `${name}: ${s.phase} ${s.phaseT.toFixed(1)}`;
   },
-  coast(id: string, no: number, flip?: Flip, ...more: (WaterId | GiftId)[]): void { coastOf(id, no, flip, ...more); frame(40); },
+  coast(id: string, no: number, flip?: Flip, ...more: More[]): void { coastOf(id, no, flip, ...more); frame(40); },
+  twist(id: TwistId, on = 'haar', flip?: Flip, ...more: More[]): void { coastOf(on, 3, flip, id, ...more); frame(40); },
+  last(id: LastId, on = RUN_LEGS.at(-1)![0]!.chart.id, flip?: Flip, ...more: More[]): void { coastOf(on, RUN_LEGS.length, flip, id, ...more); frame(40); },
+  part(i?: number): void { view.part = i ?? null; frame(60); },
+  hour(i: number): void {
+    if (s.phase === 'day') toNight(1);
+    until(() => s.night!.hour >= i || s.phase !== 'night');
+  },
+  her(how: 'home' | 'lost', on?: string, flip?: Flip): void {
+    this.last('ship', on, flip);
+    toNight(1);
+    const her = (): Ship | undefined => s.night!.ships.find((x) => x.kind === 'liner');
+    until(() => her() !== undefined);
+    const ship = her()!;
+    const lane = s.world.lanes[ship.lane]!;
+    if (how === 'home') Object.assign(ship, { s: lane.length - 40, offX: 0, offY: 0, fix: 9 });
+    else {
+      const { x, y } = laneAt(lane, lane.length * 0.55);
+      Object.assign(ship, { state: 'aground', x, y, px: x, py: y, groundT: FOUNDER - 0.1, refloatT: 0 });
+    }
+    s.night!.emitters.forEach((e) => { if (how === 'lost') e.on = false; });
+    until(() => s.night!.liner !== undefined || s.phase !== 'night', 20);
+  },
+  ghost, put, toNight, until,
   /** Magnify around a world point; no arguments to go back. */
   look(x?: number, y = 0, scale = 3): void {
     const app = document.querySelector<HTMLElement>('#app')!;
@@ -331,6 +363,6 @@ window.lc = lc;
 const t1 = performance.now();
 const asked = new URLSearchParams(location.search);
 const [id, no, flip, ...more] = (asked.get('coast') ?? '').split(',');
-if (id) lc.coast(id, Number(no), flip as Flip | undefined, ...more as (WaterId | GiftId)[]); else lc.go('day');
+if (id) lc.coast(id, Number(no), flip as Flip | undefined, ...more as More[]); else lc.go('day');
 if (asked.has('night')) { toNight(Number(asked.get('night'))); frame(2); }
 console.log(`init ${Math.round(t1 - t0)} ms, first state ${Math.round(performance.now() - t1)} ms, page ${Math.round(performance.now())} ms`);

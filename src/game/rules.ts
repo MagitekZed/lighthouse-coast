@@ -86,6 +86,12 @@ export interface Rules {
   readonly payTimes: number;
   /** How much harder the water runs. */
   readonly current: number;
+
+  // What the twists of a run change: see twists.ts.
+  /** The lighthouse that overlooks the most water goes out for a part of each night. */
+  readonly badOil: boolean;
+  /** How far a lamp reaches that nobody holds, as a share. */
+  readonly turningReach: number;
 }
 
 /** The game as the campaign plays it. */
@@ -94,7 +100,7 @@ export const RULES: Rules = {
   field: { yields: FIELD_YIELD, neighbour: FIELD_NEIGHBOUR, full: Infinity, beyond: 0, sells: true },
   scraped: 0.5, firstLens: false, firstBuoy: false, mirrorTrack: true, crossFix: 1, pairReach: 1, counterTurn: false, heldReach: 1, lash: false, freeHold: 0,
   mirrorReach: 1, chain: false, afterglow: 0, wakes: 0, lampReach: 1, uncharted: 'none', greatLight: false, mostBuoys: MAX_BUOYS,
-  fieldLights: false, linger: 0, horn: 0, payTimes: 1, current: 1,
+  fieldLights: false, linger: 0, horn: 0, payTimes: 1, current: 1, badOil: false, turningReach: 1,
 };
 
 /** What a ship pays that comes home without a scrape. A derelict has nobody aboard to pay anything. */

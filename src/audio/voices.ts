@@ -4,8 +4,8 @@ import type { Tone } from './phrases';
 import { hz } from './theory';
 
 /** Struck glass: a sine whose bright FM edge dies long before the tone does. */
-export function glass(g: Graph, t: number, note: number, pan: number, level: number, bright = false): void {
-  const v = g.voice('effects', pan, t);
+export function glass(g: Graph, t: number, note: number, pan: number, level: number, bright = false, matters = false): void {
+  const v = g.voice('effects', pan, t, matters);
   if (!v) return;
   g.air.add(note, t, 3.4);
   const f = hz(note);
@@ -65,6 +65,49 @@ export function harbourHorn(g: Graph, t: number, pan: number): void {
   v.finish(t + 3);
 }
 
+/** The Great Ship's own horn: four notes from one deep throat, slow to open and slow to close. Lower and rounder than a ship aground. */
+export function linerHorn(g: Graph, t: number, pan: number, notes: readonly number[], level: number): void {
+  const v = g.voice('effects', pan, t, true);
+  if (!v) return;
+  const amp = v.gain(0);
+  amp.gain.setValueAtTime(0, t);
+  amp.gain.linearRampToValueAtTime(level, t + 0.6);
+  amp.gain.setTargetAtTime(level * 0.75, t + 0.6, 0.6);
+  amp.gain.setTargetAtTime(0, t + 2.2, 0.36);
+  const tone = v.filter('lowpass', 140, 0.4, amp);
+  tone.frequency.setTargetAtTime(460, t, 0.4);
+  tone.frequency.setTargetAtTime(170, t + 2.1, 0.3);
+  notes.forEach((n, i) => {
+    g.air.add(n, t, 3.2);
+    const part = v.gain([0.6, 0.45, 0.4, 0.25][i] ?? 0.2, tone);
+    for (const cents of [-3, 3]) v.osc(i < 2 ? 'sawtooth' : 'triangle', hz(n), part).detune.value = cents;
+  });
+  v.finish(t + 4.4);
+}
+
+/** One great wave under everything: it gathers, breaks and draws back. */
+export function surge(g: Graph, t: number, level: number): void {
+  const v = g.voice('effects', 0, t, true);
+  if (!v) return;
+  const length = 5.6;
+  const rise = (peak: number, curve: Float32Array<ArrayBuffer>): GainNode => {
+    const env = v.gain(0, v.gain(peak));
+    env.gain.setValueCurveAtTime(curve, t, length);
+    return env;
+  };
+  const water = v.filter('lowpass', 130, 0.5, rise(level, LATE));
+  water.frequency.setValueAtTime(130, t);
+  water.frequency.exponentialRampToValueAtTime(900, t + length * 0.6);
+  water.frequency.exponentialRampToValueAtTime(200, t + length);
+  v.hiss(water);
+  // The first note of the mode, felt more than heard.
+  for (const [note, part] of [[38, 0.3], [50, 0.12]] as const) {
+    g.air.add(note, t, length);
+    v.osc('sine', hz(note), rise(level * part, SLOW));
+  }
+  v.finish(t + length + 0.05);
+}
+
 function bell(
   g: Graph, bus: Bus, t: number, pan: number, note: number, level: number, matters: boolean,
   partials: readonly (readonly [ratio: number, amp: number, decay: number])[],
@@ -77,8 +120,8 @@ function bell(
   v.finish(t + Math.max(...partials.map((p) => p[2])) + 0.05);
 }
 
-export const knell = (g: Graph, t: number, pan: number): void =>
-  bell(g, 'knell', t, pan, 50, 0.17, true, [[0.5, 0.5, 8], [1, 1, 7], [1.19, 0.5, 5], [1.5, 0.3, 4], [2, 0.4, 3], [2.66, 0.18, 1.6]]);
+export const knell = (g: Graph, t: number, pan: number, note = 50): void =>
+  bell(g, 'knell', t, pan, note, 0.17, true, [[0.5, 0.5, 8], [1, 1, 7], [1.19, 0.5, 5], [1.5, 0.3, 4], [2, 0.4, 3], [2.66, 0.18, 1.6]]);
 
 export const buoyBell = (g: Graph, t: number, pan: number): void =>
   bell(g, 'effects', t, pan, 69, 0.07, false, [[1, 1, 2.4], [2.76, 0.35, 1.2], [5.4, 0.1, 0.4]]);

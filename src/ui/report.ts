@@ -1,6 +1,7 @@
 // Dawn, the coast kept, left or lost, and the end of a run: one sheet, written afresh each time.
 import { offering, reportWait, runInPlay, type Actions, type Progress } from '../app/view';
 import { isBest, watchOf } from '../app/watches';
+import { tollOf } from '../game/night';
 import type { NightReport, Session } from '../game/session';
 import type { ChoiceId } from '../game/stops';
 import { canWake, crewOf, giftsOf, lastLeg, summaryOf, type Run } from '../game/run';
@@ -27,11 +28,11 @@ function tally(rows: readonly (readonly [string, string])[], cls: string): HTMLE
 /** The last dawn on a coast of a run leads off it, and on the last coast to the end. */
 function dawnSheet(s: Readonly<Session>, run: Readonly<Run> | null, r: NightReport, progress: Readonly<Progress>, actions: Actions, offer: Offer | null, dream: HTMLElement | null): HTMLElement[] {
   const end = run !== null && s.phase === 'won' && lastLeg(run);
-  const relit = s.lives > s.dayStart.lives - r.lost;
+  const relit = s.lives > s.dayStart.lives - tollOf(r);
   const go = (): HTMLElement => (s.phase === 'won' ? button('primary', () => actions.leaveCoast(), end ? 'See how it ended' : `Leave ${s.map.name}`) : button('primary', () => actions.beginDay(), 'Begin the day'));
   const more = pledgeText(s) ?? spoiledText(s, progress);
   const news = [
-    h('p', { class: 'sentence' }, dawnText(r, relit, s.lives, s.rules.scraped) + (more ? ` ${more}` : '') + (dream && r.lost > 0 ? ' It may all have been a dream.' : '')),
+    h('p', { class: 'sentence' }, dawnText(r, relit, s.lives, s.rules) + (more ? ` ${more}` : '') + (dream && r.lost > 0 ? ' It may all have been a dream.' : '')),
     tally([['Ships home', String(r.home)], ['Refloated', String(r.scraped)], ['Lost', String(r.lost)]], 'ships-tally'),
     // Nothing that dawn brings can be spent any more.
     ...(end ? [] : [tally(takingsOf(s, r).map(([k, n]) => [k, gain(n)] as const), 'takings')]),

@@ -6,7 +6,8 @@
 // One coast of a run by itself is in lab.ts.
 // Name one keeper to play only that one; with none, all of them play and the gates are checked. A road
 // is `first` or `second`, to take that side of every fork, `chance`, or a kind of water to sail for: `fair`, `rough` or `uncharted`.
-import type { Building, Cell, Flip, LensKind, WaterId } from '../src/game/types';
+import type { Building, Cell, Flip, LastId, LensKind, TwistId, WaterId } from '../src/game/types';
+import { LAST_IDS, LASTS, TWIST_IDS, TWISTS } from '../src/game/twists';
 import { DT, LENS, RUN, TAU } from '../src/game/tuning';
 import { hash, rng } from '../src/game/rng';
 import { TRADE_IDS, TRADES, type TradeId } from '../src/game/crew';
@@ -15,7 +16,7 @@ import { drawLeg, RUN_LEGS, runCoast } from '../src/game/maps/run';
 import { STOP_IDS, STOPS, type Choice, type ChoiceId, type StopId } from '../src/game/stops';
 import { beginDay, newSession, quoteAt, takeBoon, type Session } from '../src/game/session';
 import {
-  aheadOf, answerStop, canWake, chartOf, chooseCoast, choicesOf, crewOf, giftsOf, giveIn, leaveCoast, legOf, newRun, stepRun, stopOf, summaryOf, wake,
+  aheadOf, answerStop, canWake, chartOf, chooseCoast, choicesOf, crewOf, giftsOf, giveIn, lastOf, leaveCoast, legOf, newRun, stepRun, stopOf, summaryOf, wake,
   type Account, type Run,
 } from '../src/game/run';
 import { aligned, mean, nightly, pct, rank, share, spread, sum } from './figures';
@@ -35,6 +36,7 @@ interface Stay {
   readonly coast: string;
   readonly water: WaterId;
   readonly flip: Flip;
+  readonly twist: TwistId | undefined;
   readonly arrived: number;
   /** Nights as they were kept in the end; one that turned out to be a dream is left out. */
   readonly nights: readonly Watch[];
@@ -51,6 +53,8 @@ const wasOpen = ({ open }: Call, id: ChoiceId): boolean => open.some((c) => c.ch
 export interface Voyage {
   readonly seed: number;
   readonly won: boolean;
+  /** The night it was to end with, reached or not. */
+  readonly last: LastId;
   readonly stays: readonly Stay[];
   readonly calls: readonly Call[];
   /** The leg on which the crew woke from a bad night, and whether that coast was kept after all. */
@@ -155,12 +159,12 @@ export function voyage(keeper: Keeper, seed: number, opts: Options = {}): Voyage
     const { buildings } = run.session;
     sown += sum(fieldsOf(buildings).map((b) => b.paid));
     const books = run.accounts.at(-1)!;
-    const { flip, water } = legOf(run, run.leg);
-    stays.push({ coast: books.coast, water, flip, arrived, nights, buildings, books });
+    const { flip, water, twist } = legOf(run, run.leg);
+    stays.push({ coast: books.coast, water, flip, twist, arrived, nights, buildings, books });
   }
   const { won, income } = summaryOf(run);
   return {
-    seed, won, stays, calls, dream: woke === null ? null : { leg: woke, kept: stays[woke]!.books.lanterns > 0 },
+    seed, won, last: lastOf(run), stays, calls, dream: woke === null ? null : { leg: woke, kept: stays[woke]!.books.lanterns > 0 },
     crew: crewOf(run), grown: income.fields + income.sent, sown, gifts: giftsOf(run),
   };
 }
@@ -264,6 +268,30 @@ function reportWay(vs: readonly Voyage[]): string[] {
   return rows.length === 0 ? [] : [`  runs that reached coast ${LEGS}, by how many coasts before it lay in rough or uncharted water:`, ...aligned([['', 'runs', 'oil then', 'lost by then', 'finish'], ...rows])];
 }
 
+/** Every coast that may have a twist, by which it had: a leg at a time, for what is mild on one may be cruel on the next. */
+function reportTwists(vs: readonly Voyage[]): string[] {
+  const rows = RUN_LEGS.flatMap((_, leg) => [...TWIST_IDS, undefined].flatMap((twist) => {
+    const here = vs.flatMap((v) => (v.stays[leg]?.twist === twist && v.stays[leg] ? [{ stay: v.stays[leg]!, on: v.stays[leg + 1] }] : []));
+    if (here.length === 0 || leg === 0 || leg === LEGS - 1) return [];
+    const stays = here.map((x) => x.stay);
+    return [[`${leg + 1} ${twist ? TWISTS[twist].name : 'none'}`, `${here.length}`, pct(share(stays, kept)), mean(stays.map(lostOn)).toFixed(2), nightly(nightsOf(stays).map((ws) => ws.map((w) => w.dusk)), 1),
+      mean(stays.map((s) => s.arrived)).toFixed(0), mean(here.flatMap((x) => (x.on ? [x.on.arrived] : []))).toFixed(0)]];
+  }));
+  return rows.length === 0 ? [] : ['  twists, by coast:', ...aligned([['', 'stays', 'kept', 'lost', 'at dusk', 'oil', 'oil next'], ...rows])];
+}
+/** The last night, by which it was, of the runs that reached it. */
+function reportLast(vs: readonly Voyage[]): string[] {
+  const rows = LAST_IDS.flatMap((last) => {
+    const there = vs.filter((v) => v.last === last && v.stays[LEGS - 1]?.nights[NIGHTS - 1]);
+    if (there.length === 0) return [];
+    const nights = there.map((v) => v.stays[LEGS - 1]!.nights[NIGHTS - 1]!);
+    const her = nights.flatMap((w) => w.liner ?? []);
+    return [[LASTS[last].name, `${there.length}`, pct(share(there, (v) => v.won)), mean(nights.map((w) => w.woke)).toFixed(1), mean(nights.map((w) => w.dusk)).toFixed(1), mean(nights.map((w) => w.touched)).toFixed(1),
+      mean(nights.map((w) => w.lost)).toFixed(2), mean(nights.map((w) => w.held)).toFixed(0), her.length > 0 ? (['home', 'scraped', 'lost'] as const).map((f) => `${f} ${her.filter((x) => x === f).length}`).join(', ') : '']];
+  });
+  return rows.length === 0 ? [] : ['  the last night, for the runs that came to it:', ...aligned([['', 'runs', 'kept', 'woke to', 'at dusk', 'touched', 'lost', 'held s', 'her'], ...rows])];
+}
+
 /** What may be answered at each stop, besides nothing. */
 const ANSWERS: Readonly<Record<StopId, readonly ChoiceId[]>> = {
   slack: ['sleep', 'watch'], quay: ['back', 'advance'], seed: ['dress', 'sell', 'row'], rich: ['guide', 'still'],
@@ -301,7 +329,7 @@ export function report(keeper: Keeper, vs: readonly Voyage[]): string[] {
   out.push(...RUN_LEGS.flatMap((_, leg) => reportLeg(vs, leg)));
   out.push(`  lanterns lost a coast: ${RUN_LEGS.map((_, leg) => mean(vs.flatMap((v) => (v.stays[leg] ? [lostOn(v.stays[leg]!)] : []))).toFixed(2)).join(' ')}; a run: ${
     mean(vs.map(lostIn)).toFixed(2)}`);
-  out.push(bellsBy(vs), ...reportWay(vs), ...reportStops(vs));
+  out.push(bellsBy(vs), ...reportTwists(vs), ...reportLast(vs), ...reportWay(vs), ...reportStops(vs));
   const trades = TRADE_IDS.map((id) => ({ id, by: vs.filter((v) => v.crew.includes(id)) })).filter((t) => t.by.length > 0);
   if (trades.length > 0) {
     out.push('  trades, how many runs learnt them, how many of those finished, and lanterns those lost:');

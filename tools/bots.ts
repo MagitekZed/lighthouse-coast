@@ -94,6 +94,8 @@ export function strike(w: World, n: Night, ship: Ship, horizon: number): { due: 
   return null;
 }
 
+/** Seconds by which the Great Ship goes before any other: she is worth three of them. */
+const HERS = 3;
 const REACTION = 0.5;
 const LOOK = 0.25;
 const SLIP = 0.15;
@@ -221,7 +223,7 @@ export class Hand {
       // The builder touches a lamp for a ship under way only while that costs nothing, or next to it.
       const cheap = lamp.emitter.fed || lamp.emitter.free >= SPENT || (linger > 0 && n.oil >= SAVED);
       if (this.rescues && ship.state === 'sailing' && !cheap && ship.id !== this.on) continue;
-      risks.push({ id: ship.id, due: due - (ship.id === this.on ? 0.6 : 0), at: hit?.at ?? null, wager: hit !== null && ship.id !== this.on && SHIP[ship.kind].pay > 0 });
+      risks.push({ id: ship.id, due: due - (ship.id === this.on ? 0.6 : 0) - (ship.kind === 'liner' ? HERS : 0), at: hit?.at ?? null, wager: hit !== null && ship.id !== this.on && SHIP[ship.kind].pay > 0 && ship.kind !== 'liner' });
     }
     risks.sort((a, b) => a.due - b.due);
     if (this.wagers(s, n, risks)) return null;

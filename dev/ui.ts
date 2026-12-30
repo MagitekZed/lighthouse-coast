@@ -15,6 +15,9 @@ import type { GiftId } from '../src/game/gifts';
 import { aheadOf, answerStop, chooseCoast, choicesOf, giveIn, leaveCoast, newRun, stepRun, wake, type Run } from '../src/game/run';
 import type { ChoiceId, StopId } from '../src/game/stops';
 import type { Place } from '../src/game/maps/run';
+import { lastOf } from '../src/game/run';
+import type { LastId, TwistId } from '../src/game/types';
+import { TWIST_IDS } from '../src/game/twists';
 import { COLS, DT, ROWS, WORLD_H, WORLD_W } from '../src/game/tuning';
 import { createUi } from '../src/ui/ui';
 import { FIRST_PRINT, PRINTS } from '../src/themes/prints';
@@ -94,7 +97,9 @@ function sail(leg: number, seed = 11, choice?: ChoiceId): void {
   view.run = watch;
   for (let i = 0; ; i++) {
     session = watch.session;
-    if (session.boons[0]) takeBoon(session, session.boons[0]);
+    // Without a chart most of what there is to look at would be missing.
+    const gift = session.boons.find((id) => id !== 'blind');
+    if (gift) takeBoon(session, gift);
     session.oil += 200;
     for (const kind of ['lamp', 'field', 'buoy'] as const) {
       const want = kind === 'lamp' ? 5 : 2;
@@ -105,7 +110,8 @@ function sail(leg: number, seed = 11, choice?: ChoiceId): void {
       session.lives = 40;
       lightLamps(session);
       until(n < 2 ? 'dawn' : 'won');
-      if (session.boons[0]) takeBoon(session, session.boons[0]);
+      const more = session.boons.find((id) => id !== 'blind');
+      if (more) takeBoon(session, more);
       if (n < 2) beginDay(session);
     }
     // The sea took what it liked, but the sheets should look like a fair run.
@@ -171,6 +177,65 @@ function laden(): void {
   onward(view.run!, 'back');
   session.clock = 4;
   hand('siren');
+}
+/** On the first morning of a second coast with this twist, or at the fork before it. */
+function twisted(twist: TwistId, fork = false): void {
+  sail(0, seedWhere((way) => way[1]!.twist === twist));
+  leaveCoast(view.run!);
+  if (fork) { view.choosing = true; return; }
+  onward(view.run!);
+  session.clock = 4;
+}
+const RULES_READ = TWIST_IDS.map((id) => `twist-${id}`);
+const ends = (last: LastId, test: (way: Place[]) => boolean = () => true): number => {
+  let seed = 1;
+  while (lastOf(newRun(seed)) !== last || !test(firstWay(newRun(seed)))) seed++;
+  return seed;
+};
+/** On the morning of a run's last night, with so many lamps standing, or on the day before. */
+function lastDay(last: LastId, lamps = 4, eve = false, seed = ends(last)): void {
+  sail(2, seed);
+  leaveCoast(view.run!);
+  onward(view.run!);
+  session.oil = 400;
+  for (let n = 0, k = 0; n < lamps; n++) k = lampAnywhere(n * 1.7, k) + (lamps > 5 ? 5 : 110);
+  for (let i = 0; i < (eve ? 1 : 2); i++) {
+    session.lives = 40;
+    lightLamps(session);
+    until('dawn');
+    session.boons = [];
+    beginDay(session);
+  }
+  session.lives = 4;
+  progress.told = ['end', 'behind', 'parts'];
+}
+/** The last night over, or just at the moment its hour changes for the `n`th time. */
+function lastNight(last: LastId, n: number | 'end', lamps = 4): void {
+  lastDay(last, lamps);
+  session.lives = 40;
+  lightLamps(session);
+  if (n === 'end') return until('won', 4.5);
+  until('night');
+  for (let i = 0; i < 60 * 400 && session.night!.hour < n; i++) advance();
+  run(1);
+  session.lives = 4 + session.night!.lost;
+}
+/** The night of the Great Ship, played on until something has just come of her. */
+function herNight(now: () => boolean): void {
+  lastDay('ship');
+  session.lives = 40;
+  lightLamps(session);
+  until('night');
+  frame();
+  while (session.phase === 'night' && !now()) advance();
+  frame(20);
+  session.lives = 4 + session.night!.lost;
+}
+/** As if the Great Ship had fared so. */
+function fared(liner: 'home' | 'scraped' | 'lost', others = 0): void {
+  const lost = others + (liner === 'lost' ? 1 : 0);
+  session.reports = [...session.reports.slice(0, -1), { ...session.reports.at(-1)!, liner, lost, scraped: liner === 'scraped' ? 1 : 0 }];
+  session.lives = Math.max(1, 5 - others - (liner === 'lost' ? 3 : 0));
 }
 /** Give a gift whether or not it was on offer. */
 function hand(id: GiftId): void {
@@ -364,6 +429,51 @@ const STATES: Record<string, () => void> = {
   'dawn-quay': () => { calling('quay'); answerStop(view.run!, 'advance'); session = view.run!.session; session.lives = 40; lightLamps(session); until('dawn', 5.5); session.lives = 3; session.boons = []; },
   'shelf-7': () => { calling('quay'); answerStop(view.run!, 'back'); session = view.run!.session; session.clock = 4; for (const id of ['glass', 'lash'] as const) hand(id); },
   'shelf-all': () => { laden(); },
+  'twist-oil': () => { twisted('badOil'); session.oil = 200; for (let n = 0, k = 0; n < 3; n++) k = lampAnywhere(n * 1.7, k) + 110; progress.told = ['behind']; },
+  'twist-oil-part': () => { STATES['twist-oil']!(); view.part = 1; progress.told = ['behind', ...RULES_READ, 'parts', 'crew']; },
+  'twist-oil-card': () => { STATES['twist-oil-part']!(); const id = [...session.forecast.parts[1]!.hour.failing.keys()][0]!; view.selected = id; },
+  'twist-oil-one': () => { twisted('badOil'); lampAnywhere(1); view.part = 1; pick('lamp'); progress.told = ['behind', ...RULES_READ, 'parts', 'crew']; },
+  'twist-oil-ghost': () => { twisted('badOil'); session.oil = 200; lampAnywhere(1); view.part = 1; const k = lampAnywhere(2, 300); remove(session, session.buildings.at(-1)!.id); ghost(k % COLS, Math.floor(k / COLS)); },
+  'twist-smoke': () => { twisted('smoke'); lampAnywhere(1); pick('lamp'); },
+  'twist-green': () => { twisted('green'); lampAnywhere(1); },
+  'twist-quarantine': () => { twisted('quarantine'); },
+  'twist-landfall': () => { twisted('green'); session.clock = 1; session.boons = []; },
+  'twist-night': () => { STATES['twist-oil']!(); lightLamps(session); until('night'); while (session.night!.hour < 1) advance(); run(1); },
+  'quarantine-dawn': () => { twisted('quarantine'); session.lives = 40; lightLamps(session); until('dawn', 5.5); session.lives = 4; },
+  'quarantine-left': () => { sail(1, seedWhere((way) => way[1]!.twist === 'quarantine')); leaveCoast(view.run!); },
+  'fork-oil': () => { twisted('badOil', true); },
+  'fork-smoke': () => { twisted('smoke', true); view.fork = 0; },
+  'fork-quarantine': () => { twisted('quarantine', true); },
+  'fork-storm': () => { sail(2, ends('storm')); leaveCoast(view.run!); view.choosing = true; },
+  'fork-ship': () => { sail(2, ends('ship')); leaveCoast(view.run!); view.choosing = true; view.fork = 0; },
+  'fork-dark-derelict': () => { sail(2, ends('dark', (way) => way[0]!.roads[0]!.stop === 'rich'), 'still'); leaveCoast(view.run!); view.choosing = true; },
+  'watch-storm': () => { view.screen = 'watch'; view.run = newRun(ends('storm')); },
+  'watch-dark': () => { view.screen = 'watch'; view.run = newRun(ends('dark')); },
+  'watch-ship': () => { view.screen = 'watch'; view.run = newRun(ends('ship')); view.fork = 0; },
+  'last-landfall': () => { sail(2, ends('storm')); leaveCoast(view.run!); onward(view.run!); session.clock = 1; session.boons = []; },
+  'storm-eve': () => { lastDay('storm', 4, true); },
+  'storm-day': () => { lastDay('storm'); },
+  'storm-late': () => { lastDay('storm'); view.part = 1; },
+  'storm-night': () => { lastNight('storm', 1); },
+  'dark-day': () => { lastDay('dark'); },
+  'dark-part': () => { lastDay('dark'); view.part = 2; },
+  'dark-ten': () => { lastDay('dark', 10); view.part = 6; },
+  'dark-one': () => { lastDay('dark', 1); view.part = 1; },
+  'dark-card': () => { lastDay('dark'); view.part = 1; pick('lamp'); },
+  'dark-none': () => { lastDay('dark', 0); },
+  'dark-night': () => { lastNight('dark', 2); },
+  'ship-day': () => { lastDay('ship'); },
+  'ship-night': () => { herNight(() => session.night!.entered > session.night!.arrivals.findIndex((a) => a.kind === 'liner')); },
+  'ship-night-home': () => { herNight(() => session.night!.liner !== undefined); },
+  'ship-night-lost': () => { STATES['ship-night']!(); frame(); session.night!.liner = 'lost'; session.night!.lost++; },
+  'ship-uncharted': () => { lastDay('ship'); session.forecast = { ...session.forecast, liner: null }; },
+  'ship-dawn-home': () => { lastNight('ship', 'end'); fared('home'); },
+  'ship-dawn-lost': () => { lastNight('ship', 'end'); fared('lost', 1); },
+  'ship-won': () => { lastNight('ship', 'end'); fared('home'); leaveCoast(view.run!); },
+  'ship-lost': () => { lastDay('ship'); session.lives = 1; lightLamps(session); until('lost', 4); },
+  'storm-won': () => { lastNight('storm', 'end'); leaveCoast(view.run!); },
+  'ship-lost-herself': () => { STATES['ship-lost']!(); session.reports = [...session.reports.slice(0, -1), { ...session.reports.at(-1)!, liner: 'lost', lost: 3 }]; },
+  'shelf-laden': () => { laden(); for (const id of ['glass', 'lash'] as const) hand(id); },
   'leaving-2': () => { sail(0); leaveCoast(view.run!); view.count = 0; },
   'left-2': () => { sail(0); leaveCoast(view.run!); },
   'left-last': () => { sail(2); leaveCoast(view.run!); },
@@ -449,6 +559,7 @@ const actions: Actions = {
     if (session.phase === 'dawn') beginDay(session);
   },
   setAside: (aside) => { view.aside = aside; },
+  showPart: (part) => { view.part = part && session.def.last === 'dark' ? part - session.forecast.parts.length : part; },
   setCounter: (id, counter) => { setCounter(session, id, counter); },
   lash: () => { lash(session); },
   retryNight: () => { session = retryNight(session); view.paused = false; },

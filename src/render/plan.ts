@@ -1,8 +1,9 @@
 // Daytime, before anyone draws it: what the forecast says of each lane, what the light in
 // hand would reach, and where the chosen tool can go.
-import type { View } from '../app/view';
+import { shownPart, type View } from '../app/view';
 import { BUCKET, type Forecast, type LaneForecast } from '../game/forecast';
 import { siteRefusal } from '../game/build';
+import type { Hour } from '../game/hours';
 import { clockBearing, makeEmitters, partnersOf, type Shine } from '../game/light';
 import { canFeed, canLight, withOneMore, type Session } from '../game/session';
 import { earshotOf } from '../game/signals';
@@ -76,13 +77,28 @@ export interface LanePlan {
   readonly stretches: readonly Stretch[];
   readonly crosses: readonly Cross[];
 }
-export const lanePlans = (w: World, f: Field, forecast: Forecast): LanePlan[] => forecast.lanes.map((l) => {
+export const lanePlans = (w: World, f: Field, forecast: Pick<Forecast, 'lanes'>): LanePlan[] => forecast.lanes.map((l) => {
   const lane = w.lanes[l.lane]!;
   return {
     lane, crosses: l.marks.map((m) => crossAt(f, m)), stretches: stretches(lane, l), whole: laneSlice(lane, 0, lane.length),
     drift: l.track.length > 1 && l.marks.length > 0 ? l.track.flatMap((t) => [t.x, t.y]) : null,
   };
 });
+
+/** What the chart prints of one forecast. */
+export interface Told { readonly lanes: readonly LanePlan[]; readonly crosses: readonly Cross[] }
+/** Worked out once for each forecast, or part of one, for as long as anyone shows it. A forecast never changes: whatever is built brings another. */
+export class PlanCache {
+  private readonly known = new WeakMap<Pick<Forecast, 'lanes'>, Told>();
+  get(w: World, f: Field, forecast: Pick<Forecast, 'lanes'>): Told {
+    let told = this.known.get(forecast);
+    if (!told) {
+      const lanes = lanePlans(w, f, forecast);
+      this.known.set(forecast, (told = { lanes, crosses: lanes.flatMap((l) => l.crosses) }));
+    }
+    return told;
+  }
+}
 
 /** Outlines are only re-traced when the lamp, its reach or the weather changes. */
 export class ReachCache {
@@ -100,7 +116,7 @@ export class ReachCache {
 }
 
 /** The light in hand, or the one selected. */
-export interface PlannedLight extends Shine {
+export interface PlannedLight extends Omit<Shine, 'grasp'> {
   readonly x: number;
   readonly y: number;
   readonly bearings: readonly number[];
@@ -117,23 +133,33 @@ export type Plan =
   | { readonly kind: 'buoy'; readonly x: number; readonly y: number; readonly woken: number };
 
 /** Everything built, and what is being placed as it would stand, last. */
-function standing(s: Readonly<Session>, view: Readonly<View>): readonly Building[] {
+export function standing(s: Readonly<Session>, view: Readonly<View>): readonly Building[] {
   const g = view.ghost;
   return g && !g.quote.refusal ? withOneMore(s, g.kind, g.cell, g.facing, g.quote) : s.buildings;
 }
-/** The lights tonight would begin with: the night's own, so that nothing drawn by day can promise more. */
-const lightsOf = (s: Readonly<Session>, all: readonly Building[]): Emitter[] => makeEmitters(all, s.def, s.rules);
+/** Tonight as it would be with what is in hand. */
+export const tonight = (s: Readonly<Session>, view: Readonly<View>): Forecast => view.ghost?.forecast ?? s.forecast;
+/** The hour of the part of tonight that the chart shows; null for the whole of it, and on a night that is all of a piece. */
+export const hourShown = (s: Readonly<Session>, view: Readonly<View>): Hour | null => shownPart(tonight(s, view), view)?.hour ?? null;
+/** The lights tonight would begin with, or those of the hour shown: the night's own, so that nothing drawn by day can promise more. */
+const lightsOf = (s: Readonly<Session>, all: readonly Building[], hour: Hour | null): Emitter[] => makeEmitters(all, s.def, s.rules, hour ?? undefined);
+/** The same buildings, with those lamps unlit that are out in this hour. */
+const burning = (all: readonly Building[], hour: Hour | null): readonly Building[] =>
+  (hour?.failing.size ? all.map((b) => (hour.failing.get(b.id) === 'out' ? { ...b, fuelled: false } : b)) : all);
 
 export function planInHand(s: Readonly<Session>, view: Readonly<View>, cache: ReachCache): Plan | null {
-  const all = standing(s, view);
+  const hour = hourShown(s, view);
+  const all = burning(standing(s, view), hour);
   const it = all.find((x) => x.id === s.nextId) ?? all.find((x) => x.id === view.selected);
   if (!it || it.kind === 'field') return null;
+  // In an hour in which it is out it lights nothing, wherever it points.
+  if (hour?.failing.get(it.id) === 'out') return null;
   const { x, y } = it;
   const { rules } = s;
   if (it.kind === 'buoy') return { kind: 'buoy', x, y, woken: rules.wakes > 0 && canLight(s, x, y) ? earshotOf({ awake: rules.wakes }) : 0 };
   // A mirror no light can strike will never throw the light it seems to promise.
   if (it.kind === 'mirror' && !canFeed(s, x, y)) return null;
-  const { kind, beams, halfArc, range, grasp } = lightsOf(s, all).find((e) => e.id === it.id)!;
+  const { kind, beams, halfArc, range, grasp } = lightsOf(s, all, hour).find((e) => e.id === it.id)!;
   const paired = new Set(partnersOf(it, all, rules).map((o) => o.id));
   return {
     kind: 'light',
@@ -148,10 +174,12 @@ export function planInHand(s: Readonly<Session>, view: Readonly<View>, cache: Re
 
 /** One beam of a lamp turning by day. */
 export interface Rehearsal { readonly x: number; readonly y: number; readonly angle: number; readonly far: number; readonly spin: 1 | -1 }
-/** Every lamp turning as it will tonight, so lamps in step can be seen to be in step. */
+/** Every lamp turning as it will tonight, so lamps in step can be seen to be in step; but not one that is out in the hour shown. */
 export function rehearsal(s: Readonly<Session>, view: Readonly<View>): Rehearsal[] {
   // A lamp being placed is not turning yet, but it may already be the partner of one that is.
-  return lightsOf(s, standing(s, view)).filter((e) => e.kind === 'lamp' && e.id !== s.nextId).flatMap(({ x, y, range, beams, bearing, spin }) => {
+  const hour = hourShown(s, view);
+  const out = (id: number): boolean => hour?.failing.get(id) === 'out';
+  return lightsOf(s, standing(s, view), hour).filter((e) => e.kind === 'lamp' && e.id !== s.nextId && !out(e.id)).flatMap(({ x, y, range, beams, bearing, spin }) => {
     const edge = stops(range, []);
     return beamAngles(clockBearing(bearing, s.clock, spin), beams).map((angle) =>
       ({ x, y, angle, far: edge.length > 0 ? rayLength(x, y, angle, range * 0.62, edge) : range * 0.62, spin }));

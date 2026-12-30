@@ -1,6 +1,6 @@
 // Between two coasts of a run: which way to take next, and what is asked on it.
 import type { Actions } from '../app/view';
-import { choicesOf, purseOf, stopOf, type Run } from '../game/run';
+import { advanceOf, choicesOf, legOf, purseOf, stopOf, type Run } from '../game/run';
 import { STOPS, type Choice, type ChoiceId } from '../game/stops';
 import { attr, button, differ, h } from './dom';
 import { icon, lantern, scene, type IconName } from './dress';
@@ -57,12 +57,14 @@ export function stopSheet(run: Readonly<Run>, actions: Actions): Asking<ChoiceId
   });
   const go = button('primary', () => actions.answer());
   const to = boundFor(run);
+  // Not in hand yet, so nothing here can be bought with it.
+  const more = advanceOf(legOf(run, run.leg + 1));
   return {
     parts: [
       h('div', { class: 'scene' }, scene(stop)),
       h('h2', { tabindex: '-1' }, STOPS[stop].name),
       h('p', { class: 'sentence' }, STOPS[stop].scene),
-      h('p', { class: 'purse' }, icon('oil'), h('span', {}, `You have ${purseOf(run)} oil to begin ${to}.`)),
+      h('p', { class: 'purse' }, icon('oil'), h('span', {}, `You have ${purseOf(run)} oil to begin ${to}${more > 0 ? `, and ${more} more when you arrive` : ''}.`)),
       h('div', { class: 'gifts', role: 'group', 'aria-label': 'Choose one', 'data-of': String(cards.length) }, ...cards.map((c) => c.el)),
       h('div', { class: 'decide' }, rest(actions), go),
     ],

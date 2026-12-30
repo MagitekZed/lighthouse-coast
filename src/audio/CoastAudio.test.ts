@@ -4,8 +4,10 @@ import type { GiftId } from '../game/gifts';
 import { hold, lash, lightLamps, newSession, place, release, step, type Session } from '../game/session';
 import { at, calm, coast, until } from '../game/testkit';
 import { CAMPAIGN } from '../game/maps';
-import { DT } from '../game/tuning';
-import type { SimEvent } from '../game/types';
+import { lastLight } from '../game/hours';
+import { DT, LAST } from '../game/tuning';
+import type { LastId, SimEvent } from '../game/types';
+import { Bed } from './Bed';
 import { CoastAudio } from './CoastAudio';
 import { fakeContext } from './testkit';
 
@@ -173,6 +175,109 @@ describe('CoastAudio with a counted context', () => {
     expect(heard['derelict']).toBeGreaterThan(0);
     listen(fake, audio, s, 20, { ...view, paused: true }, false);
     expect(fake.endless()).toBe(fake.connected());
+  });
+
+  /** A last night, with some lamps lit, and nothing yet under way. */
+  const lastNight = (last: LastId, lamps: number): Session => {
+    const s = newSession(coast({ nights: [calm({ last, weather: LAST[last].weather, ships: [{ lane: 0, kind: 'sloop', count: 4 }, ...(last === 'ship' ? [{ lane: 0, kind: 'liner', count: 1 } as const] : [])] })] }));
+    for (let i = 0; i < lamps; i++) place(s, 'lamp', at(4 + 6 * i, 5), 1 + i);
+    lightLamps(s);
+    until(s, 'night');
+    return s;
+  };
+  const quietly = (fake: ReturnType<typeof fakeContext>, audio: CoastAudio, s: Session): void => {
+    listen(fake, audio, s, 20, { ...view, paused: true }, false);
+    expect(fake.endless()).toBe(fake.connected());
+  };
+
+  it('hears the tide turn, and keeps the heavier sea until dawn, also in a night taken up again', () => {
+    const { fake, audio } = open();
+    const sea = vi.spyOn(Bed.prototype, 'set');
+    const heard = (): unknown => sea.mock.lastCall?.[0];
+    const s = lastNight('storm', 1);
+    const breaks = LAST.storm.at * lastLight(s.night!.def);
+    listen(fake, audio, s, breaks - s.night!.t - 1, view, false);
+    expect(heard()).toBe('gale');
+    s.night!.events.length = 0;
+    // It waits for the next frame, which knows whose four notes they are.
+    expect(startedBy(fake, audio, s, { type: 'turned' })).toBe(0);
+    const before = fake.started();
+    audio.update(s, view);
+    expect(fake.started() - before).toBeGreaterThan(8);
+    listen(fake, audio, s, 3, view, false);
+    expect(heard()).toBe('storm');
+    quietly(fake, audio, s);
+
+    const again = open();
+    listen(again.fake, again.audio, s, 1, view, false);
+    expect(heard()).toBe('storm');
+    listen(again.fake, again.audio, s, 1, { ...view, screen: 'title' }, false);
+    expect(heard()).toBe('clear');
+    while (s.phase === 'night') listen(again.fake, again.audio, s, 1, view, false);
+    listen(again.fake, again.audio, s, 1, view, false);
+    expect(heard()).toBe('gale');
+    sea.mockRestore();
+  });
+
+  it('hears each lamp that fails and each that comes back, and lets it go again', () => {
+    const { fake, audio } = open();
+    const s = lastNight('dark', 3);
+    listen(fake, audio, s, 2, view, false);
+    const emitter = s.buildings[0]!.id;
+    for (const type of ['out', 'low', 'relit'] as const) expect(startedBy(fake, audio, s, { type, emitter }), type).toBeGreaterThan(0);
+    quietly(fake, audio, s);
+  });
+
+  it('gives the last lamp of the Long Dark an octave under its note, and no other', () => {
+    const struck = (dark: boolean): number => {
+      const { fake, audio } = open();
+      const s = lastNight('dark', 3);
+      listen(fake, audio, s, 2, view, false);
+      const ready = (): boolean => s.night!.ships.length > 0 && (!dark || s.night!.emitters.filter((e) => e.on).length === 1);
+      for (let i = 0; i < 20_000 && !ready(); i++) step(s, DT);
+      const [ship] = s.night!.ships;
+      expect(ship).toBeDefined();
+      s.night!.events.length = 0;
+      const emitter = s.night!.emitters.find((e) => e.on)!.id;
+      return startedBy(fake, audio, s, { type: 'flash', emitter, ship: ship!.id, x: 500, y: 500 });
+    };
+    expect(struck(true)).toBeGreaterThan(struck(false));
+  });
+
+  it('gives the Great Ship a horn, a grander homecoming and a stroke for every lantern', () => {
+    const { fake, audio } = open();
+    const s = lastNight('ship', 1);
+    for (let i = 0; i < 20_000 && !(['liner', 'sloop'] as const).every((k) => s.night!.ships.some((x) => x.kind === k)); i++) step(s, DT);
+    s.night!.events.length = 0;
+    const id = (kind: string): number => s.night!.ships.find((x) => x.kind === kind)!.id;
+    const [big, small] = [id('liner'), id('sloop')];
+    const where = { x: 500, y: 500 };
+    // Each on a clear second, so that none is held back as a repeat of the last.
+    const next = (e: SimEvent): number => {
+      fake.advance(12);
+      audio.update(s, { ...view, paused: true });
+      return startedBy(fake, audio, s, e);
+    };
+    expect(next({ type: 'spawn', ship: small, ...where })).toBe(0);
+    expect(next({ type: 'spawn', ship: big, ...where })).toBeGreaterThan(0);
+    const usual = next({ type: 'home', ship: small, ...where, pay: 1 });
+    expect(next({ type: 'home', ship: big, ...where, pay: 1 })).toBeGreaterThan(2 * usual);
+    const knell = next({ type: 'foundered', ship: small, ...where });
+    expect(next({ type: 'foundered', ship: big, ...where })).toBe(LAST.ship.lanterns * knell);
+    quietly(fake, audio, s);
+  });
+
+  it('leaves out a lamp by day where the chart shows the hours in which it is out', () => {
+    const played = (part: number | null): number => {
+      const { fake, audio } = open();
+      const s = newSession(coast({ nights: [calm({ last: 'dark' })] }));
+      for (let i = 0; i < 3; i++) place(s, 'lamp', at(4 + 6 * i, 5), 1 + i);
+      expect(s.forecast.parts.length).toBe(3);
+      const rung = vi.spyOn(audio as unknown as { allow: (key: string) => boolean }, 'allow');
+      listen(fake, audio, s, 9, { ...view, part }, false);
+      return new Set(rung.mock.calls.map(([key]) => key).filter((key) => key.startsWith('lamp '))).size;
+    };
+    expect([played(null), played(0), played(2)]).toEqual([3, 3, 1]);
   });
 
   it('begins no new phrase while paused', () => {

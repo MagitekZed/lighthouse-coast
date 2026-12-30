@@ -7,7 +7,9 @@ import type { Night } from '../game/night';
 import type { Session } from '../game/session';
 import type { LensKind, Vec2 } from '../game/types';
 import type { World } from '../game/world';
+import type { Spell } from './failing';
 import type { Field } from './field';
+import type { Due, DueSize } from './due';
 import type { Call } from './lay';
 import type { Name } from './names';
 import type { Pen } from './Pen';
@@ -46,7 +48,7 @@ export interface Tower {
   readonly drop: number;
   readonly bearing: number;
   readonly lens: LensKind;
-  /** It has oil tonight. */
+  /** It has oil tonight, and has not gone out. */
   readonly live: boolean;
   /** 0..1: how strongly the lantern burns; nothing by day. */
   readonly lit: number;
@@ -65,6 +67,10 @@ export interface Marks {
   readonly upright: boolean;
   /** The most that symbols are ever enlarged on a small chart: see `stature` in fit.ts. */
   readonly tallest: number;
+  /** How far the clock beside a failing lamp reaches from its middle, before it is enlarged. */
+  readonly clockSize: number;
+  /** How large the Great Ship is printed by day, before she is enlarged. */
+  readonly dueSize: DueSize;
   readonly effectLife: EffectLives;
   readonly effectWords: ConstructorParameters<typeof Effects>[1];
 
@@ -78,6 +84,8 @@ export interface Marks {
   forecast(pen: Pen, lanes: readonly LanePlan[], clock: number, alpha: number): void;
   /** Tonight's uncharted lanes, beside any charted ones: where ships sail and which way, and no more. */
   unseen(pen: Pen, lanes: readonly Route[], alpha: number): void;
+  /** The Great Ship, who sails tonight: herself, small, beside the mouth of her channel and pointing to it. */
+  due(pen: Pen, her: Due, alpha: number): void;
   rehearse(pen: Pen, r: Rehearsal): void;
   /** Which way round a lamp turns, where that can be chosen. */
   turning(pen: Pen, x: number, y: number, spin: 1 | -1): void;
@@ -97,6 +105,11 @@ export interface Marks {
   /** What a lit lantern throws about itself on the page, laid under whatever feeds the tower. */
   glow(pen: Pen, t: Tower): void;
   lighthouse(pen: Pen, t: Tower): void;
+  /**
+   * A clock of the whole night, dusk and dawn at the top, beside a lamp that will fail: its dark part is the part of the
+   * night in which the lamp is out, or burns low. `now` is how much of the night has gone; null by day.
+   */
+  clock(pen: Pen, x: number, y: number, spell: Spell, now: number | null): void;
   /** `glow` 0..1: how strongly it is throwing light right now; null where no lamp can ever strike it. */
   mirror(pen: Pen, x: number, y: number, facing: number, glow: number | null, alpha: number): void;
   /** `earshot` is how far off it is heard now, and `awake` whether that is because light woke it. */
@@ -106,6 +119,8 @@ export interface Marks {
   horn(pen: Pen, harbour: Vec2, earshot: number, call: Call): void;
 
   // By night
+  /** The Great Storm, over the water and under everything that matters. `lean` is the way it drives. */
+  rain(pen: Pen, strength: number, clock: number, lean: 1 | -1): void;
   /** The rope on a lamp tied in place. */
   lashing(pen: Pen, t: Pick<Tower, 'x' | 'y' | 'drop' | 'bearing'>): void;
   /** A lamp that stays on a ship though nobody holds it. `left` 0..1 is how much of its time remains. */
@@ -172,6 +187,8 @@ export interface Print {
   cast(w: World, lit: Night | null, plan: PlannedLight | null, moment: Moment): void;
   /** Names as they are printed now, for other lettering to keep off. */
   readonly names: readonly Name[];
+  /** The compass printed on open water, if there was room for one. */
+  readonly rose: (Vec2 & { readonly r: number }) | null;
   /** How much of the chart along each edge its frame hides, in world units. */
   readonly rim: number;
   /** Anything else to draw off the page once the light is known. */

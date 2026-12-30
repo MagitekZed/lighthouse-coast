@@ -109,6 +109,8 @@ export class Graph {
   private readonly noise: AudioBuffer;
   private readonly volumes: { music: Fader; effects: readonly Fader[] };
   private voices: Voice[] = [];
+  /** Until when everything is held down. */
+  private ducked = 0;
 
   constructor(readonly ctx: BaseAudioContext) {
     this.noise = noiseLoop(ctx);
@@ -164,9 +166,11 @@ export class Graph {
   /** Everything but the sea and the knell falls away, and returns after `length`. */
   duck(t: number, length: number): void {
     const p = this.duckGain.gain;
+    // A second loss may not cut short the silence of a graver one.
+    this.ducked = Math.max(this.ducked, t + length);
     p.cancelScheduledValues(t);
     p.setTargetAtTime(0.1, t, 0.12);
-    p.setTargetAtTime(1, t + length, 1);
+    p.setTargetAtTime(1, this.ducked, 1);
   }
 
   /** At the cap, ornaments are dropped and anything that `matters` takes the oldest voice. */

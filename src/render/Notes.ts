@@ -2,7 +2,7 @@
 import { Container, Text } from 'pixi.js';
 import type { ScreenPoint } from '../app/view';
 import type { NoteStyle } from './print';
-import type { Effects } from './sailing';
+import { isGreat, type Effects } from './sailing';
 import type { ShareNote } from './shares';
 
 export class Notes {
@@ -25,11 +25,15 @@ export class Notes {
     }
     // Words stop shrinking with the chart, so the room they need does too.
     const clear = size / 2 + 9;
-    for (const e of effects.live) {
+    // Nothing else is lettered over what becomes of the Great Ship.
+    for (const e of [...effects.live].sort((a, b) => Number(isGreat(a.type)) - Number(isGreat(b.type)))) {
       if (!e.text) continue;
       const p = toScreen(e);
       const { fill, halo, alpha, big, y } = style.shout(e, effects.progress(e), p, clear);
-      this.note(e.text, fill, halo, alpha, size * big, dpr).position.set(Math.round(p.x), Math.round(y));
+      const t = this.note(e.text, fill, halo, alpha, size * big, dpr);
+      // A word about something near the edge of the page stays on it.
+      const half = Math.min(width / 2, t.width / 2 + 4);
+      t.position.set(Math.round(Math.max(half, Math.min(width - half, p.x))), Math.round(y));
     }
     for (let i = this.used; i < this.pool.length; i++) this.pool[i]!.visible = false;
   }

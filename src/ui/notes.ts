@@ -6,6 +6,7 @@ import type { Building, HintDef, Vec2 } from '../game/types';
 import { laneAt } from '../game/world';
 import { RUN_LEGS } from '../game/maps/run';
 import { CREW, GIFT, RUN } from '../game/tuning';
+import { TWIST_IDS, TWISTS } from '../game/twists';
 import { inWords, UNSAVED, UNSAVED_CHALLENGE } from './words';
 
 export interface Note extends HintDef {
@@ -63,7 +64,7 @@ export const RUN_NOTES: readonly Note[] = [
   },
   {
     id: 'pair', night: 0, when: 'day',
-    text: 'Two lighthouses that face exactly opposite ways at nightfall are a matched pair, and each reaches a third further all night.',
+    text: 'Two lighthouses that face exactly opposite ways at nightfall are a matched pair, and each reaches a third further for as long as both burn.',
     due: (s, view) => s.rules.pairReach > 1 && view.tool === 'lamp',
   },
   {
@@ -100,6 +101,22 @@ export const RUN_NOTES: readonly Note[] = [
     id: 'unsailed', night: 0, when: 'day', first: channel,
     text: 'No channel here is charted until ships have sailed it once, so no marks show where they will strike. A ship that loses the light drifts with the tide: look for the rocks that lie that way.',
     due: (s) => s.rules.uncharted === 'unsailed' && s.forecast.uncharted.length > 0,
+  },
+  // Each rule is new the first time, so each is told once.
+  ...TWIST_IDS.map((id): Note => ({
+    id: `twist-${id}`, night: 0, when: 'day', text: `${TWISTS[id].name} on this coast. ${TWISTS[id].text}`,
+    due: (s) => s.map.run!.twist === id,
+  })),
+  {
+    id: 'parts', night: 0, when: 'day', pin: false,
+    text: 'Tonight changes part-way through. Under the forecast the night lies in parts: press one, and the chart shows how ships fare in that part alone.',
+    // Where nothing is charted yet it can wait for a night on which it is true.
+    due: (s) => s.forecast.parts.length > 0 && s.forecast.ships > 0,
+  },
+  {
+    id: 'parts-blind', night: 0, when: 'day', pin: false,
+    text: 'Tonight changes part-way through. The panel shows the night in parts: press one to read what holds in it.',
+    due: (s) => s.forecast.parts.length > 0 && s.rules.uncharted === 'all',
   },
   {
     id: 'carry', night: 0, when: 'day',

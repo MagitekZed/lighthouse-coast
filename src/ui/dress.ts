@@ -3,7 +3,7 @@
 import type { GiftId } from '../game/gifts';
 import type { TradeId } from '../game/crew';
 import type { StopId } from '../game/stops';
-import type { WaterId } from '../game/types';
+import type { TwistId, WaterId } from '../game/types';
 import type { StampId } from '../app/story';
 import { svg } from './dom';
 
@@ -14,7 +14,9 @@ export type IconName =
   | 'allHome' | 'clockwork' | 'steadyHand' | 'byEye' | 'trueEye'
   | GiftId | StopId | TradeId | 'crew'
   /** On the map of a run: the water a coast lies in, and a stop on the way that is still to be found out. */
-  | WaterId | 'call';
+  | WaterId | 'call'
+  /** What a coast's nights bring besides, and the last nights of a run. The liner is the Great Ship herself. */
+  | TwistId | 'storm' | 'dark' | 'liner';
 
 export type { StampId };
 

@@ -13,7 +13,7 @@ export interface Sea {
   readonly fixTime: number;
   /** How much longer than that a ship keeps its course after cross bearings. */
   readonly crossFix: number;
-  /** The water runs harder than the chart was drawn for, and slackens at its edge: no light could follow a ship beyond. */
+  /** The water runs harder than the chart was drawn for, on a siren coast or on the last night of a run, and slackens at its edge: no light could follow a ship beyond. */
   readonly edged?: boolean;
 }
 
@@ -111,7 +111,8 @@ export function sail(w: World, sea: Sea, ship: Ship, dt: number): void {
   const way = spec.speed * (1 - (1 - LOST_SPEED) * hold) * (ship.returning ? 0.4 : 1);
   ship.s = Math.min(lane.length, ship.s + way * dt);
   const p = laneAt(lane, ship.s);
-  if (sea.edged && hold > 0) {
+  // One that is finding her way back is still wide of a lane that may bend towards the edge.
+  if (sea.edged && (hold > 0 || off > 0)) {
     const kept = onChart({ x: p.x + ship.offX, y: p.y + ship.offY });
     ship.offX = kept.x - p.x;
     ship.offY = kept.y - p.y;

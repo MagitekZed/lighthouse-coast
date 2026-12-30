@@ -18,6 +18,12 @@ export function seaward(f: Field, x: number, y: number): { angle: number; reach:
   return { angle: Math.atan2(py - y, px - x), reach: Math.hypot(px - x, py - y) };
 }
 
+/** Points along the jetty that starts from here, for other marks to keep off. */
+export function alongJetty(f: Field, { x, y }: Vec2): Vec2[] {
+  const { angle, reach } = seaward(f, x, y);
+  return [0, 0.5, 1].map((t) => ({ x: x + Math.cos(angle) * (reach + 18) * t, y: y + Math.sin(angle) * (reach + 18) * t }));
+}
+
 /** The parts of a circle that lie on the chart, each from one angle to another. */
 export function onSheet(x: number, y: number, r: number): (readonly [number, number])[] {
   const steps = 180;

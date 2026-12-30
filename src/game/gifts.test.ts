@@ -5,7 +5,8 @@ import { angleDiff } from './geometry';
 import { forecastNight } from './forecast';
 import { GIFT_IDS, GIFTS, offersOf, withGift, type GiftId } from './gifts';
 import { clockBearing, isFaint, isLive, makeEmitters, partnersOf, shineAmong, updateMirrors } from './light';
-import { holdLight, lashLight, looseLight, makeNight, pickLamp, releaseLight, seaOf, type Night } from './night';
+import { holdLight, lashLight, looseLight, makeNight, pickLamp, releaseLight, type Night } from './night';
+import { seaOf } from './hours';
 import { rng } from './rng';
 import { payOf, RULES, type Rules } from './rules';
 import { accountOf, answerStop, chartOf, chooseCoast, choicesOf, giftsOf, leaveCoast, newRun, resumeRun, saveRun, stepRun, tradeOf } from './run';
@@ -748,7 +749,7 @@ describe('Blind chart', () => {
   it('reaches further and says nothing of what will happen, by day, in the hand or on trial', () => {
     const map = aboard(['blind'], { reefs: reefAt(10) });
     const s = newSession(map);
-    const silent = { lanes: [], trouble: 0, ships: 0, uncharted: [0], unknown: 4 };
+    const silent = { lanes: [], trouble: 0, ships: 0, uncharted: [0], unknown: 4, parts: [], liner: null };
     expect(s.forecast).toEqual(silent);
     const lamp = place(s, 'lamp', at(34, 5))!;
     expect(s.forecast).toEqual(silent);

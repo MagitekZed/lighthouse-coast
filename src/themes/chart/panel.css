@@ -83,6 +83,10 @@
 .lc-ui .dial .petal { fill: var(--hair); stroke: var(--hair); stroke-width: 0.75; }
 .lc-ui .dial .petal-line { stroke: var(--hair); stroke-width: 0.75; }
 .lc-ui .dial .arrivals path { stroke: var(--soft); stroke-width: 1.5; }
+/* The hours of a night that changes: where one ends, right across the rim. */
+.lc-ui .dial .hours path { stroke: var(--magenta); stroke-width: 4; }
+.lc-ui .dial .hours .past { stroke: var(--soft); }
+.lc-ui .title-block .news { color: var(--danger); font-size: 18px; }
 .lc-ui .dial .through { stroke: var(--ink); stroke-width: 5; }
 .lc-ui .dial .lamp { stroke: var(--magenta); stroke-width: 5; }
 .lc-ui .dial .hand path { stroke-width: 2; }
@@ -280,6 +284,14 @@
   .lc-ui .item .cost { font-size: 15px; }
   .lc-ui .dial { width: 84px; height: 84px; }
   .lc-ui .title .name { top: 16%; }
+  .lc-ui .title-block .news { font-size: 16px; }
+}
+/* The dial stands beside the tools. */
+@media (max-width: 389px) {
+  .lc-ui .tray { padding: 4px; }
+  .lc-ui .item { width: 61px; font-size: 13px; }
+  .lc-ui .item .cost { font-size: 13px; }
+  .lc-ui .dial { width: 74px; height: 74px; }
 }
 @media (max-height: 560px) {
   .lc-ui .album h2 { font-size: 21px; }
@@ -291,6 +303,7 @@
   .lc-ui .hud { padding: 6px; }
   .lc-ui .hud .paper { padding: 5px 8px; }
   .lc-ui .title-block h1 { font-size: 18px; line-height: 1.1; }
+  .lc-ui .title-block .news { font-size: 13px; }
   .lc-ui .hud :is(.tray, .speed, .shelf) { padding: 3px; }
   .lc-ui .item { padding: 2px 1px 3px; line-height: 1.1; }
   .lc-ui .item .icon { width: 24px; height: 24px; margin-bottom: 0; }

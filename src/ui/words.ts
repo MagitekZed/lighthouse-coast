@@ -1,11 +1,11 @@
 // Everything the UI says that depends on the state of play. No DOM: testable headless.
-import type { BuildKind, Building, LensKind, NightDef, ShipKind, WaterId, Weather } from '../game/types';
+import type { BuildKind, Building, LastId, LensKind, NightDef, ShipKind, TwistId, WaterId, Weather } from '../game/types';
 import type { Forecast } from '../game/forecast';
 import type { Quote } from '../game/build';
 import { RULES, type Rules } from '../game/rules';
 import { handSeconds, isClean, type Badges, type NightReport, type Session } from '../game/session';
 import { partnersOf } from '../game/light';
-import { sentBy, summaryOf, tradeOf, type Account, type Run } from '../game/run';
+import { bravePays, keptPays, lastOf, sentBy, summaryOf, tradeOf, type Account, type Run } from '../game/run';
 import { TRADES, type TradeId } from '../game/crew';
 import type { GiftId } from '../game/gifts';
 import type { IconName } from './dress';
@@ -13,8 +13,10 @@ import { askable, forfeit } from '../game/stops';
 import type { Watch } from '../app/watches';
 import type { Progress } from '../app/view';
 import { basePrice, burnOf, feeders, needsTrack, REFUSAL_TEXT } from '../game/build';
-import { seaOf } from '../game/night';
-import { RUN, STOP, TAU } from '../game/tuning';
+import { seaOf } from '../game/hours';
+import type { Sea } from '../game/ships';
+import { LASTS, TWISTS } from '../game/twists';
+import { FIX_TIME, LAST, RUN, STOP, TAU } from '../game/tuning';
 import { RUN_LEGS, type Leg } from '../game/maps/run';
 
 export const BUILD_ORDER: readonly BuildKind[] = ['lamp', 'mirror', 'buoy', 'field'];
@@ -38,17 +40,30 @@ const POINTS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west
 /** Radians, y-down, to the nearest of eight compass points. */
 export const compass = (a: number): string => POINTS[((Math.round((a / TAU) * 8) % 8) + 8) % 8]!;
 
-export function tideText(def: NightDef, rules: Rules = RULES): string {
-  const sea = seaOf(def, rules);
-  const v = Math.hypot(sea.currentX, sea.currentY);
-  if (v < 1) return 'Slack tide';
-  const strength = v < 11 ? 'gentle' : v < 17 ? 'steady' : v < 23 ? 'strong' : 'fierce';
-  return `Tide runs ${compass(def.currentDir)}, ${strength}`;
+const flow = ({ currentX, currentY }: Sea): string | null => {
+  const v = Math.hypot(currentX, currentY);
+  return v < 1 ? null : `${compass(Math.atan2(currentY, currentX))}, ${v < 11 ? 'gentle' : v < 17 ? 'steady' : v < 23 ? 'strong' : 'fierce'}`;
+};
+/** How the tide runs in a part of the night, or over all of it: on the night of the Great Storm that is two tides. */
+export function tideText(def: NightDef, rules: Rules = RULES, part?: Sea): string {
+  const runs = flow(part ?? seaOf(def, rules));
+  if (runs === null) return 'Slack tide';
+  if (part || def.last !== 'storm') return `Tide runs ${runs}`;
+  return `Tide ${compass(def.currentDir)}, then ${compass(def.currentDir + TAU / 2)} and harder`;
 }
+/** How long ships keep a course, where that is not as usual. */
+export const crewsText = (fixTime: number): string => `Crews keep course ${fixTime.toFixed(1)} s instead of ${FIX_TIME}`;
 
-export const hasDerelict = (def: NightDef): boolean => def.ships.some((c) => c.kind === 'derelict');
-const shipsText = (def: NightDef): string =>
-  `${plural(def.ships.reduce((n, c) => n + c.count, 0), 'ship')}${hasDerelict(def) ? ', one of them a derelict' : ''}`;
+/** Of a name in the middle of a sentence. */
+export const within = (name: string): string => name.replace(/^The /, 'the ');
+export const lastName = (id: LastId): string => within(LASTS[id].name);
+
+const sails = (def: NightDef, kind: ShipKind): boolean => def.ships.some((c) => c.kind === kind);
+export const hasDerelict = (def: NightDef): boolean => sails(def, 'derelict');
+const shipsText = (def: NightDef): string => {
+  const known = [...(hasDerelict(def) ? ['a derelict'] : []), ...(sails(def, 'liner') ? [lastName('ship')] : [])];
+  return `${plural(def.ships.reduce((n, c) => n + c.count, 0), 'ship')}${known.length === 0 ? '' : `, ${known.length === 1 ? 'one' : 'two'} of them ${known.join(' and ')}`}`;
+};
 
 /** On a run or in a challenge, what the next night here brings: the water moves every night, and lanes open. Null on the last. */
 export function tomorrowText({ map, nightIndex }: Pick<Session, 'map' | 'nightIndex'>): string | null {
@@ -57,7 +72,8 @@ export function tomorrowText({ map, nightIndex }: Pick<Session, 'map' | 'nightIn
   if (!(map.run || map.dealt) || !def) return null;
   const weather = def.weather === 'clear' ? '' : `, ${def.weather}`;
   const opening = map.lanes.filter((l, i) => l.opens === next && def.ships.some((c) => c.lane === i)).map((l) => `${l.name} opens.`);
-  return [`Tomorrow: ${shipsText(def)}, tide ${compass(def.currentDir)}${weather}.`, ...opening].join(' ');
+  const tide = compass(def.currentDir) + (def.last === 'storm' ? ` until midnight and then ${compass(def.currentDir + TAU / 2)}` : '');
+  return [`Tomorrow${def.last ? ` comes ${lastName(def.last)}` : ''}: ${shipsText(def)}, tide ${tide}${weather}.`, ...opening].join(' ');
 }
 
 const WEATHER_TEXT: Readonly<Record<Weather, string>> = {
@@ -65,11 +81,18 @@ const WEATHER_TEXT: Readonly<Record<Weather, string>> = {
   fog: 'Fog, beams fall short',
   gale: 'Gale, driving the tide',
 };
-export const weatherText = (weather: Weather, { greatLight }: Pick<Rules, 'greatLight'>): string =>
-  (greatLight && weather === 'fog' ? 'Fog, but the great light carries' : WEATHER_TEXT[weather]);
+/** The same over sea smoke, which the great light does not cross either. */
+const SMOKE_TEXT: Readonly<Record<Weather, string>> = {
+  clear: 'Clear air above the sea smoke', fog: 'Fog and sea smoke, beams fall short', gale: 'Gale and sea smoke, a driven tide',
+};
+export function weatherText(weather: Weather, { greatLight, turningReach }: Pick<Rules, 'greatLight' | 'turningReach'>): string {
+  const smoke = turningReach < 1;
+  if (greatLight && weather === 'fog') return smoke ? 'Fog cannot dim the great light, sea smoke can' : 'Fog, but the great light carries';
+  return (smoke ? SMOKE_TEXT : WEATHER_TEXT)[weather];
+}
 
 /** Ships in trouble as a whole number: a faint risk still counts as one ship. */
-export const inTrouble = (f: Forecast): number => (f.trouble < 0.02 ? 0 : Math.max(1, Math.round(f.trouble)));
+export const inTrouble = (f: Pick<Forecast, 'trouble'>): number => (f.trouble < 0.02 ? 0 : Math.max(1, Math.round(f.trouble)));
 
 /** Nothing is safe while the chart cannot answer for all of it. */
 export const isSafe = (f: Forecast): boolean => inTrouble(f) === 0 && f.uncharted.length === 0;
@@ -77,7 +100,7 @@ export const isSafe = (f: Forecast): boolean => inTrouble(f) === 0 && f.uncharte
 /** Does the forecast name any trouble? Uncharted water is not trouble yet. */
 export const isWarning = (f: Forecast): boolean => inTrouble(f) > 0;
 
-const FAINT = 'One ship may need your hand';
+export const FAINT = 'One ship may need your hand';
 export function forecastText(f: Forecast): string {
   if (f.ships === 0 && f.unknown > 0) return 'The chart says nothing of tonight';
   if (isSafe(f)) return 'The coast can hold tonight';
@@ -122,13 +145,15 @@ export function mirrorText(rules: Pick<Rules, 'chain' | 'afterglow'>, fed: boole
 export const buoyText = ({ wakes }: Pick<Rules, 'wakes'>, lit: boolean): string => 'Moored in shallow water. Ships within earshot keep their course, even in fog.'
   + (wakes === 0 ? '' : lit ? ` When light strikes it, it is heard twice as far for ${plural(wakes, 'second')}.` : ' No light reaches this spot to wake it.');
 
-/** Whether a lamp has its match, or how to give it one. Null where the rules know of no such pairs. */
-export function pairText(b: Building, all: readonly Building[], rules: Rules): string | null {
+/** Whether a lamp has its match, or how to give it one. Null where the rules know of no such pairs. `fails`: some lamp goes out tonight, and its match with it. */
+export function pairText(b: Building, all: readonly Building[], rules: Rules, fails = false): string | null {
   if (rules.pairReach === 1 || b.kind !== 'lamp') return null;
   if (!b.fuelled) return 'There is no oil to light it tonight, so it matches no other.';
   const n = partnersOf(b, all, rules).length;
-  if (n > 0) return `Matched with ${n === 1 ? 'another lighthouse' : `${n} others`}. ${n === 1 ? 'Both' : 'All'} reach a third further.`;
-  return `No match yet. Point another lighthouse exactly the other way${rules.counterTurn ? ', turning the same way round,' : ''} and both reach a third further.`;
+  const still = fails ? ' while both burn' : '';
+  if (n === 1) return `Matched with another lighthouse. Both reach a third further${still}.`;
+  if (n > 1) return `Matched with ${n} others. ${fails ? 'Each reaches a third further while one of its matches burns' : 'All reach a third further'}.`;
+  return `No match yet. Point another lighthouse exactly the other way${rules.counterTurn ? ', turning the same way round,' : ''} and both reach a third further${still}.`;
 }
 
 export const lampText = (b: Building, all: readonly Building[], rules: Rules): string =>
@@ -158,13 +183,15 @@ export function feedText(all: readonly Building[], rules: Rules): string | null 
 export function handText(s: Session): string {
   const { freeHold } = s.rules;
   const secs = Math.round(handSeconds(s));
-  if (!s.buildings.some((b) => b.kind === 'lamp' && b.fuelled)) return s.oil >= 1 || freeHold > 0 ? 'no lamp to hold' : `${secs} s of hand`;
+  // By night some may have gone out.
+  const lamps = s.buildings.filter((b) => b.kind === 'lamp' && (s.night ? s.night.emitters.some((e) => e.id === b.id && e.on) : b.fuelled));
+  if (lamps.length === 0) return s.oil >= 1 || freeHold > 0 ? 'no lamp to hold' : `${secs} s of hand`;
   const held = s.night?.hold && s.night.emitters.find((e) => e.held);
   if (held && held.fed) return `${secs} s of hand, this lamp free`;
   if (held && held.free > 0) return `${secs} s of hand, ${Math.ceil(held.free)} free`;
-  const fed = held ? [] : fedLamps(s.buildings, s.rules);
+  const fed = held ? [] : fedLamps(s.buildings, s.rules).filter((b) => lamps.includes(b));
   // A lamp beside a field has no use for them.
-  const first = freeHold > 0 && s.buildings.some((b) => b.kind === 'lamp' && b.fuelled && !fed.includes(b));
+  const first = freeHold > 0 && lamps.some((b) => !fed.includes(b));
   const others = !first ? `${secs} s of hand` : secs > 0 ? `${secs} s of hand, first ${freeHold} free` : `first ${freeHold} s of hand free`;
   return fed.length === 0 ? others : `${others}, field lights ${first ? 'always' : 'free'}`;
 }
@@ -185,47 +212,67 @@ export function quoteText(q: Quote): string {
 }
 
 export const coastText = (leg: number): string => `Coast ${leg + 1} of ${RUN_LEGS.length}`;
-export function nightText({ map, nightIndex }: Pick<Session, 'map' | 'nightIndex'>): string {
+/** Which coast of a run it is, and which night: on the last one the first can be spared, where there is no room for both. */
+export function nightWords({ map, nightIndex }: Pick<Session, 'map' | 'nightIndex'>): readonly [string, string] {
+  const last = map.nights[nightIndex]?.last;
   const night = `ight ${nightIndex + 1}${map.endless ? '' : ` of ${map.nights.length}`}`;
-  return map.run ? `${coastText(map.run.leg)}, n${night}` : map.dealt ? `Challenge, n${night}` : `N${night}`;
+  if (map.run) return [`${coastText(map.run.leg)}, `, last ? lastName(last) : `n${night}`];
+  return ['', map.dealt ? `Challenge, n${night}` : `N${night}`];
 }
 
 /** What stays with whoever let the Rich Ship go. */
 export const DERELICT = 'The ship you let go sails again on the last night of the watch, with nobody at the wheel. She is slow, pays nothing, and once a light has left her keeps her course only half as long. If she founders, she puts out a lantern.';
 /** How she fared, after the news of the others. */
-const hers = ({ derelict, home, scraped, lost }: NightReport): string => {
+const hers = ({ derelict, home, scraped, lost, liner }: NightReport): string => {
   if (derelict === undefined) return '';
-  if (derelict === 'lost') return lost === 1 ? ' She was the ship you let go.' : ' One of them was the ship you let go.';
+  if (derelict === 'lost') {
+    if (liner === 'lost') return lost === 2 ? ' The other ship was the one you let go.' : ' One of the others was the ship you let go.';
+    return lost > 1 ? ' One of them was the ship you let go.' : liner ? ' It was the ship you let go that foundered.' : ' She was the ship you let go.';
+  }
   const [how, many] = derelict === 'home' ? ['came in', home] : ['was pulled off the rocks', scraped];
   return ` The ship you let go ${how}${many > 1 ? ' too' : ''}, with nobody aboard.`;
 };
 
-/** `lives` is how many lanterns are left after the night, `share` how much of its pay a refloated ship brings. */
-export function dawnText(r: NightReport, relit: boolean, lives: number, share = RULES.scraped): string {
+/** And the Great Ship: before the news of any other. */
+const greatShip = ({ liner }: Pick<NightReport, 'liner'>, paid: string): string => (liner === undefined ? ''
+  : liner === 'home' ? 'The Great Ship came in without a scrape. '
+  : liner === 'scraped' ? `The Great Ship ran aground, but she floated free${paid ? `, came in${paid}` : ' and came in'}. `
+  : `The Great Ship foundered, and ${inWords(LAST.ship.lanterns).toLowerCase()} lanterns went out with her. `);
+
+/** `lives` is how many lanterns are left after the night; `scraped`, how much of its pay a refloated ship brings, and `pay`, what that is a share of. */
+export function dawnText(r: NightReport, relit: boolean, lives: number, { scraped: share, pay, bonus }: Pick<Rules, 'scraped' | 'pay' | 'bonus'> = RULES): string {
+  // Under quarantine there is nothing to pay half of.
+  const paid = pay + bonus === 0 ? '' : ` and paid ${share > 1 ? 'double' : 'half'}`;
+  const great = greatShip(r, paid);
+  const also = relit ? ' A lantern is lit again.' : '';
   if (r.lost > 0) {
     const left = lives === 1 ? 'Only one lantern still burns.' : `${lives} lanterns still burn.`;
-    return r.lost === 1 ? `One ship foundered and put out a lantern. ${left} The wreck is marked on the chart.${hers(r)}`
-      : `${r.lost} ships foundered, and each put out a lantern. ${left} The wrecks are marked on the chart.${hers(r)}`;
+    const others = r.lost - (r.liner === 'lost' ? 1 : 0);
+    const other = r.liner === 'lost' ? 'other ' : '';
+    const toll = others === 0 ? '' : others === 1 ? `One ${other}ship foundered and put out a lantern. ` : `${others} ${other}ships foundered, and each put out a lantern. `;
+    return `${great}${toll}${left} ${r.lost === 1 ? 'The wreck is' : 'The wrecks are'} marked on the chart.${hers(r)}`;
   }
-  const also = relit ? ' A lantern is lit again.' : '';
-  // Whoever has nobody aboard pays nothing, so she is told of by herself.
-  const scraped = r.scraped - (r.derelict === 'scraped' ? 1 : 0);
-  if (scraped > 0) {
-    return `Nobody was lost. ${scraped === 1 ? 'One ship was pulled' : `${scraped} ships were pulled`} off the rocks and paid ${share > 1 ? 'double' : 'half'}.${hers(r)}`;
-  }
-  if (r.scraped > 0) return `Every other ship came in clean.${hers(r)}`;
-  if (r.held < 0.5) return `The coast kept itself while you watched.${also}${hers(r)}`;
-  return `Every ship came in clean, with ${plural(Math.max(1, Math.round(r.held)), 'second')} of your hand.${also}${hers(r)}`;
+  // These two are told of by themselves.
+  const scraped = r.scraped - (r.derelict === 'scraped' ? 1 : 0) - (r.liner === 'scraped' ? 1 : 0);
+  if (scraped > 0) return `${great}Nobody was lost. ${scraped === 1 ? 'One ship was pulled' : `${scraped} ships were pulled`} off the rocks${paid}.${hers(r)}`;
+  if (r.scraped > 0) return `${great}Every other ship came in clean.${hers(r)}`;
+  if (r.held < 0.5) return `${great}The coast kept itself while you watched.${also}${hers(r)}`;
+  return `${great}Every ${great ? 'other ship came in clean too' : 'ship came in clean'}, with ${plural(Math.max(1, Math.round(r.held)), 'second')} of your hand.${also}${hers(r)}`;
 }
 
 /** What a dawn brings in, in the order it is counted. */
 export function takingsOf(s: Pick<Session, 'map'>, r: NightReport): (readonly [string, number])[] {
   if (!s.map.run) return [['Paid by ships', r.earned], ['From the fields', r.harvest], ['Harbour stipend', r.stipend]];
-  return ([['Paid by ships', r.earned], ['Fields here', r.harvest], ['Fields elsewhere', r.sent], ['Harbour stipend', r.stipend], ['The man on the quay', r.quay]] as const)
+  // Two rows of nothing would look like a mistake.
+  const unpaid = s.map.run.twist === 'quarantine';
+  const ships = unpaid ? ['Ships and harbour, in quarantine', r.earned + r.stipend] as const : ['Paid by ships', r.earned] as const;
+  return ([ships, ['Fields here', r.harvest], ['Fields elsewhere', r.sent], ...(unpaid ? [] : [['Harbour stipend', r.stipend]] as const), ['The man on the quay', r.quay]] as const)
     .filter(([k, n]) => n !== 0 || !/^(Fields|The man)/.test(k));
 }
 
-export const SHIP_ORDER: readonly ShipKind[] = ['sloop', 'packet', 'freighter', 'derelict'];
+export const SHIP_ORDER: readonly ShipKind[] = ['sloop', 'packet', 'freighter', 'derelict', 'liner'];
+/** So many of a kind; of the Great Ship there is only one. */
+export const kindText = (kind: ShipKind, count: number): string => (kind === 'liner' ? lastName('ship') : plural(count, kind));
 export function convoy(def: NightDef): readonly { kind: ShipKind; count: number }[] {
   return SHIP_ORDER
     .map((kind) => ({ kind, count: def.ships.reduce((n, c) => n + (c.kind === kind ? c.count : 0), 0) }))
@@ -285,20 +332,25 @@ const list = (parts: readonly string[]): string =>
   (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
 export const WATER_NAME: Readonly<Record<WaterId, string>> = { fair: 'Fair water', rough: 'Rough water', uncharted: 'Uncharted water' };
+/** Of a coast, in a few words: the water it lies in, and the rule it changes. */
+export const waterAndTwist = ({ water, twist }: Pick<Leg, 'water' | 'twist'>): string => WATER_NAME[water] + (twist ? ` and ${TWISTS[twist].name.toLowerCase()}` : '');
 const WATER_MEANS: Readonly<Record<WaterId, string>> = {
   fair: 'The usual weather and the usual pay', rough: 'Worse weather', uncharted: 'No channel is charted until ships have sailed it',
 };
-/** What every ship brings on top of her pay for having crossed this water; empty where that is nothing. */
-export function bonusText(water: WaterId, { payTimes }: Pick<Rules, 'payTimes'> = RULES): string {
-  const more = RUN.waters[water] * payTimes;
+/** What every ship brings on top of her pay for having crossed this water; empty where that is nothing. In quarantine no water is paid for. */
+export function bonusText(water: WaterId, { payTimes }: Pick<Rules, 'payTimes'> = RULES, twist?: TwistId): string {
+  const more = twist === 'quarantine' ? 0 : RUN.waters[water] * payTimes;
   return more === 0 ? '' : `every ship brings ${more} more`;
 }
+/** What a coast pays that another would not, for its water and for its twist. */
+export const extraText = (leg: Pick<Leg, 'water' | 'twist' | 'leg'>, rules: Pick<Rules, 'payTimes'> = RULES): string =>
+  [bonusText(leg.water, rules, leg.twist), bravePays(leg) > 0 ? `keeping it pays ${bravePays(leg)} oil more` : ''].filter(Boolean).join(', ');
 /** What a kind of water means for whoever sails into it. */
 export const waterText = (water: WaterId, rules: Pick<Rules, 'payTimes'> = RULES): string => [WATER_MEANS[water], bonusText(water, rules)].filter(Boolean).join(', ');
 
 /** What a run is, before the first one. */
 export const RUN_TERMS: readonly { readonly icon: IconName | 'lantern'; readonly name: string; readonly means: string }[] = [
-  { icon: 'sloop', name: `${inWords(RUN_LEGS.length)} coasts`, means: `${inWords(RUN_LEGS[0]![0]!.nights.length)} nights on each. You choose the way as you go, and see only what comes next. About 35 minutes in all.` },
+  { icon: 'sloop', name: `${inWords(RUN_LEGS.length)} coasts`, means: `${inWords(RUN_LEGS[0]![0]!.nights.length)} nights on each. You choose the way as you go. You see only what comes next, and the night it all ends with. About 35 minutes.` },
   { icon: 'lamp', name: 'Moving on', means: `What you build stays behind, but your crew learn from it. You take everything you earn on the last night, plus up to ${RUN.carry} unspent oil. The rest is lost.` },
   { icon: 'glass', name: 'Gifts', means: 'You take one before the first day, and one more after the first night on each coast.' },
   { icon: 'lantern', name: `${inWords(RUN.lanterns)} lanterns a coast`, means: 'Lose them all and the watch is over. A night can be kept again only if the crew has slept at Slack Water.' },
@@ -346,7 +398,7 @@ export const crewText = (crew: readonly TradeId[], gifts: readonly GiftId[]): st
 /** How many ships a leg has, and what they would bring. */
 export function tradeText(leg: Leg, rules: Rules = RULES): readonly [string, string] {
   const { ships, oil } = tradeOf(leg, rules);
-  return [plural(ships, 'ship'), `up to ${oil} oil`];
+  return [plural(ships, 'ship'), oil > 0 ? `up to ${oil} oil` : `${keptPays(leg)} oil for keeping it`];
 }
 /** Tide and weather of a coast's nights. */
 export const nightsText = (nights: readonly NightDef[], rules: Rules = RULES): string => nights.map((n, i) =>
@@ -373,12 +425,28 @@ export function pledgeText(s: Watched): string | null {
   return s.nightIndex === nights - 1 ? `The man on the quay pays you ${back.wins} oil.` : `One more night without a scrape, and the man on the quay pays you ${back.wins} oil.`;
 }
 
-/** The end of a run, in a sentence or two. */
+/** What became of the Great Ship, on the page that closes the run. */
+const GREAT_SHIP: Readonly<Record<'home' | 'scraped' | 'lost' | 'out', string>> = {
+  home: 'The Great Ship came in without a scrape, with all aboard.', scraped: 'The Great Ship ran aground on the way in, but you brought her home.',
+  lost: `The Great Ship foundered, and ${inWords(LAST.ship.lanterns).toLowerCase()} lanterns went out with her.`, out: 'The Great Ship was still out there.',
+};
+/** Which of the ships lost on the last night she was. She may have found fewer lanterns burning than she can put out. */
+const sunk = (lost: number): string =>
+  `${lost === 1 ? 'It' : 'One of them'} was the Great Ship, and her loss alone puts out ${inWords(LAST.ship.lanterns).toLowerCase()} lanterns.`;
+/** The end of a run, in a few sentences: how far it came, and how its last night went or which it would have been. */
 export function endText(run: Readonly<Run>): string {
   const { won, home, nights, lost } = summaryOf(run);
   const { session: s, leg } = run;
-  if (won) return `${inWords(run.ways.length)} coasts, ${nights} nights, and ${plural(home, 'ship')} home by your light${lost === 0 ? '. Not one was lost.' : '.'}`;
+  const last = lastOf(run);
+  const { lost: took, liner } = s.reports.at(-1) ?? { lost: 0 };
+  const her = GREAT_SHIP[liner ?? 'out'];
+  if (won) {
+    return `${inWords(run.ways.length)} coasts, ${nights} nights, and ${plural(home, 'ship')} home by your light${lost === 0 ? '. Not one was lost.' : '.'} ${last === 'ship' ? her : `You kept the last coast through ${lastName(last)}.`}`;
+  }
   const kept = leg === 0 ? '' : `You kept ${plural(leg, 'coast')} before it. `;
-  const toll = plural(s.reports.at(-1)?.lost ?? 0, 'ship');
-  return `The last lantern went out at ${s.map.name} on night ${s.nightIndex + 1}, which took ${toll}. ${kept}The next watch will have other tides.`;
+  const toll = plural(took, 'ship');
+  // Of the Great Ship's night one would think that it was she who took them.
+  const when = s.def.last === 'ship' ? `on the last night, when ${toll} ${took === 1 ? 'was' : 'were'} lost` : `${s.def.last ? `in ${lastName(last)}` : `on night ${s.nightIndex + 1}`}, which took ${toll}`;
+  const end = !s.def.last ? `${LASTS[last].name} was still to come. ` : last === 'ship' ? `${liner === 'lost' ? sunk(took) : her} ` : '';
+  return `The last lantern went out at ${s.map.name} ${when}. ${end}${kept}The next watch will have other tides.`;
 }

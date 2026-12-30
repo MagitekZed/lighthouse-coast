@@ -1,6 +1,8 @@
 import { aheadOf, answerStop, chooseCoast, choicesOf, giveIn, isSeen, leaveCoast, newRun, stepRun, tradeOf, type Run } from '../game/run';
 import { planOf, RUN_LEGS } from '../game/maps/run';
 import { STOP_IDS, STOPS, type ChoiceId, type StopId } from '../game/stops';
+import { LAST_IDS, LASTS, TWIST_IDS, TWISTS } from '../game/twists';
+import { lastOf } from '../game/run';
 import { beginDay, lightLamps } from '../game/session';
 import { decline, until } from '../game/testkit';
 import { coursesOf, marked, onlyAhead, spotsOf, way } from './route';
@@ -110,13 +112,17 @@ describe('the map of the way', () => {
       }
       // A stop has the same name wherever it lies, so what is told of it is told of the road in sight.
       for (const id of STOP_IDS) if (!seen.stops.has(id)) for (const word of [STOPS[id].name, STOPS[id].offers, `icons/${id}`]) expect(html).not.toContain(word);
+      // A twist is told only of the coasts in sight that have it; the night that ends the watch always, and no other.
+      const twists = new Set(places.flatMap((p) => (p.seen && p.twist ? [p.twist] : [])));
+      for (const id of TWIST_IDS) for (const word of [TWISTS[id].name, TWISTS[id].text, `icons/${id}"`]) if (!twists.has(id)) expect(html).not.toContain(word);
+      for (const id of LAST_IDS) expect(html.includes(LASTS[id].name)).toBe(id === lastOf(run));
       // Nor does anything else on it change with what is hidden: put others there and the page is the same.
       const known = new Set(coursesOf(run).filter((c) => c.stop !== null).map((c) => `${c.leg} ${c.from} ${c.nth}`));
       const others: Run = { ...run, ways: run.ways.map((row, leg) => row.map((p, i) => {
         const roads = p.roads.map((r, nth) => (known.has(`${leg} ${i} ${nth}`) ? r : { ...r, stop: STOP_IDS[(STOP_IDS.indexOf(r.stop) + 1) % STOP_IDS.length]! }));
         if (isSeen(run, leg, i)) return { ...p, roads };
         const other = RUN_LEGS[leg]!.find((c) => c.chart.id !== p.coast)!;
-        return { ...p, roads, coast: other.chart.id, lanes: other.ways[0]!.lanes, seed: 1, flip: 'plain' as const, nights: p.nights.slice(1) };
+        return { ...p, roads, coast: other.chart.id, lanes: other.ways[0]!.lanes, seed: 1, flip: 'plain' as const, nights: p.nights.slice(1), ...(p.twist && { twist: TWIST_IDS.find((t) => t !== p.twist)! }) };
       })) };
       expect([way(others, () => {}), way(others, null)].map((x) => x.el.outerHTML).join('')).toBe(html);
       if (places.some((p) => !p.seen)) looked++;
@@ -134,6 +140,34 @@ describe('the map of the way', () => {
       }
     }
     expect(looked).toBeGreaterThan(40);
+  });
+
+  it('says what a twist does on every card where one decides, and only its name once that is behind', () => {
+    let seen = 0;
+    for (const seed of [1, 2, 3]) {
+      const run = newRun(seed);
+      onward(run);
+      keep(run);
+      const said = (): string => way(run, () => {}).el.outerHTML;
+      for (const { leg } of aheadOf(run)) if (leg.twist) { seen++; expect(said()).toContain(TWISTS[leg.twist].text); }
+      const { twist } = aheadOf(run)[0]!.leg;
+      onward(run);
+      if (twist) expect([said().includes(TWISTS[twist].name), said().includes(TWISTS[twist].text)]).toEqual([true, false]);
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+
+  it('names the last night at the last coast from the first minute, with what it does, and on that coast\'s own card once it is in sight', () => {
+    const run = newRun(4);
+    const { name, text } = LASTS[lastOf(run)];
+    const said = (): string => way(run, () => {}).el.outerHTML;
+    expect([said().includes(name), said().split(text).length - 1]).toEqual([true, 1]);
+    onward(run);
+    for (let k = 0; k < 2; k++) { keep(run); onward(run); }
+    keep(run);
+    // There the whole of it stands on the card, and is not said over again below.
+    expect(said().split(text).length - 1).toBe(1);
+    expect(said()).toContain(`${name}, on night 3.`);
   });
 
   it('tells whoever cannot see it what is known of a place, and no more', () => {

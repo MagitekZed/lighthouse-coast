@@ -1,6 +1,6 @@
 // One night: lamps turning, ships sailing, and the keeper's one pair of hands.
 import type { Bell, Building, Emitter, NightDef, Ship, ShipKind, SimEvent, Vec2 } from './types';
-import { GALE_CURRENT, GIFT, OMEGA, SLEW, TAU } from './tuning';
+import { GIFT, LAST, OMEGA, PERIOD, SLEW, TAU } from './tuning';
 import { angleDiff, lineOfSight } from './geometry';
 import { clockBearing, makeEmitters } from './light';
 import { makeShip, stepShip, type Sea } from './ships';
@@ -8,6 +8,7 @@ import type { World } from './world';
 import { rng } from './rng';
 import { payOf, RULES, type Rules } from './rules';
 import { bellsOf, signalsNow, tell } from './signals';
+import { entries, gapOf, hoursOf, seaOf, setHour, type Hour } from './hours';
 
 export interface Arrival {
   readonly t: number;
@@ -15,12 +16,15 @@ export interface Arrival {
   readonly kind: ShipKind;
 }
 
-/** What became of a derelict. */
+/** What became of a derelict, or of the Great Ship. */
 export type Fate = 'home' | 'scraped' | 'lost';
 
 export interface Night {
   readonly def: NightDef;
-  readonly sea: Sea;
+  sea: Sea;
+  /** What changes tonight, and when; null until the coast it is kept on is known: see `keepHours`. And which of them it is now. */
+  hours: readonly Hour[] | null;
+  hour: number;
   readonly emitters: Emitter[];
   readonly bells: readonly Bell[];
   readonly arrivals: readonly Arrival[];
@@ -43,6 +47,8 @@ export interface Night {
   earned: number;
   /** Set once a derelict is in, or gone. */
   derelict?: Fate;
+  /** The same of the Great Ship. */
+  liner?: Fate;
   wrecks: Vec2[];
   events: SimEvent[];
   nextShip: number;
@@ -50,25 +56,27 @@ export interface Night {
   readonly contact: Set<number>;
 }
 
-export function seaOf(def: NightDef, rules: Rules = RULES): Sea {
-  const v = def.currentSpeed * (def.weather === 'gale' ? GALE_CURRENT : 1) * rules.current;
-  return { currentX: Math.cos(def.currentDir) * v, currentY: Math.sin(def.currentDir) * v, fixTime: rules.fixTime, crossFix: rules.crossFix, edged: rules.current > 1 };
-}
+/** Lanterns put out by the ships lost: one for each, but for the Great Ship. */
+export const tollOf = ({ lost, liner }: Pick<Night, 'lost' | 'liner'>): number => lost + (liner === 'lost' ? LAST.ship.lanterns - 1 : 0);
 
 /**
  * Arrivals spread over the night in shuffled order. The jitter spans the whole gap, so
- * they fall evenly round the lamps' turn: the forecast assumes exactly that.
+ * they fall evenly round the lamps' turn: the forecast assumes exactly that. The Great Ship comes in the
+ * middle of them, within one turn, so that by day her hour is known and by how the lamps then stand is not.
  */
 export function schedule(def: NightDef, seed: number): Arrival[] {
   const r = rng(seed);
   const all: { lane: number; kind: ShipKind }[] = [];
-  for (const c of def.ships) for (let i = 0; i < c.count; i++) all.push({ lane: c.lane, kind: c.kind });
+  for (const c of def.ships) for (let i = 0; i < c.count && c.kind !== 'liner'; i++) all.push({ lane: c.lane, kind: c.kind });
   for (let i = all.length - 1; i > 0; i--) {
     const j = Math.floor(r() * (i + 1));
     [all[i], all[j]] = [all[j]!, all[i]!];
   }
-  const gap = Math.max(5.2, 9.4 - all.length * 0.28);
-  return all.map((a, i) => ({ ...a, t: 1.5 + (i + r()) * gap }));
+  const gap = gapOf(def);
+  const { from, to } = entries(def);
+  const out = all.map((a, i) => ({ ...a, t: from + (i + r()) * gap }));
+  for (const c of def.ships) if (c.kind === 'liner') out.push({ lane: c.lane, kind: c.kind, t: (from + to) / 2 + (r() - 0.5) * PERIOD });
+  return out.sort((a, b) => a.t - b.t);
 }
 
 export function makeNight(
@@ -79,7 +87,7 @@ export function makeNight(
   const rules = opts.rules ?? RULES;
   return {
     def,
-    sea: seaOf(def, rules),
+    sea: seaOf(def, rules), hours: null, hour: 0,
     emitters: makeEmitters(buildings, def, rules),
     bells: bellsOf(buildings),
     arrivals: schedule(def, opts.seed),
@@ -89,17 +97,17 @@ export function makeNight(
 }
 
 /** A night as it stands, as plain JSON. What the day already settles is left out. */
-export type SavedNight = Omit<Night, 'def' | 'sea' | 'rules' | 'contact'> & { readonly contact: readonly number[] };
+export type SavedNight = Omit<Night, 'def' | 'sea' | 'hours' | 'hour' | 'rules' | 'contact'> & { readonly contact: readonly number[] };
 
 export function saveNight(n: Night): SavedNight {
-  const { def: _def, sea: _sea, rules: _rules, contact, ...rest } = n;
+  const { def: _def, sea: _sea, hours: _hours, hour: _hour, rules: _rules, contact, ...rest } = n;
   return structuredClone({ ...rest, contact: [...contact] });
 }
 
 /** Take a night up again at the very step it was saved. */
 export function resumeNight(saved: SavedNight, def: NightDef, rules: Rules): Night {
   const { contact, ...rest } = structuredClone(saved);
-  return { ...rest, def, sea: seaOf(def, rules), rules, contact: new Set(contact) };
+  return { ...rest, def, sea: seaOf(def, rules), hours: null, hour: 0, rules, contact: new Set(contact) };
 }
 
 /** Shortest signed turn from `bearing` that puts any one of the emitter's beams on `want`. */
@@ -243,6 +251,33 @@ export function turnLamp(n: Pick<Night, 't' | 'hold' | 'lashed' | 'minding' | 'r
   if (Math.abs(lag) <= most) e.free = n.rules.freeHold;
 }
 
+/** Work out the hours of a night just begun or taken up again, and which of them it is. That follows from the time, so nothing of it is saved. */
+export function knowHours(w: World, n: Night, buildings: readonly Building[]): void {
+  n.hours = hoursOf(w, buildings, n.def, n.rules);
+  n.hour = n.hours.filter((h) => h.from <= n.t).length - 1;
+  n.sea = n.hours[n.hour]!.sea;
+}
+/** See that the night plays by the hour it is, and say what has changed. */
+function keepHours(w: World, n: Night, buildings: readonly Building[]): void {
+  if (!n.hours) knowHours(w, n, buildings);
+  if (!n.hours) return;
+  while (n.hours[n.hour + 1] && n.hours[n.hour + 1]!.from <= n.t) {
+    const [was, now] = [n.hours[n.hour]!, n.hours[++n.hour]!];
+    setHour(n.emitters, buildings, n.def, n.rules, now);
+    n.sea = now.sea;
+    if (was.sea.currentX * now.sea.currentX + was.sea.currentY * now.sea.currentY < 0) n.events.push({ type: 'turned' });
+    for (const e of n.emitters) {
+      const [before, after] = [was.failing.get(e.id), now.failing.get(e.id)];
+      if (before === after) continue;
+      n.events.push({ type: after ?? 'relit', emitter: e.id });
+      if (after !== 'out') continue;
+      if (n.hold?.emitter === e.id) letGo(n);
+      if (n.lashed?.emitter === e.id) n.lashed = null;
+      if (n.minding?.emitter === e.id) n.minding = null;
+    }
+  }
+}
+
 /** A ship and one of the emitters, as they are written in `contact`. */
 const pairOf = (ship: Ship, emitter: number): number => ship.id * 1024 + emitter;
 
@@ -250,6 +285,7 @@ export const nightOver = (n: Night): boolean => n.entered >= n.arrivals.length &
 
 export function stepNight(w: World, n: Night, buildings: readonly Building[], dt: number): void {
   n.t += dt;
+  keepHours(w, n, buildings);
 
   while (n.entered < n.arrivals.length && n.arrivals[n.entered]!.t <= n.t) {
     const a = n.arrivals[n.entered++]!;
@@ -319,12 +355,12 @@ export function stepNight(w: World, n: Night, buildings: readonly Building[], dt
       const pay = ship.scraped ? Math.ceil(clean * n.rules.scraped) : clean;
       n.home++;
       if (ship.scraped) n.scraped++;
-      if (ship.kind === 'derelict') n.derelict = ship.scraped ? 'scraped' : 'home';
+      if (ship.kind === 'derelict' || ship.kind === 'liner') n[ship.kind] = ship.scraped ? 'scraped' : 'home';
       n.earned += pay;
       n.events.push({ type: 'home', ...at, pay });
     } else {
       n.lost++;
-      if (ship.kind === 'derelict') n.derelict = 'lost';
+      if (ship.kind === 'derelict' || ship.kind === 'liner') n[ship.kind] = 'lost';
       n.wrecks.push({ x: ship.x, y: ship.y });
       n.events.push({ type: 'foundered', ...at });
     }

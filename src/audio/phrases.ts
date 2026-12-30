@@ -17,7 +17,9 @@ export interface Tone {
   readonly pan: number;
   readonly timbre: Timbre;
 }
-export type Kind = 'line' | 'swell' | 'hymn' | 'pair' | 'ripple' | 'echo' | 'haze' | 'dusk' | 'dawn';
+export type Kind = 'line' | 'swell' | 'hymn' | 'pair' | 'ripple' | 'echo' | 'haze' | Herald;
+/** What the coast's own four notes announce: nightfall, daybreak, and the tide turning in the Great Storm. */
+export type Herald = 'dusk' | 'dawn' | 'turn';
 export interface Phrase {
   readonly kind: Kind;
   readonly tones: readonly Tone[];
@@ -31,6 +33,8 @@ export interface Scene {
   readonly night: boolean;
   readonly ease: Ease;
   readonly palette: Palette;
+  /** How many of tonight's lamps still burn, as a share. The music thins as they go out. */
+  readonly burning: number;
   /** What the lamps have just played, oldest first. */
   readonly bells: readonly Bell[];
 }
@@ -45,6 +49,9 @@ export interface Palette {
   readonly lead: readonly Timbre[];
   readonly body: readonly Timbre[];
 }
+
+/** Beats after the tide begins to turn when the four notes, having fallen, start back. */
+export const TURN = 3;
 
 /** No tone outlasts this, so that with the reverb nothing is heard for eight seconds. */
 export const LONGEST = 5.8;
@@ -129,7 +136,7 @@ export class Composer {
     const relief = scene.night && scene.ease === 'safe' && this.was === 'tense';
     this.was = scene.ease;
     for (let tries = 0; ; tries++) {
-      const phrase = this.write(relief ? 'hymn' : this.choose(scene), scene);
+      const phrase = thinned(this.write(relief ? 'hymn' : this.choose(scene), scene), scene.burning);
       const notes = phrase.tones.map((t) => t.note).join(' ');
       if (tries < 20 && (this.recent.includes(notes) || (!relief && phrase.kind === this.kind))) continue;
       this.recent = [...this.recent.slice(-5), notes];
@@ -141,11 +148,12 @@ export class Composer {
   /** Seconds of sea alone. Now and then it is long enough to be forgotten. */
   rest(scene: Scene): number {
     const [least, more] = REST[scene.night ? scene.ease : 'day'];
-    return least + this.random() * more + (this.random() < 0.12 ? 6 : 0);
+    return least + this.random() * more + (this.random() < 0.12 ? 6 : 0) + 4 * (1 - scene.burning);
   }
 
-  /** The swell beneath the coast's own motif at nightfall and daybreak. */
-  herald(kind: 'dusk' | 'dawn', scene: Scene): Phrase {
+  /** The swell beneath the coast's own motif at nightfall and daybreak, and as the tide turns. */
+  herald(kind: Herald, scene: Scene): Phrase {
+    if (kind === 'turn') return { kind, tones: this.turn(scene) };
     const dusk = kind === 'dusk';
     const chord = dusk || scene.ease === 'tense' ? this.pick(scene.palette.open) : scene.palette.safe[0]!;
     const notes = this.voicing(chord, dusk ? 45 : 57, dusk ? 66 : 79).slice(0, 3);
@@ -155,10 +163,22 @@ export class Composer {
     };
   }
 
+  /** A chord that rests, and under the notes as they turn back another that does not. */
+  private turn({ palette }: Scene): Tone[] {
+    const under = (chord: readonly number[], at: number, length: number): Tone[] => {
+      const timbre = this.pick(palette.body);
+      return this.voicing(chord, 45, 66).slice(0, 3).map((note, i) => this.tone(at + i * 0.25, note, length, 0.95, timbre));
+    };
+    return [...under(palette.safe[0]!, 0.5, 3.6), ...under(this.pick(palette.open), TURN, LONGEST)];
+  }
+
   // ── Kinds of phrase ────────────────────────────────────────────────────────
   private choose(scene: Scene): Kind {
-    const { ease, bells, night } = scene;
-    const table = Object.entries(night ? NIGHT[ease] : DAY) as [Kind, number][];
+    const { ease, bells, night, burning } = scene;
+    // Lamp by lamp the full chords go, and single notes are left.
+    const full: readonly Kind[] = ['swell', 'hymn', 'ripple'];
+    const weights: Weights = burning < 1 ? { line: 2, pair: 2, ...NIGHT[ease] } : night ? NIGHT[ease] : DAY;
+    const table = (Object.entries(weights) as [Kind, number][]).map(([kind, w]): [Kind, number] => [kind, full.includes(kind) ? w * burning : w]);
     const able = table.filter(([kind]) => kind !== 'echo' || new Set(bells.map((b) => b.note)).size > 1);
     let r = this.random() * able.reduce((a, [, w]) => a + w, 0);
     return (able.find(([, w]) => (r -= w) < 0) ?? able[0]!)[0];
@@ -197,7 +217,9 @@ export class Composer {
 
   /** Two notes with a great deal of air between them. */
   private pair(scene: Scene): Tone[] {
-    const [root, other] = this.shuffled(this.chord(scene));
+    const lamp = scene.burning < 1 ? scene.bells.at(-1)?.note : undefined;
+    // With lamps out, it is a lamp still burning that sings, and the coast only finds a note to put under it.
+    const [root, other] = lamp === undefined ? this.shuffled(this.chord(scene)) : [this.pick(beneath(lamp)), pitchClass(lamp)];
     const low = nearest(scene.night ? 50 : 67, [root!]);
     const high = nearest(low + this.pick(scene.night ? [12, 16, 19, 24] : [7, 12, 16]), [other!]);
     const body = this.pick(scene.palette.body);
@@ -314,6 +336,17 @@ export class Composer {
     return out;
   }
 }
+
+/** Fewer notes to a chord, and softer, the fewer lamps still burn. */
+function thinned(phrase: Phrase, burning: number): Phrase {
+  if (burning >= 1) return phrase;
+  const most = phrase.kind === 'swell' ? Math.max(2, Math.round(phrase.tones.length * burning)) : Infinity;
+  return { ...phrase, tones: phrase.tones.slice(0, most).map((t) => ({ ...t, level: t.level * (0.65 + 0.35 * burning) })) };
+}
+
+/** Notes of the mode a fifth or a third below this one. */
+const beneath = (note: number): number[] =>
+  [7, 4, 3].map((d) => pitchClass(note - d)).filter((pc) => DORIAN.includes(pitchClass(pc - D4)));
 
 /** Every note of a scale between two pitches. */
 function rungs(scale: readonly number[], lo: number, hi: number): number[] {

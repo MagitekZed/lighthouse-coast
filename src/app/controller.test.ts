@@ -2,12 +2,13 @@
 // belongs to the campaign. No browser: the page is a handful of stubs.
 import { vi } from 'vitest';
 import { json } from '../game/testkit';
-import { beginDay, lightLamps, place, saveSession, setFacing, takeBoon, type Session } from '../game/session';
+import { beginDay, hold, lightLamps, place, quoteAt, saveSession, setFacing, takeBoon, type Session } from '../game/session';
 import type { GiftId } from '../game/gifts';
 import { CELL, COLS, ROWS, TAU } from '../game/tuning';
 import type { Building, Emitter } from '../game/types';
 import { lineOfSight } from '../game/geometry';
 import { makeShip } from '../game/ships';
+import { worksAt } from '../game/world';
 import { CAMPAIGN } from '../game/maps';
 import { DEALS } from '../game/maps/deals';
 import { challengeId } from '../game/deal';
@@ -18,7 +19,7 @@ import { letterFor, pageFor, PAPERS } from './story';
 import { aheadOf, answerStop, chooseCoast, choicesOf, crewOf, leaveCoast, legOf, newRun, saveRun, stepRun, type Run } from '../game/run';
 import { rng } from '../game/rng';
 import { STOP_IDS, type ChoiceId, type StopId } from '../game/stops';
-import type { IAudio, IRenderer, IUi } from './view';
+import { partIndex, type IAudio, type IRenderer, type IUi } from './view';
 import { waitingPrints } from '../ui/prints';
 
 const disk = new Map<string, string>();
@@ -274,7 +275,7 @@ describe('a run in the controller', () => {
     c.actions.lightLamps();
     c.advance(20);
     page.get('pagehide')!({});
-    const slot = 'lighthouse-coast:4:run:5';
+    const slot = 'lighthouse-coast:4:run:6';
     const good = disk.get(slot)!;
     expect(kept()).not.toBeNull();
     const damage = (harm: (d: ReturnType<typeof JSON.parse>) => void): void => {
@@ -288,6 +289,9 @@ describe('a run in the controller', () => {
     damage((d) => { delete d.accounts[0].income; });
     damage((d) => { d.accounts[0].home = null; });
     // The way, and what was settled on it.
+    damage((d) => { d.ways[2][0].twist = 'toString'; });
+    damage((d) => { d.ways[3][0].nights[2].last = 'length'; });
+    damage((d) => { delete d.ways[3][0].nights[2].last; });
     damage((d) => { d.path = [0]; });
     damage((d) => { d.path[1] = 7; });
     damage((d) => { d.answers = []; });
@@ -599,7 +603,7 @@ describe('a run in the controller', () => {
         const r = newRun(seed);
         const road = r.ways[0]![0]!.roads.findIndex((x) => x.stop === 'slack');
         if (road < 0) continue;
-        disk.set('lighthouse-coast:4:run:5', JSON.stringify(saveRun(r)));
+        disk.set('lighthouse-coast:4:run:6', JSON.stringify(saveRun(r)));
         const c = visit();
         setOut(c);
         keepCoast(c);
@@ -869,6 +873,104 @@ describe('a run in the controller', () => {
       mouse('pointerdown', water.x, water.y);
       expect(held(c)).toBe(true);
     });
+  });
+
+  describe('when a lamp goes out', () => {
+    /** The first dark hour about to fall, two lamps standing, and a place on a channel that both could light. */
+    function dusk(): { c: Controller; first: Building; second: Building; water: { x: number; y: number } } {
+      const c = visit();
+      setOut(c);
+      const s = c.current;
+      s.def = { ...s.def, last: 'dark' };
+      s.oil = 400;
+      const { world: w } = s;
+      const sees = (b: { x: number; y: number }, p: { x: number; y: number }): boolean => Math.hypot(b.x - p.x, b.y - p.y) < 380 && lineOfSight(b.x, b.y, p.x, p.y, w.occluders);
+      const cells = Array.from({ length: COLS * ROWS }, (_, k) => ({ col: k % COLS, row: Math.floor(k / COLS) }));
+      const water = w.lanes[0]!.points.find((p) => cells.filter((x) => sees(worksAt('lamp', x), p) && quoteAt(s, 'lamp', x).refusal === null).length > 12)!;
+      for (const x of cells) if (s.buildings.length < 2 && sees(worksAt('lamp', x), water)) place(s, 'lamp', x, 1);
+      Object.assign(s, { lives: 99, oil: 60 });
+      wait(c);
+      c.actions.lightLamps();
+      c.advance(5);
+      const { night: n } = s;
+      const [, dark] = n!.hours!;
+      const first = s.buildings.find((b) => dark!.failing.has(b.id))!;
+      const second = s.buildings.find((b) => b.kind === 'lamp' && b !== first)!;
+      // The first is to answer the press, and nothing is to run dry.
+      n!.t = dark!.from - 0.5;
+      n!.emitters.find((e) => e.id === first.id)!.free = 9;
+      return { c, first, second, water: { x: water.x, y: water.y } };
+    }
+    const inHand = (c: Controller): number | undefined => c.current.night!.hold?.emitter;
+
+    it('gives the press that held it to another, until the finger is lifted', () => {
+      const { c, first, second, water } = dusk();
+      mouse('pointerdown', water.x, water.y);
+      const was = inHand(c);
+      // Whichever answered: only the one that fails is of interest.
+      if (was !== first.id) {
+        mouse('pointerup', water.x, water.y);
+        hold(c.current, water, first.id);
+        (c as unknown as { press: number }).press = 1;
+        c.view.pointer = water;
+      }
+      expect(inHand(c)).toBe(first.id);
+      c.advance(1);
+      expect(c.current.night!.hour).toBe(1);
+      expect(inHand(c)).toBe(second.id);
+      mouse('pointerup', water.x, water.y);
+      c.advance(0.2);
+      expect(inHand(c)).toBeUndefined();
+    });
+
+    it('never starts a hold that nobody asks for, and none again once the oil has run dry', () => {
+      const { c, second, water } = dusk();
+      c.advance(1);
+      expect(inHand(c)).toBeUndefined();
+      c.current.night!.oil = 0.05;
+      c.current.night!.emitters.forEach((e) => { e.free = 0; });
+      mouse('pointerdown', water.x, water.y);
+      expect(inHand(c)).toBe(second.id);
+      c.advance(1);
+      expect(inHand(c)).toBeUndefined();
+    });
+
+    it('answers a press on its dead tower with a lamp that burns', () => {
+      const { c, first, second } = dusk();
+      c.advance(1);
+      second.facing = 0;
+      mouse('pointerdown', first.x, first.y);
+      expect([second.id, undefined]).toContain(inHand(c));
+      expect((c as unknown as { grabbed: Building | null }).grabbed).toBeNull();
+    });
+  });
+
+  it('shows one part of a night that changes, and all of it again on another day', () => {
+    const c = visit();
+    setOut(c);
+    const s = c.current;
+    c.actions.showPart(1);
+    expect(c.view.part ?? null).toBeNull();
+    s.def = { ...s.def, last: 'dark' };
+    s.oil = 400;
+    for (let k = 300; k < COLS * ROWS && s.buildings.length < 3; k++) place(s, 'lamp', { col: k % COLS, row: Math.floor(k / COLS) }, 1);
+    c.actions.showPart(2);
+    expect(partIndex(s.forecast, c.view)).toBe(2);
+    // The same hour, the one lamp burning, though now there is another to go out before it.
+    for (let k = 300; k < COLS * ROWS && s.buildings.length < 4; k++) place(s, 'lamp', { col: k % COLS, row: Math.floor(k / COLS) }, 1);
+    expect(partIndex(s.forecast, c.view)).toBe(3);
+    // With a fifth in hand the strip has a part more, and it is that strip which is pressed.
+    const g = s.buildings.at(-1)!;
+    const forecast = { ...s.forecast, parts: [...s.forecast.parts, s.forecast.parts.at(-1)!] };
+    c.view.ghost = { ...g, quote: quoteAt(s, 'lamp', g.cell), aiming: false, forecast };
+    for (const i of [1, 4, 0, 3]) {
+      c.actions.showPart(i);
+      expect(partIndex(forecast, c.view)).toBe(i);
+    }
+    c.view.ghost = null;
+    wait(c);
+    c.actions.lightLamps();
+    expect(c.view.part).toBeNull();
   });
 
   describe('with two hands', () => {
@@ -1250,6 +1352,28 @@ describe('a run in the controller', () => {
       }
     };
 
+    it('goes on with a night that was saved before nights had hours, at dusk or later', () => {
+      const c = take();
+      wait(c);
+      c.actions.lightLamps();
+      for (const wait of [1, 12]) {
+        c.advance(wait);
+        const seed = dealt(c);
+        c.actions.openTitle();
+        const saved = JSON.parse(disk.get(slot)!);
+        expect(saved.night).not.toHaveProperty('hour');
+        expect(saved.night).not.toHaveProperty('hours');
+        // Nor does a wrong one, whoever wrote it, do any harm.
+        saved.night.hour = 9;
+        disk.set(slot, JSON.stringify(saved));
+        c.actions.playChallenge(second);
+        expect([c.current.seed, c.view.paused]).toEqual([seed, true]);
+        c.actions.setPaused(false);
+        c.advance(3);
+        expect(c.current.night!.hour).toBe(0);
+      }
+    });
+
     it('opens once its coast is kept, dealt from the list, with no letter', () => {
       const c = veteran(first.id);
       c.actions.playChallenge(second);
@@ -1421,11 +1545,11 @@ describe('a run in the controller', () => {
       setOut(c);
       expect(progress().last).toBe('run');
       expect(disk.get(slot)).toBe(before);
-      const sailing = disk.get('lighthouse-coast:4:run:5');
+      const sailing = disk.get('lighthouse-coast:4:run:6');
       c.actions.playChallenge(second);
       expect(dealt(c)).toBe(seed);
       win(c);
-      expect(disk.get('lighthouse-coast:4:run:5')).toBe(sailing);
+      expect(disk.get('lighthouse-coast:4:run:6')).toBe(sailing);
       expect(c.view.run!.stage).toBe('coast');
     });
 
@@ -1481,12 +1605,12 @@ describe('a run in the controller', () => {
   it('starts clean from a damaged slot', () => {
     const c = visit();
     setOut(c);
-    const good = JSON.parse(disk.get('lighthouse-coast:4:run:5')!);
+    const good = JSON.parse(disk.get('lighthouse-coast:4:run:6')!);
     for (const bad of ['', '{', '5', '[]', '{}', 'null', JSON.stringify({ ...good, leg: 9 }), JSON.stringify({ ...good, accounts: 3 }),
       JSON.stringify({ ...good, session: { ...good.session, oil: null } }), JSON.stringify({ ...good, session: { ...good.session, phase: 'night', night: null } }),
       JSON.stringify({ ...good, ways: [] }), JSON.stringify({ ...good, session: null }),
       JSON.stringify({ ...good, ways: good.ways.map((ls: object[], i: number) => (i === 2 ? ls.map((l) => ({ ...l, lanes: 'x' })) : ls)) })]) {
-      disk.set('lighthouse-coast:4:run:5', bad);
+      disk.set('lighthouse-coast:4:run:6', bad);
       const d = visit();
       expect(d.view.run).toBeNull();
       setOut(d);

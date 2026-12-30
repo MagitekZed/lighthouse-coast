@@ -26,7 +26,7 @@ export interface Cell {
 }
 
 // ── Ships ────────────────────────────────────────────────────────────────────
-export type ShipKind = 'sloop' | 'packet' | 'freighter' | 'derelict';
+export type ShipKind = 'sloop' | 'packet' | 'freighter' | 'derelict' | 'liner';
 export type ShipState = 'sailing' | 'aground' | 'home' | 'foundered';
 
 export interface Ship {
@@ -140,6 +140,9 @@ export type Flip = 'plain' | 'across' | 'down' | 'round';
 export type Weather = 'clear' | 'fog' | 'gale';
 /** What kind of water a coast of a run lies in. It is all that is known of a coast further off than the next. */
 export type WaterId = 'fair' | 'rough' | 'uncharted';
+/** A rule that one coast of a run changes for all its nights, and what the last night of the whole watch is: see twists.ts. */
+export type TwistId = 'badOil' | 'smoke' | 'green' | 'quarantine';
+export type LastId = 'storm' | 'dark' | 'ship';
 export interface Convoy {
   readonly lane: number;
   readonly kind: ShipKind;
@@ -152,6 +155,8 @@ export interface NightDef {
   /** World units per second. */
   readonly currentSpeed: number;
   readonly weather: Weather;
+  /** Set on the last night of a run. */
+  readonly last?: LastId;
 }
 export interface MapLabel {
   readonly text: string;
@@ -193,6 +198,7 @@ export interface RunTerms {
   /** The campaign coast it was made from. */
   readonly from: string;
   readonly water: WaterId;
+  readonly twist?: TwistId;
   /** Draws the run's gifts. */
   readonly seed: number;
   /** Gifts it arrives with. */
@@ -268,11 +274,11 @@ export interface Emitter {
   halfArc: number;
   /** How far it reaches now; and by itself, and in the keeper's hand. */
   range: number;
-  readonly reach: number;
-  readonly grasp: number;
+  reach: number;
+  grasp: number;
   /** Lamps: 1 with the clock, -1 against it. */
   readonly spin: 1 | -1;
-  /** Lamps: always true when fuelled. Mirrors: throwing light, whether struck or still glowing. */
+  /** Lamps: true when fuelled, unless this hour of the night has put it out. Mirrors: throwing light, whether struck or still glowing. */
   on: boolean;
   /** Mirrors: light that began at a burning lamp falls on it this step. Only that is ever passed on. */
   struck: boolean;
@@ -309,4 +315,8 @@ export type SimEvent =
   | { readonly type: 'horn' }
   | { readonly type: 'crossed'; readonly ship: number; readonly x: number; readonly y: number }
   | { readonly type: 'woken'; readonly x: number; readonly y: number }
-  | { readonly type: 'dry' };
+  | { readonly type: 'dry' }
+  /** The tide has turned right round. */
+  | { readonly type: 'turned' }
+  /** A lamp has gone out, burns low, or is as it was. */
+  | { readonly type: 'out' | 'low' | 'relit'; readonly emitter: number };

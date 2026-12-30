@@ -1,13 +1,14 @@
 // Night: ships, what they know, what the sea is doing to them, and the keeper's hand.
 import type { Night } from '../../game/night';
-import { BUOY_RADIUS, GIFT, TAU } from '../../game/tuning';
+import { BUOY_RADIUS, GIFT, LAST, TAU, WORLD_H, WORLD_W } from '../../game/tuning';
+import { LASTS } from '../../game/twists';
 import type { Vec2 } from '../../game/types';
 import type { Pen } from '../../render/Pen';
 import type { Marks } from '../../render/print';
-import { plight, trimStart, type Afloat, type Effect, type EffectLives, type HandPose, type Wake } from '../../render/sailing';
+import { plight, trimStart, type Afloat, type Effect, type EffectLives, type EffectWords, type HandPose, type Wake } from '../../render/sailing';
 import { chevrons } from './day';
 import { INK } from './palette';
-import { hull, HULL_LENGTH } from './symbols';
+import { hull, HULL_LENGTH, lanternMark, wreck } from './symbols';
 
 /** Never quite gone, even with the whole forecast printed over them. */
 export const lanes: Marks['lanes'] = (pen, all, alpha) => {
@@ -87,6 +88,26 @@ export function ship(pen: Pen, { ship, x, y, heading }: Afloat, n: Night, moving
   }
 }
 
+/** Rain in fine slanted rules, each stroke somewhere else every time it falls. It keeps inside the neat line. */
+export const rain: Marks['rain'] = (pen, strength, clock, lean) => {
+  const some = (n: number): number => {
+    const v = Math.sin(n * 78.233 + 1.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const k = pen.stature;
+  const [dx, dy] = [0.34 * lean, 0.94];
+  for (let i = 0; i < 150; i++) {
+    const at = clock / 0.5 + some(i);
+    const n = i * 31.7 + Math.floor(at) * 7.3;
+    const t = at % 1;
+    const x = some(n) * (WORLD_W + 200) - 100 + dx * 140 * t;
+    const y = some(n + 0.5) * (WORLD_H + 200) - 200 + dy * 140 * t;
+    const l = (26 + 26 * some(n + 0.9)) * k;
+    if (x < 12 || x > WORLD_W - 12 || x + dx * l < 12 || x + dx * l > WORLD_W - 12 || y < 12 || y + dy * l > WORLD_H - 12) continue;
+    pen.line(x, y, x + dx * l, y + dy * l, 1.1 * k, INK.quiet, strength * 0.75 * Math.min(1, 4 * t, 4 * (1 - t)));
+  }
+};
+
 /** A dotted bearing from the light, and a ring round the ship that shortens as the time runs out. */
 export function minding(pen: Pen, e: Vec2, { x, y }: Vec2, length: number, left: number): void {
   const k = pen.stature;
@@ -122,12 +143,60 @@ export function hand(pen: Pen, { x, y, holding, lamp: e }: HandPose, clock: numb
 }
 
 export const LIFE = {
-  flash: 0.7, home: 1.8, refloat: 1.1, foundered: 1.4, aground: 0.9, lost: 0.8, crossed: 1, woken: 0.8,
+  flash: 0.7, home: 1.8, refloat: 1.1, foundered: 1.4, aground: 0.9, lost: 0.8, crossed: 1, woken: 0.8, out: 1.8, low: 1.4, relit: 1.2,
+  greatHome: 4.4, greatLost: 4.4,
 } as const satisfies EffectLives;
+/** A chart keeps to its signs, but she is written in by name. */
+export const WORDS = { greatHome: `${LASTS.ship.name} is home`, greatLost: `${LASTS.ship.name} is lost` } as const satisfies EffectWords;
+
+/** How far out from her each mark for what became of the Great Ship reaches, in world units, for its words to keep clear of. */
+export const GREAT = { greatHome: 102, greatLost: 68 } as const;
+/** The rose is wide enough as it is: a small chart has no room for one twice the size. */
+export const roseSize = (stature: number): number => Math.min(1.4, stature);
+/** A compass rose struck round her, point by point, and two rings that run out from it. */
+function greatHome(pen: Pen, e: Effect, t: number): void {
+  const k = roseSize(pen.stature);
+  const drawn = e.still ? 1 : 1 - (1 - Math.min(1, t * 3)) ** 3;
+  const a = Math.min(1, 2.4 * (1 - t));
+  const r = 58 * k;
+  for (let i = 0; i < 32; i++) {
+    if (i / 32 > drawn) break;
+    const q = (i / 32) * TAU - Math.PI / 2;
+    const far = (i % 8 === 0 ? 44 : i % 4 === 0 ? 32 : i % 2 === 0 ? 20 : 10) * k;
+    const [c, s] = [Math.cos(q), Math.sin(q)];
+    if (i % 4 === 0) {
+      const w = 6 * k;
+      pen.fill([e.x + c * (r + far), e.y + s * (r + far), e.x + c * r - s * w, e.y + s * r + c * w, e.x + c * r + s * w, e.y + s * r - c * w], INK.lantern, a);
+    } else pen.line(e.x + c * r, e.y + s * r, e.x + c * (r + far), e.y + s * (r + far), 1.8 * k, INK.main, a);
+  }
+  pen.arc(e.x, e.y, r, 2.6 * k, -Math.PI / 2, -Math.PI / 2 + TAU * drawn, INK.main, a);
+  pen.arc(e.x, e.y, r - 7 * k, 1.1 * k, -Math.PI / 2, -Math.PI / 2 + TAU * drawn, INK.main, a);
+  if (!e.still) for (const from of [0.05, 0.2]) {
+    const u = Math.min(1, Math.max(0, (t - from) / 0.7));
+    if (u > 0 && u < 1) pen.ring(e.x, e.y, r + 150 * (1 - (1 - u) ** 3), 2 * k, INK.lantern, (1 - u) * 0.8);
+  }
+}
+
+/** The stamp comes down twice as wide as for any other ship. In it is the sign for a wreck, and under that the lights she puts out are struck off. */
+function greatLost(pen: Pen, e: Effect, t: number): void {
+  const k = pen.stature;
+  const a = Math.min(1, 3 * (1 - t));
+  const r = (e.still ? 66 : 66 + 60 * (1 - Math.min(1, t * 7)) ** 2) * k;
+  pen.alpha(a);
+  pen.disc(e.x, e.y, r, INK.paper, 0.82);
+  pen.ring(e.x, e.y, r, 3.6 * k, INK.danger);
+  pen.ring(e.x, e.y, r - 7 * k, 1.2 * k, INK.danger);
+  wreck(pen, e.x, e.y - 17 * k, 2.1, a);
+  const n = LAST.ship.lanterns;
+  for (let i = 0; i < n; i++) lanternMark(pen, e.x + (i - (n - 1) / 2) * 25 * k, e.y + 28 * k, 1.1, t < 0.22 + (0.4 * i) / n);
+  pen.alpha(1);
+}
 
 export function effect(pen: Pen, e: Effect, t: number, out: number): void {
   const a = 1 - t;
-  if (e.type === 'flash') pen.ring(e.x, e.y, 13 + 15 * out, 1.8, INK.lantern, a * 0.9);
+  if (e.type === 'greatHome') greatHome(pen, e, t);
+  else if (e.type === 'greatLost') greatLost(pen, e, t);
+  else if (e.type === 'flash') pen.ring(e.x, e.y, 13 + 15 * out, 1.8, INK.lantern, a * 0.9);
   else if (e.type === 'lost') pen.ring(e.x, e.y, 24 - 8 * out, 1.5, INK.danger, a * 0.8);
   else if (e.type === 'crossed') {
     // The two bearings laid down from the lamps, crossing where the ship is.
@@ -147,6 +216,18 @@ export function effect(pen: Pen, e: Effect, t: number, out: number): void {
       const q = (i / 12) * TAU;
       const r = 24 + 22 * out;
       pen.line(e.x + Math.cos(q) * r, e.y + Math.sin(q) * r, e.x + Math.cos(q) * (r + 7 * a), e.y + Math.sin(q) * (r + 7 * a), 1.6, INK.lantern, a);
+    }
+  } else if (e.type === 'out' || e.type === 'low') {
+    // The light closes on its lantern: to nothing, or to half of what it was.
+    const k = pen.stature;
+    pen.ring(e.x, e.y, ((e.type === 'out' ? 11 : 24) + (e.type === 'out' ? 43 : 30) * (1 - out)) * k, 2.4 * k, INK.lantern, Math.min(1, a * 1.8));
+    if (e.type === 'out') for (const s of [-1, 1]) pen.line(e.x - 17 * k, e.y - 17 * s * k, e.x + 17 * k, e.y + 17 * s * k, 2.6 * k, INK.danger, Math.min(1, a * 1.8) * Math.min(1, t * 4));
+  } else if (e.type === 'relit') {
+    const k = pen.stature;
+    pen.ring(e.x, e.y, (11 + 34 * out) * k, 2.4 * k, INK.lantern, a);
+    for (let i = 0; i < 8; i++) {
+      const q = (i / 8) * TAU;
+      pen.line(e.x + Math.cos(q) * 16 * k, e.y + Math.sin(q) * 16 * k, e.x + Math.cos(q) * (16 + 20 * out) * k, e.y + Math.sin(q) * (16 + 20 * out) * k, 2 * k, INK.lantern, a);
     }
   } else if (e.type === 'aground') {
     for (const k of [0, 1]) pen.ring(e.x, e.y, 14 + (30 + k * 16) * out, 2.4 - k, INK.danger, a);

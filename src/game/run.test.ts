@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildKind, NightDef, ShipKind, WaterId } from './types';
-import { COLS, DT, ENTRY_FIX, PILOT, ROWS, RUN, SHIP, STOP, TAU } from './tuning';
+import { COLS, DT, ENTRY_FIX, PILOT, ROWS, RUN, SHIP, STOP, TAU, TWIST } from './tuning';
 import { quote } from './build';
 import { flipName } from './flip';
 import { forecastNight, isSettled, unchartedLanes } from './forecast';
@@ -16,7 +16,7 @@ import {
 } from './run';
 import { beginDay, hold, lightLamps, newSession, place, quoteAt, release, step, takeBoon, withOneMore, type Session } from './session';
 import { STOP_IDS, type ChoiceId, type StopId } from './stops';
-import { seaOf } from './night';
+import { seaOf } from './hours';
 import { makeShip, sail } from './ships';
 import { at, decline, json } from './testkit';
 import { buildWorld, type World } from './world';
@@ -489,7 +489,7 @@ describe('the coasts of a run', () => {
 
   it('are never harder or easier for the year: the same number of ships every time', () => {
     for (let seed = 0; seed < 40; seed++) {
-      for (const l of drawWays(rng(seed)).flat()) expect(l.nights.map((n) => total(n.ships.map((c) => c.count)))).toEqual(planOf(l).nights.map((n) => total(n.ships)));
+      for (const l of drawWays(rng(seed)).flat()) expect(l.nights.map((n) => total(n.ships.filter((c) => c.kind !== 'liner').map((c) => c.count)))).toEqual(planOf(l).nights.map((n) => total(n.ships)));
     }
   });
 
@@ -923,7 +923,9 @@ describe('a whole run', () => {
     // One field on each coast: 4 a dawn while there and 2 after, for the eleven dawns that count.
     expect(sum.income.fields).toBe(4 * 11);
     expect(sum.income.sent).toBe(2 * (8 + 5 + 2));
-    expect(sum.income.stipend).toBe(STIPEND * 11);
+    // In quarantine the harbour pays on arrival instead.
+    const shut = run.accounts.filter((_, leg) => legOf(run, leg).twist === 'quarantine').length;
+    expect(sum.income.stipend).toBe(STIPEND * (11 - 3 * shut) + TWIST.quarantine.advance * shut);
     expect(sum.income.commission).toBe(run.accounts.slice(0, LAST).reduce((n, a) => n + totalOf(a.commission), 0));
     expect(run.accounts[LAST]!.commission).toEqual({ kept: 0, clean: 0, lanterns: 0 });
     // Nothing moves once it is over.

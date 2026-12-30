@@ -13,6 +13,10 @@ export const INK = {
   main: ink(HEX.ink, 1, HEX.nPaper, 1),
   /** Printed furniture that should sit back. */
   quiet: ink(HEX.ink, 0.62, HEX.nQuiet, 0.8),
+  /** The clock beside a lamp that will fail: working ink by day, and set back at night. */
+  dial: ink(HEX.ink, 1, 0x8fb9ba, 1),
+  /** A tower that bears no light: plain by day. */
+  unlit: ink(HEX.ink, 1, HEX.nQuiet, 1),
   faint: ink(HEX.ink, 0.17, HEX.nQuiet, 0.16),
   hachure: ink(0x7d6436, 0.9, HEX.nQuiet, 0.42),
   /** Body of a symbol, knocked out of whatever is underneath. */

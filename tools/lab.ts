@@ -1,15 +1,17 @@
 // One coast of a run by itself, for tuning it quickly on a leg it may stand on, with oil and gifts such as
 // a run would bring there.
-//   npx vite-node tools/solve.ts coast-of-run <mapId> <leg> [years] [seedSet] [flip] [water] [-j4]
+//   npx vite-node tools/solve.ts coast-of-run <mapId> <leg> [years] [seedSet] [flip] [water] [twist or last night] [-j4]
 // Name `every` in place of a coast to set all those of the leg side by side. A flip is `plain`, `across`,
 // `down` or `round`; with none, the years take them in turn. A water is `fair`, `rough` or `uncharted`; with none, or
 // `all`, each of those the leg may bring has a line, for the same years and the same keepers. One flip and one water
-// may be named in either order. Each year is three stays, by three sets of gifts.
+// may be named in any order, and so may a twist (`badOil`, `smoke`, `green`, `quarantine`) or, on the last leg, a last night
+// (`storm`, `dark`, `ship`). `twists` tries each of them, and the coast without; on the last leg that is what happens anyway. Each year is three stays, by three sets of gifts.
 import type { GiftId } from '../src/game/gifts';
-import { drawLeg, runCoast, RUN_LEGS, type RunCoast } from '../src/game/maps/run';
-import { totalOf } from '../src/game/run';
+import { asLast, drawLeg, runCoast, RUN_LEGS, type RunCoast } from '../src/game/maps/run';
+import { LAST_IDS, TWIST_IDS, TWISTS } from '../src/game/twists';
+import { advanceOf, keptPays, totalOf } from '../src/game/run';
 import { FLIPS } from '../src/game/flip';
-import type { Flip, WaterId } from '../src/game/types';
+import type { Flip, LastId, TwistId, WaterId } from '../src/game/types';
 import { rng } from '../src/game/rng';
 import { beginDay, newSession, step, takeBoon, type Session } from '../src/game/session';
 import { DT, RUN } from '../src/game/tuning';
@@ -20,7 +22,7 @@ import { bellLine, moorings } from './bells';
 import { spread as shared, work } from './spread';
 
 /** Oil a run usually has as it wakes on each leg's first morning: the middle of what `solve run` reports. */
-const PURSE = [RUN.startOil, 110, 160, 190] as const;
+const PURSE = [RUN.startOil, 110, 145, 165] as const;
 /** What the usual run holds by its last coast, in the order taken: one for each keeper of clockwork and of the hand, and none. */
 const SETS: Readonly<Record<string, readonly GiftId[]>> = {
   none: [],
@@ -33,6 +35,8 @@ interface Try {
   readonly leg: number;
   readonly coast: number;
   readonly water: WaterId;
+  /** What is odd about it: a twist, or on the last leg the last night. */
+  readonly odd: TwistId | LastId | null;
   readonly flip: Flip;
   readonly seed: number;
   readonly set: string;
@@ -55,12 +59,13 @@ function give(s: Session, gift: GiftId | undefined): void {
   if (gift) takeBoon(s, gift);
 }
 
-const STAY = work('stay', ({ leg, coast, water, flip, seed, set, keeper, thrift }: Try): Trial => {
+const STAY = work('stay', ({ leg, coast, water, odd, flip, seed, set, keeper, thrift }: Try): Trial => {
   const gifts = SETS[set]!;
-  const at = drawLeg(RUN_LEGS[leg]![coast]!, leg, water, rng(seed), flip);
+  const drawn = drawLeg(RUN_LEGS[leg]![coast]!, leg, water, rng(seed), flip);
+  const at = !odd ? drawn : odd in TWISTS ? { ...drawn, twist: odd as TwistId } : asLast(drawn, odd as LastId);
   // One is taken before setting out and one at the first dawn of each coast.
   const held = leg === 0 ? 0 : leg + 1;
-  const s = newSession(runCoast(at, PURSE[leg]!, at.nights.map(() => 0), {
+  const s = newSession(runCoast(at, PURSE[leg]! + advanceOf(at), at.nights.map(() => 0), {
     seed, gifts: gifts.slice(0, held), crew: [], pledge: null,
   }), at.seed);
   const r = rng(seed);
@@ -72,12 +77,12 @@ const STAY = work('stay', ({ leg, coast, water, flip, seed, set, keeper, thrift 
     give(s, s.nightIndex === 0 ? gifts[leg + 1] : undefined);
     beginDay(s);
   }
-  const { kept, clean, lantern } = RUN.commission;
+  const { clean, lantern } = RUN.commission;
   const won = s.phase === 'won';
   return {
     kept: won, nights, home: sum(s.reports.map((x) => x.home)), pay: sum(s.reports.map((x) => x.earned)),
     bells: moorings(s.map, s.buildings), mirrors: s.buildings.filter((b) => b.kind === 'mirror').length,
-    commission: won ? totalOf({ kept, clean: clean * sum(s.reports.map((x) => x.home - x.scraped)), lanterns: lantern * s.lives }) : 0,
+    commission: won ? totalOf({ kept: keptPays(at), clean: clean * sum(s.reports.map((x) => x.home - x.scraped)), lanterns: lantern * s.lives }) : 0,
   };
 });
 
@@ -95,10 +100,10 @@ function row(name: string, ts: readonly Trial[]): string[] {
 }
 
 /** Years on one coast of a leg: by each set of gifts, the good keepers and their thrifts taking turns. */
-const stays = (leg: number, coast: number, water: WaterId, years: number, seedSet: number, flip?: Flip): Try[] =>
+const stays = (leg: number, coast: number, water: WaterId, odd: Try['odd'], years: number, seedSet: number, flip?: Flip): Try[] =>
   Array.from({ length: years }, (_, i) => Object.keys(SETS).map((set): Try => ({
     // Four flips against three keepers: every pairing of them comes round.
-    leg, coast, water, flip: flip ?? FLIPS[i % FLIPS.length]!, seed: runSeed(seedSet, i), set, keeper: GOOD[i % GOOD.length]!, thrift: THRIFT[i % THRIFT.length]!,
+    leg, coast, water, odd, flip: flip ?? FLIPS[i % FLIPS.length]!, seed: runSeed(seedSet, i), set, keeper: GOOD[i % GOOD.length]!, thrift: THRIFT[i % THRIFT.length]!,
   }))).flat();
 
 /** What kinds of water a leg may bring. The last is never fair. */
@@ -112,10 +117,13 @@ export async function tryCoast(name: string, leg: number, years: number, seedSet
   if (coasts.length === 0) throw new Error(`No run calls at ${name} on leg ${leg + 1}. Those that may stand there: ${here.map((c) => c.chart.id).join(', ')}`);
   const flip = FLIPS.find((f) => how.includes(f));
   const water = WATERS.find((w) => how.includes(w));
-  const odd = how.find((x) => x !== 'all' && x !== flip && x !== water);
-  if (odd) throw new Error(`Neither a flip nor a water: ${odd}. One of each may be named: ${FLIPS.join(', ')}; ${WATERS.join(', ')}, all`);
+  const oddities: readonly Try['odd'][] = leg === RUN_LEGS.length - 1 ? LAST_IDS : [null, ...TWIST_IDS];
+  const one = oddities.find((x) => x !== null && how.includes(x));
+  const strange = how.find((x) => !['all', 'twists', flip, water, one].includes(x));
+  if (strange) throw new Error(`Neither a flip, a water nor what may be odd about this leg: ${strange}. One of each may be named: ${FLIPS.join(', ')}; ${WATERS.join(', ')}, all; ${oddities.filter(Boolean).join(', ')}, twists`);
+  const odds = one ? [one] : leg === RUN_LEGS.length - 1 || how.includes('twists') ? oddities : [null];
   const waters = water ? [water] : watersOn(leg);
-  const tries = coasts.flatMap((c) => waters.flatMap((w) => stays(leg, c.i, w, years, seedSet, flip)));
+  const tries = coasts.flatMap((c) => waters.flatMap((w) => odds.flatMap((odd) => stays(leg, c.i, w, odd, years, seedSet, flip))));
   const done = (await shared(STAY, tries)).map((trial, i) => ({ ...tries[i]!, trial }));
   const line = (title: string, of: (x: Try) => boolean): string[] => row(title, done.filter(of).map((x) => x.trial));
   const rows = [
@@ -125,6 +133,8 @@ export async function tryCoast(name: string, leg: number, years: number, seedSet
       ...(coasts.length === 1 ? Object.keys(SETS).map((set) => line(`  gifts: ${set}`, (x) => x.coast === c.i && x.water === w && x.set === set)) : []),
     ])),
     ...(coasts.length > 1 ? waters.map((w) => line(`every coast, ${w}`, (x) => x.water === w)) : []),
+    ...(odds.length > 1 ? odds.map((odd) => line(odd ?? 'no twist', (x) => x.odd === odd)) : []),
+    ...(odds.length > 1 ? GOOD.flatMap((k) => odds.map((odd) => line(`  ${k}: ${odd ?? 'no twist'}`, (x) => x.odd === odd && x.keeper === k))) : []),
   ];
   console.log([
     `coast ${leg + 1} of a run, ${flip ?? 'every way up'}, ${years} years of set ${seedSet}, ${years * Object.keys(SETS).length} stays a line, arriving with ${PURSE[leg]} oil; the good keepers take turns`,

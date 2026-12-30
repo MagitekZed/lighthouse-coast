@@ -3,7 +3,9 @@
 import { CELL, TAU } from '../../game/tuning';
 import type { LensKind, ShipKind, Vec2 } from '../../game/types';
 import type { World } from '../../game/world';
+import type { Due } from '../../render/due';
 import type { Field } from '../../render/field';
+import type { Spell } from '../../render/failing';
 import type { Ink } from '../../render/ink';
 import { seaward } from '../../render/lay';
 import type { Lettering } from '../../render/names';
@@ -78,6 +80,8 @@ export function lighthouse(pen: Pen, { x, y, drop, bearing, lens, live, alpha, l
     pen.stand(x, top, 0, TALL);
   }
 
+  // At night a tower without its light sinks back into the dark.
+  const [stone, paint] = live ? [INK.paper, INK.red] : [INK.wall, INK.roof];
   const narrow = pen.stature ** -0.6;
   const rock = ROCK.map((v, i) => (i % 2 ? foot + v : v * narrow));
   pen.path(rock, 4, INK.clear, 1, 1, true);
@@ -87,30 +91,30 @@ export function lighthouse(pen: Pen, { x, y, drop, bearing, lens, live, alpha, l
   pen.path(tower, 9, INK.key, 1, 1, true);
   pen.path(DOME, 6, INK.key, 1, 1, true);
   pen.path(ROOM, 6, INK.key, 1, 1, true);
-  pen.fill(tower, INK.paper);
+  pen.fill(tower, stone);
   const band = (t0: number, t1: number, tint: Ink): void => {
     const h = (t: number): number => 8 + 4.5 * t;
     const v = (t: number): number => 11 + (foot - 11) * t;
     pen.fill([-h(t0) + 1.2, v(t0) + 1.4, h(t0) + 1.2, v(t0) - 1.4, h(t1) + 1.2, v(t1) - 1.4, -h(t1) + 1.2, v(t1) + 1.4], tint);
   };
   if (lens === 'twin') {
-    band(0.1, 0.28, INK.red);
-    band(0.42, 0.6, INK.red);
-    band(0.74, 0.92, INK.red);
-  } else if (lens === 'long') band(0.3, 0.98, INK.red);
+    band(0.1, 0.28, paint);
+    band(0.42, 0.6, paint);
+    band(0.74, 0.92, paint);
+  } else if (lens === 'long') band(0.3, 0.98, paint);
   else {
-    band(0.12, 0.38, INK.red);
-    band(0.64, 0.92, INK.red);
+    band(0.12, 0.38, paint);
+    band(0.64, 0.92, paint);
   }
   // The shaded side, in three slips of the knife.
   for (const [a, b, c, d, w] of [[7, 13, 11, 3, 3.4], [4.6, 20, 7.4, 2, 2.2], [2.4, 30, 3.6, 1, 1.6]] as const) pen.gouge(c, foot - d, a, b, w, INK.key);
   pen.fill([-12, 7, 12, 7, 11, 12, -11, 12], INK.key);
-  pen.fill([-10, 8.2, 10, 8.2, 9.4, 9.8, -9.4, 9.8], INK.paper);
+  pen.fill([-10, 8.2, 10, 8.2, 9.4, 9.8, -9.4, 9.8], stone);
   pen.fill(ROOM, live ? INK.yellow : INK.key);
   if (live) pen.fill([-3, -6, 3, -6, 3, 6, -3, 6], INK.paper);
   for (const m of [-4.6, 0, 4.6]) pen.path([m, -7, m, 7], 1.5, INK.key);
-  pen.fill(DOME, INK.red);
-  pen.gouge(-6.5, -7.6, -1, -14, 2.2, INK.paper);
+  pen.fill(DOME, paint);
+  pen.gouge(-6.5, -7.6, -1, -14, 2.2, stone);
   pen.path([0, -16, 0, -23], 2.6, INK.key);
   if (!live) {
     pen.path([-14, foot - 7, 14, -10], 8, INK.key);
@@ -141,6 +145,35 @@ export function lashing(pen: Pen, { x, y, drop, bearing }: Pick<Tower, 'x' | 'y'
   rope([60, 0, 74, 10]);
   pen.disc(58, 0, 9.4, INK.key);
   pen.ring(58, 0, 5.4, 4, INK.spark);
+  pen.home();
+}
+
+export const CLOCK = 20;
+/** A clock face with the dark hours cut out of it: whole where the lamp is out, and in slivers where it burns low. */
+export function clock(pen: Pen, x: number, y: number, { how, from, to }: Spell, now: number | null): void {
+  const r = CLOCK - 5.6;
+  const at = (t: number): number => t * TAU - Math.PI / 2;
+  pen.stand(x, y);
+  pen.disc(0, 0, CLOCK, INK.key);
+  pen.disc(0, 0, r + 2.8, INK.dial);
+  if (how === 'out') pen.fill([0, 0, ...arcPoints(0, 0, r + 0.6, at(from), at(to))], INK.key);
+  else {
+    const n = Math.max(3, Math.round((to - from) * 15));
+    for (let i = 0; i < n; i++) {
+      const [a, b] = [i + 0.2, i + 0.8].map((k) => at(from + ((to - from) * k) / n));
+      pen.fill([0, 0, Math.cos(a!) * (r + 0.6), Math.sin(a!) * (r + 0.6), Math.cos(b!) * (r + 0.6), Math.sin(b!) * (r + 0.6)], INK.key);
+    }
+  }
+  // Midnight and the ends of the night, and by night a hand.
+  for (const t of [0, 0.25, 0.5, 0.75]) {
+    const [c, s] = [Math.cos(at(t)), Math.sin(at(t))];
+    pen.line(c * (r - (t === 0 ? 5 : 3)), s * (r - (t === 0 ? 5 : 3)), c * r, s * r, t === 0 ? 3 : 2, t > from && t < to && how === 'out' ? INK.dial : INK.key);
+  }
+  if (now !== null) {
+    const [c, s] = [Math.cos(at(now)), Math.sin(at(now))];
+    pen.line(0, 0, c * (r - 2), s * (r - 2), 5.4, INK.key);
+    pen.line(0, 0, c * (r - 2), s * (r - 2), 2.6, INK.main);
+  }
   pen.home();
 }
 
@@ -305,10 +338,16 @@ export function wreck(pen: Pen, x: number, y: number, scale: number, alpha: numb
   pen.alpha(1).home();
 }
 
-export const HULL_LENGTH: HullLengths = { sloop: 52, packet: 64, freighter: 74, derelict: 74 };
+export const HULL_LENGTH: HullLengths = { sloop: 52, packet: 64, freighter: 74, derelict: 74, liner: 114 };
 const SIZE = 1.3;
 
-interface Rig { readonly hull: number[]; readonly sails: readonly number[][]; readonly masts: readonly (readonly [number, number, number])[] }
+interface Rig {
+  readonly hull: number[];
+  readonly sails: readonly number[][];
+  readonly masts: readonly (readonly [number, number, number])[];
+  /** Those under steam: the middle of each funnel's foot, how high that is, and how tall and wide the funnel. */
+  readonly funnels?: readonly (readonly [number, number, number, number])[];
+}
 /** Drawn heading right, with the waterline a little below the ship's true position. */
 const RIGS: Readonly<Record<ShipKind, Rig>> = {
   sloop: {
@@ -325,6 +364,7 @@ const RIGS: Readonly<Record<ShipKind, Rig>> = {
     hull: [-30, -4, -21, 2, 14, 2, 32, -5, 26, 12, -25, 12],
     sails: [[-20, -17, -4, -17, -4, 0, -20, 0], [14, -9, 22, -9, 22, 0, 14, 0]],
     masts: [[9, 1, -24]],
+    funnels: [[-11.5, -17, 12, 8]],
   },
   // Bare masts, one of them snapped, and a rag of sail left on a yard that hangs askew.
   derelict: {
@@ -332,12 +372,21 @@ const RIGS: Readonly<Record<ShipKind, Rig>> = {
     sails: [[-19, -26, -6, -23, -8, -13, -10, -16, -13, -7, -16, -16]],
     masts: [[-10, 1, -36], [9, 2, -20]],
   },
+  // Deck upon deck, and four funnels in a row.
+  liner: {
+    hull: [-44, -7, -37, -1, 31, -1, 46, -9, 39, 14, -37, 14],
+    sails: [[-33, -9, 27, -9, 30, 0, -33, 0], [-27, -17, 18, -17, 21, -9, -27, -9]],
+    masts: [[-37, -1, -31], [33, -2, -38]],
+    funnels: [[-21, -17, 17, 7], [-10, -17, 17, 7], [1, -17, 17, 7], [12, -17, 17, 7]],
+  },
 };
+/** Rows of windows, each from one end to the other: how high it is, and how many. */
+const PORTS = [[-29, 24, -4.6, 9], [-23, 15, -13, 7], [-33, 35, 6, 11]] as const;
 
 export type Fate = 'sailing' | 'lost' | 'aground';
 
-/** Solid and pale while it knows its course; hollow and red once it does not. */
-export function vessel(pen: Pen, kind: ShipKind, x: number, y: number, heading: number, tilt: number, fate: Fate, time = 0, size = SIZE): void {
+/** Solid and pale while it knows its course; hollow and red once it does not. Without a `time` no smoke is up. */
+export function vessel(pen: Pen, kind: ShipKind, x: number, y: number, heading: number, tilt: number, fate: Fate, time: number | null = 0, size = SIZE): void {
   const rig = RIGS[kind];
   const flip = Math.cos(heading) < 0 ? -1 : 1;
   const rise = Math.asin(Math.sin(heading)) * 0.16;
@@ -346,15 +395,15 @@ export function vessel(pen: Pen, kind: ShipKind, x: number, y: number, heading: 
   const all = [rig.hull, ...rig.sails];
   for (const p of all) pen.path(p, 8, INK.clear, 1, 1, true);
   for (const p of all) pen.path(p, 4.4, lost ? INK.red : INK.key, 1, 1, true);
-  if (kind === 'freighter') {
-    // Funnel and its smoke.
-    const funnel = [-15, -29, -8, -29, -7, -17, -16, -17];
+  for (const [n, [fx, fy, tall, wide]] of (rig.funnels ?? []).entries()) {
+    const funnel = [fx - wide / 2, fy - tall, fx + wide / 2 - 1, fy - tall, fx + wide / 2, fy, fx - wide / 2 - 0.5, fy];
     pen.path(funnel, 7, INK.clear, 1, 1, true);
     pen.fill(funnel, lost ? INK.key : INK.red);
     pen.path(funnel, 2.2, lost ? INK.red : INK.key, 1, 1, true);
-    if (!lost) for (let i = 0; i < 3; i++) {
-      const t = (time * 0.35 + i / 3) % 1;
-      pen.disc(-13 - t * 22, -33 - t * 15 - i, 2.4 + 4.2 * Math.sin(t * Math.PI), INK.main);
+    // Where there are several the smoke of every other one is enough.
+    if (!lost && time !== null && n % 2 === 0) for (let i = 0; i < 3; i++) {
+      const t = (time * 0.35 + i / 3 + n * 0.21) % 1;
+      pen.disc(fx - 1.5 - t * 22, fy - tall - 4 - t * 15 - i, 2.4 + 4.2 * Math.sin(t * Math.PI), INK.main);
     }
   }
   if (kind === 'derelict') for (const spar of [[-23, -28, 3, -22], [9, -20, 20, -6]]) {
@@ -368,6 +417,15 @@ export function vessel(pen: Pen, kind: ShipKind, x: number, y: number, heading: 
     for (const p of rig.sails) pen.path(p, 2.8, INK.red, 1, 1, true);
     return void pen.home();
   }
+  if (kind === 'liner') {
+    // Every window is lit, along the decks and in a dark band down the length of her.
+    for (const p of rig.sails) pen.path(p, 1.8, INK.key, 1, 1, true);
+    pen.path([-38, 6, 40, 6], 7, INK.key);
+    for (const [from, to, high, count] of PORTS) {
+      for (let i = 0; i < count; i++) pen.disc(from + ((to - from) * i) / (count - 1), high, 2, INK.port);
+    }
+    return void pen.home();
+  }
   // Two cuts along the planking and one down each sail.
   const l = HULL_LENGTH[kind] / 2 / SIZE;
   pen.gouge(-l + 6, 6, l * 0.62, 4.6, 2.6, INK.clear);
@@ -377,5 +435,40 @@ export function vessel(pen: Pen, kind: ShipKind, x: number, y: number, heading: 
   }
   if (kind === 'derelict') for (const rib of [-15, -8, -1, 6, 13]) pen.gouge(rib, 10.5, rib + 1, 2.6, 3.4, INK.key);
   if (kind === 'freighter') for (const wx of [-17, -12, -7]) pen.fill([wx - 1.4, -13, wx + 1.4, -13, wx + 1.4, -9, wx - 1.4, -9], INK.key);
+  pen.home();
+}
+
+/** Half the width and height of her card. */
+export const DUE = [47, 31] as const;
+const SMALL = 0.8;
+/** The Great Ship on a card of her own, with a corner of it pointing to the channel she comes in by. */
+export function due(pen: Pen, { x, y, at, heading }: Due, alpha: number): void {
+  const k = pen.stature;
+  const [w, h] = DUE;
+  const toward = Math.atan2(at.y - y, at.x - x);
+  // To the edge of the lane, no further, in the card's own measure.
+  const far = Math.hypot(at.x - x, at.y - y) / k - 9;
+  const [c, s] = [Math.cos(toward), Math.sin(toward)];
+  const tip = [-s * 11, c * 11, c * far, s * far, s * 11, -c * 11];
+  const card = [-w, -h + 3, w - 2, -h, w, h - 2, -w + 3, h];
+  pen.alpha(alpha).stand(x, y);
+  for (const p of [tip, card]) pen.path(p, 6, INK.key, 1, 1, true);
+  for (const p of [tip, card]) pen.fill(p, INK.paper);
+  pen.path([-w + 6, h - 8, w - 6, h - 9], 2.4, INK.key);
+  vessel(pen, 'liner', x, y + 11 * k, heading, 0, 'sailing', null, SMALL);
+  pen.alpha(1).home();
+}
+
+/** One of the coast's lanterns, burning or out. */
+export function lanternMark(pen: Pen, x: number, y: number, size: number, burns: boolean): void {
+  pen.stand(x, y, 0, size);
+  if (burns) pen.burst(0, 0, 9, 21, 12, 4, INK.yellow, (i) => 0.55 + 0.45 * chance(i));
+  const glass = [-6, -6, 6, -6, 5, 9, -5, 9];
+  pen.path(glass, 5, INK.key, 1, 1, true);
+  pen.fill(glass, burns ? INK.yellow : INK.key);
+  pen.path(glass, 2.4, burns ? INK.main : INK.quiet, 1, 1, true);
+  const cap = [-8, -6, 0, -13, 8, -6];
+  pen.fill(cap, burns ? INK.main : INK.quiet);
+  pen.path([-8, 10, 8, 10], 3.4, burns ? INK.main : INK.quiet);
   pen.home();
 }

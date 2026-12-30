@@ -1,5 +1,6 @@
 // The parts of the shaders every print shares. Textures have no mipmaps; an explicit lod
 // keeps the Direct3D shader compiler quick.
+import { WORLD_H, WORLD_W } from '../game/tuning';
 
 export const HEAD = /* glsl */ `#version 300 es
 precision highp float;
@@ -30,6 +31,15 @@ uniform float uLight; // beam strength
 uniform float uFine;  // 0 on a slow computer: leave out the small stuff
 uniform float uMoor;  // 0..1: a buoy is in hand, so the shallows must stand out from the deep
 uniform float uShelf; // how far out from a shore the water of this coast is shallow
+`;
+
+/** Which way the water runs, and how rough it is. */
+export const TIDE = /* glsl */ `
+uniform vec4 uTide;  // direction xy, speed, distance drifted
+uniform float uTurn; // how far past the middle of the chart, that way, a tide that has just turned has come; beyond everything when it has not
+uniform float uStorm; // 0..1: the Great Storm has broken
+/** How far a point still lies ahead of the new tide. There the water runs on the other way. */
+float ahead(vec2 w) { return dot(w - vec2(${WORLD_W / 2}.0, ${WORLD_H / 2}.0), uTide.xy) - uTurn; }
 `;
 
 /** Keeps the brighter of the new beam and the fading memory of the old one. */

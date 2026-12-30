@@ -43,7 +43,7 @@ export const GIFTS: Readonly<Record<GiftId, GiftDef>> = {
   },
   lash: {
     name: 'Lashed lamp', family: 'hand', rules: { lash: true },
-    text: 'Tie the lamp you are holding and it stays pointing there for no oil until dawn, or until you take it again. One at a time.',
+    text: 'Tie the lamp you are holding and it stays pointing there for no oil, as far as it reaches by itself, until dawn or until you take it again. One at a time.',
   },
   free: {
     name: 'First hand free', family: 'hand', rules: { freeHold: GIFT.freeHold },

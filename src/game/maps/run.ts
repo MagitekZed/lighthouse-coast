@@ -1,9 +1,10 @@
 // The coasts of a Long Watch, and the roads between them: charts of the campaign and of Watch Island,
 // sailed under a run's own rules, and three in four of them turned over. Everything that decides how
 // hard a leg is stands in RUN_LEGS and WEATHERS; oil and commission are in tuning.ts (RUN).
-import type { Convoy, Flip, MapDef, NightDef, Polygon, Reef, RunTerms, ShipKind, Unlock, WaterId, Weather } from '../types';
+import type { Convoy, Flip, LastId, MapDef, NightDef, Polygon, Reef, RunTerms, ShipKind, TwistId, Unlock, WaterId, Weather } from '../types';
 import { STOP_IDS, type StopId } from '../stops';
-import { RUN } from '../tuning';
+import { LAST_IDS, TWIST_IDS, TWISTS } from '../twists';
+import { LAST, RUN } from '../tuning';
 import { RULES, type Rules } from '../rules';
 import { rng } from '../rng';
 import { flipBearing, flipChart, FLIPS } from '../flip';
@@ -242,6 +243,8 @@ export interface Leg {
   /** How the chart lies. The tides of its nights already run as they do on it. */
   readonly flip: Flip;
   readonly water: WaterId;
+  /** The rule that this coast changes, if it does. */
+  readonly twist?: TwistId;
   /** Decides when each ship arrives. */
   readonly seed: number;
   /** Lanes of that coast's chart, in the order they open. */
@@ -260,7 +263,7 @@ export interface Place extends Leg {
 
 function traffic(plan: RunNight, r: () => number): Convoy[] {
   return plan.ships.flatMap((count, lane) => {
-    const tally: Record<Exclude<ShipKind, 'derelict'>, number> = { sloop: 0, packet: 0, freighter: 0 };
+    const tally: Record<Exclude<ShipKind, 'derelict' | 'liner'>, number> = { sloop: 0, packet: 0, freighter: 0 };
     for (let i = 0; i < count; i++) {
       const roll = r();
       tally[roll < plan.freighters ? 'freighter' : roll < plan.freighters + plan.packets ? 'packet' : 'sloop']++;
@@ -361,14 +364,47 @@ export function drawLeg(c: RunCoast, leg: number, water: WaterId, r: () => numbe
   };
 }
 
+/**
+ * Which coasts have a twist: none on the first leg and none on the last, which has its last night. On the second those in fair
+ * water, so that no way on is simply the easy one, and there is always one without; on the third all of them, no two alike.
+ */
+function drawTwists(waters: readonly (readonly WaterId[])[], r: () => number): (TwistId | undefined)[][] {
+  const [a, b] = shuffled(TWIST_IDS, r);
+  // Three of the four stand on the third leg, so it cannot leave out both of these; but whichever was met, one road at least leads on without it.
+  const again = pick([a, b], r);
+  const third = shuffled(TWIST_IDS.filter((t) => t === again || (t !== a && t !== b)), r);
+  const second = [a, b];
+  return waters.map((places, leg) => places.map((water, i) => (leg === 1 && water === 'fair' ? second.shift() : leg === 2 ? third[i] : undefined)));
+}
+
+/** The last coast, with the night that ends the watch. */
+export function asLast<T extends Leg>(leg: T, last: LastId): T {
+  const i = leg.nights.length - 1;
+  const was = leg.nights[i]!;
+  const weather = LAST[last].weather;
+  const eased = (weather === 'gale' ? IN_GALE : 1) / (was.weather === 'gale' ? IN_GALE : 1);
+  const lanes = [...new Set(was.ships.map((c) => c.lane))];
+  const r = rng(leg.seed + 1);
+  const night: NightDef = {
+    ...was, last, weather, currentSpeed: was.currentSpeed * eased * LAST[last].tide, ships: [...was.ships, ...(last === 'ship' ? [sail(pick(lanes, r), 'liner', 1)] : [])],
+  };
+  return { ...leg, nights: leg.nights.map((n, k) => (k === i ? night : n)) };
+}
+
 /** Settle everything chance decides about a run, before it sets out: leg by leg, every coast it might sail to and every road between them. */
 export function drawWays(r: () => number): Place[][] {
   const roads = drawRoads(r);
   const waters = drawWaters(r);
   const stops = drawStops(roads.slice(0, -1), r);
-  return drawCoasts(roads, r).map((coasts, leg) => coasts.map((c, i) => ({
+  const coasts = drawCoasts(roads, r).map((coasts, leg) => coasts.map((c, i) => ({
     ...drawLeg(c, leg, waters[leg]![i]!, r), roads: roads[leg]![i]!.map((to, k) => ({ to, stop: stops[leg]![i]![k]! })),
   })));
+  const twists = drawTwists(waters, r);
+  const last = pick(LAST_IDS, r);
+  return coasts.map((places, leg) => places.map((p, i) => {
+    const twist = twists[leg]![i];
+    return leg === coasts.length - 1 ? asLast(p, last) : { ...p, ...(twist && { twist }) };
+  }));
 }
 
 /** One more convoy on this night of a coast, down one of the lanes in use. */
@@ -401,19 +437,20 @@ export function chartFor({ lanes, flip, ...leg }: Pick<Leg, 'coast' | 'leg' | 'l
  * way it may lie, so nothing kept for another chart, a save or a picture, is ever taken for it.
  */
 export function runCoast(
-  leg: Leg, startOil: number, sent: readonly number[], brought: Omit<RunTerms, 'leg' | 'from' | 'water'>,
+  leg: Leg, startOil: number, sent: readonly number[], brought: Omit<RunTerms, 'leg' | 'from' | 'water' | 'twist'>,
   { lives = RUN.lanterns, rules = {} }: { readonly lives?: number; readonly rules?: Partial<Omit<Rules, 'stipend'>> } = {},
 ): MapDef {
   const { name, steadyLamps, shoals } = planOf(leg).chart;
+  const twist = leg.twist && TWISTS[leg.twist];
   return {
     id: ['run', leg.coast, leg.leg + 1, ...(leg.flip === 'plain' ? [] : [leg.flip])].join('-'), name, steadyLamps,
     ...chartFor(leg), nights: leg.nights, ...(shoals && { shoals }),
-    startOil, sent, stipend: RUN.stipend + RUN.ease.dawn, lives, unlocks: TOOLS, hints: [],
+    startOil, sent, stipend: twist?.stipend ?? RUN.stipend + RUN.ease.dawn, lives, unlocks: TOOLS, hints: [],
     rules: {
       pay: RUN.pay, bonus: RUN.ease.ship + RUN.waters[leg.water], handOil: RUN.handOil, cost: { ...RULES.cost, ...RUN.cost },
       field: { ...RULES.field, yields: RUN.field.here.first, neighbour: 0, full: RUN.field.full, beyond: RUN.field.here.rest, sells: false },
-      ...(leg.water === 'uncharted' && { uncharted: 'unsailed' as const }), ...rules,
+      ...(leg.water === 'uncharted' && { uncharted: 'unsailed' as const }), ...twist?.rules, ...rules,
     },
-    run: { leg: leg.leg, from: leg.coast, water: leg.water, ...brought },
+    run: { leg: leg.leg, from: leg.coast, water: leg.water, ...(leg.twist && { twist: leg.twist }), ...brought },
   };
 }

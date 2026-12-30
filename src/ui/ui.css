@@ -87,6 +87,21 @@
 .lc-ui .bottom { align-items: flex-end; }
 .lc-ui .title-block h1 { font-weight: 800; }
 .lc-ui .title-block { white-space: nowrap; }
+/* What has just changed in the night, for a few seconds in place of where and when it is. It lies over them, so no panel moves for it. */
+.lc-ui .title-block { position: relative; }
+.lc-ui .title-block .news {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0 10px;
+  display: grid;
+  align-content: center;
+  white-space: normal;
+  text-wrap: balance;
+  font: 800 16px/1.08 'Alegreya Sans', 'Segoe UI', sans-serif;
+  letter-spacing: 0;
+}
+.lc-ui .title-block[data-news='true'] > :not(.news), .lc-ui .title-block[data-news='false'] .news { visibility: hidden; }
 .lc-ui .stores { display: flex; align-items: center; gap: 6px; }
 .lc-ui .oil { white-space: nowrap; }
 .lc-ui .oil strong { font-weight: 800; line-height: 1; }
@@ -149,6 +164,33 @@
 .lc-ui .forecast { font-weight: 800; line-height: 1.25; }
 .lc-ui .forecast[data-warning='true'] { color: var(--danger); }
 .lc-ui .burn { color: var(--soft); }
+/* Only under an open card, where there is no room for the rest. */
+.lc-ui .during { display: none; font-weight: 800; line-height: 1.15; }
+.lc-ui .during[data-warning='true'] { color: var(--danger); }
+/* A night that changes part-way, as a strip as long as the night. It never makes the panel wider. */
+.lc-ui .hours { grid-area: 3 / 1 / 4 / 3; width: 0; min-width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 8px; }
+.lc-ui .parts { display: flex; min-width: 0; }
+.lc-ui .part { flex: 1 1 0; min-width: 28px; min-height: 40px; padding: 2px; line-height: 1.1; border: 1px solid var(--ink); overflow: hidden; }
+/* Where one part has no room for the word, there is a lamp for it in all of them. */
+.lc-ui .part .icon { display: none; }
+.lc-ui .parts[data-tight='true'] .part[data-counts='true'] { display: flex; align-items: center; justify-content: center; }
+.lc-ui .parts[data-tight='true'] .of { display: none; }
+.lc-ui .parts[data-tight='true'] [data-counts='true'] .icon { display: block; width: 14px; height: 18px; }
+.lc-ui .part + .part { margin-left: -1px; }
+.lc-ui .part.all { padding-inline: 10px; white-space: nowrap; }
+.lc-ui .part[aria-pressed='true'] { background: var(--ink); color: var(--paper); font-weight: 800; }
+/* Where there is trouble, the part is underlined. Its line of words says how much. */
+.lc-ui .part[data-warning='true'] { box-shadow: inset 0 -5px 0 var(--danger); }
+/* It keeps the room it may need, or the strip would jump from under the finger. */
+.lc-ui .holds { grid-column: 1 / -1; min-height: 2.4em; line-height: 1.2; }
+.lc-ui .holds strong { font-weight: 800; white-space: nowrap; }
+@media (min-width: 1401px) and (min-height: 761px) { .lc-ui .holds { min-height: 0; } }
+/* For the same reason the panel takes all the width there is, whatever is said in it. */
+@media (min-width: 761px) and (min-height: 561px) {
+  .lc-ui .tonight:has(.hours:not([hidden])) { flex: 1 1 0; max-width: 760px; }
+  .lc-ui .watch:has(.hours:not([hidden])) { flex: 1 1 0; justify-content: flex-end; }
+}
+.lc-ui .holds [data-warning='true'] { color: var(--danger); }
 .lc-ui .burn[data-short='true'] { color: var(--danger); }
 .lc-ui .speed { display: flex; }
 .lc-ui .speed [aria-pressed='true'] { background: var(--ink); color: var(--paper); font-weight: 800; }
@@ -211,7 +253,8 @@
 .lc-ui .ways { display: grid; grid-template-columns: 1fr 1fr; }
 .lc-ui .way { padding: 4px 6px; line-height: 1.15; }
 .lc-ui .way + .way { margin-left: -1px; }
-.lc-ui .match { line-height: 1.25; }
+.lc-ui :is(.match, .brief) { line-height: 1.25; }
+.lc-ui .brief { display: none; }
 .lc-ui .lenses { display: grid; }
 .lc-ui .lens {
   display: grid;
@@ -633,7 +676,7 @@
 .lc-ui .marks-won .earned :is(.icon, em) { color: var(--magenta); }
 
 /* The Long Watch: a run up four coasts */
-.lc-ui .index.voyage { gap: 18px; max-width: 1480px; }
+.lc-ui .index.voyage { gap: 14px; padding-block: 14px; max-width: 1480px; }
 .lc-ui .terms { display: grid; gap: 4px; font-size: 19px; line-height: 1.3; }
 .lc-ui .voyage .terms { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 26px; font-size: 17px; line-height: 1.25; }
 .lc-ui .voyage .terms li { display: flex; align-items: start; gap: 12px; }
@@ -643,13 +686,15 @@
 .lc-ui .coasts { flex: 1; display: grid; }
 /* The whole way on one sheet of sea, from left to right: the places of a leg abreast, and the roads
    between them, which route.ts draws to wherever the places come to lie. */
-.lc-ui .seaway { --road: 66px; --round: 74px; position: relative; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); overflow: hidden; isolation: isolate; }
+.lc-ui .seaway { --road: 66px; --round: 74px; position: relative; color: var(--ink); display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); overflow: hidden; isolation: isolate; }
 .lc-ui .seaway :is(.water, .roads) { position: absolute; inset: 0; width: 100%; height: 100%; }
 .lc-ui .seaway ol { position: relative; display: flex; gap: var(--road); padding: 14px 30px 14px calc(var(--road) + 34px); }
 .lc-ui .seaway li { min-width: 0; }
 .lc-ui .seaway ol > li { flex: 1 1 0; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
 .lc-ui .seaway ol > li[data-leg='open'] { flex: 0 1 47%; }
 .lc-ui .seaway ol > li[data-leg='seen'] { flex: 0 1 158px; }
+/* However wide the coasts to choose from, what the watch ends with is read whole. */
+.lc-ui .seaway ol > li:has(.ending) { min-width: 88px; }
 .lc-ui .seaway:not(:has([data-leg='open'])) ol > li { flex: 1 1 0; }
 .lc-ui .leg-no { justify-self: center; line-height: 1.1; white-space: nowrap; }
 .lc-ui .abreast { display: flex; flex-direction: column; justify-content: space-around; align-items: center; gap: 12px; }
@@ -707,6 +752,13 @@
 .lc-ui .leads { flex-wrap: wrap; gap: 0 7px; }
 .lc-ui .by .icon { width: 26px; height: 26px; }
 .lc-ui .end .icon { width: 21px; height: 21px; }
+/* Along the foot of a card: the rule a coast changes, or the night it ends with. */
+.lc-ui .twist { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 6px 12px; line-height: 1.2; border-top: 2px solid var(--ink); }
+.lc-ui .twist .icon { width: 34px; height: 34px; }
+.lc-ui .twist b, .lc-ui .ending b { font-weight: 800; }
+.lc-ui .abreast:has(.ending) { justify-content: center; gap: 30px; }
+.lc-ui .ending { display: grid; justify-items: center; gap: 2px; text-align: center; line-height: 1.1; }
+.lc-ui .ending .icon { width: 46px; height: 46px; }
 .lc-ui .sign { display: flex; align-items: center; gap: 9px; padding: 4px 10px; line-height: 1.1; text-align: left; }
 .lc-ui .sign .icon { width: 36px; height: 36px; }
 .lc-ui .sign b { display: block; font-weight: 800; }
@@ -715,6 +767,7 @@
 /* Two roads to one coast: each is a button of its own, over the coast they share. */
 .lc-ui .seaway ol > li:has(.doors) { flex-basis: 52%; }
 .lc-ui .seaway .near:has(.doors) { max-height: 380px; }
+.lc-ui .seaway .near:has(.twist) { max-height: none; }
 .lc-ui .doors { display: grid; }
 .lc-ui .doors .ask { padding: 6px 12px; font-weight: 800; }
 .lc-ui .door { position: relative; display: block; width: 100%; padding: 0; text-align: left; }
@@ -734,12 +787,15 @@
 .lc-ui .seaway .lantern { width: 13px; height: 18px; }
 .lc-ui .seaway [data-state='here'] .line { color: var(--magenta); font-weight: 800; }
 .lc-ui .seaway [data-state='lost'] .line { color: var(--danger); font-weight: 800; }
-.lc-ui .key { --round: 38px; position: relative; display: flex; gap: 6px 22px; padding: 7px 18px 8px; font-size: 15px; line-height: 1.2; background: var(--paper); }
+.lc-ui .key { --round: 38px; position: relative; display: flex; flex-wrap: wrap; gap: 4px 22px; padding: 6px 18px 7px; font-size: 15px; line-height: 1.2; background: var(--paper); }
 .lc-ui .key li { flex: 1 1 0; display: flex; align-items: center; gap: 10px; }
 .lc-ui .key li:nth-child(3) { flex-grow: 1.55; }
 .lc-ui .key :is(b, span > span) { display: block; }
 .lc-ui .key b { font-weight: 800; }
 .lc-ui .key .halt { flex: none; margin: 0 4px; }
+/* A line of its own: it is longer than the rest, and there for the whole way. */
+.lc-ui .key .end-key { flex-basis: 100%; grid-column: 1 / -1; }
+.lc-ui .key .end-key .icon { width: 38px; height: 38px; }
 .lc-ui .strip { display: none; }
 .lc-ui .aboard-now { display: flex; flex-wrap: wrap; gap: 8px 44px; }
 .lc-ui .voyage .carried .icon { width: 34px; height: 34px; }
@@ -957,6 +1013,24 @@
   .lc-ui .report[data-kind='stop'] .gift .plate .icon { width: 46px; height: 46px; }
   .lc-ui .scene { aspect-ratio: 800 / 170; }
 }
+/* The two coasts to choose from, whatever rules they bring, and the whole key, without scrolling. */
+@media (max-height: 920px) {
+  .lc-ui .report[data-kind='fork'] {
+    & .sentence { display: none; }
+    & .seaway ol { padding-block: 9px; }
+    & .abreast { gap: 8px; }
+    & li:not([data-leg='hidden']) .token { --round: 32px; }
+    & .sign { padding-block: 2px; }
+    & .sign .icon { width: 28px; height: 28px; }
+    & .near > .sign > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+    & h2 { padding-block: 11px 9px; }
+    & .near > .words { padding-block: 4px; gap: 1px 12px; }
+    & .twist { padding-block: 4px; line-height: 1.15; }
+    & li:has(.twist) { flex-basis: 52%; }
+    & .key { padding-block: 4px 5px; line-height: 1.1; }
+    & .key .end-key .icon { width: 30px; height: 30px; }
+  }
+}
 @media (max-height: 820px) {
   .lc-ui .voyage .terms { font-size: 15px; line-height: 1.2; }
   .lc-ui .voyage .terms svg { width: 34px; height: 34px; }
@@ -968,11 +1042,14 @@
   .lc-ui li:not([data-leg='hidden']) .token { --round: 32px; }
   .lc-ui .seaway .near > .words { padding-block: 4px; gap: 1px 12px; }
   .lc-ui .key { padding-block: 4px 5px; font-size: 14px; line-height: 1.1; }
-  .lc-ui .report[data-kind='fork'] .sentence { display: none; }
   .lc-ui .voyage footer { position: sticky; bottom: 0; z-index: 2; padding-block: 8px; }
 }
+@media (max-height: 920px) and (min-width: 1181px) { .lc-ui .report[data-kind='fork'] .seaway { --road: 58px; } }
+/* The coasts to choose from keep their width, and those behind give up some of theirs. */
+@media (max-width: 1330px) { .lc-ui .seaway ol > li[data-leg='open'] { flex-shrink: 0; } }
 @media (max-width: 1180px) {
-  .lc-ui .seaway { --road: 50px; --round: 60px; }
+  .lc-ui .seaway { --road: 44px; --round: 60px; }
+  .lc-ui .seaway ol { padding-right: 12px; }
   .lc-ui .seaway ol > li[data-leg='open'] { flex-basis: 51%; }
   .lc-ui .seaway ol > li[data-leg='seen'] { flex-basis: 128px; }
 }
@@ -1050,6 +1127,17 @@
   .lc-ui .bottom { justify-content: flex-end; }
   .lc-ui .tonight { order: -1; width: 100%; }
   .lc-ui .conditions { grid-column: 1 / 3; flex-wrap: wrap; }
+  /* So many parts want the whole width. */
+  .lc-ui .hours:has(.part:nth-child(8)) { grid-template-columns: minmax(0, 1fr); }
+  .lc-ui .hours:has(.part:nth-child(8)) .all { justify-self: start; min-height: 32px; }
+  .lc-ui .tonight:has(:is(.hours, .great):not([hidden])) .burn:not([data-short='true']) { display: none; }
+  /* What is said of the Great Ship is long: it runs under the button instead of beside it. */
+  .lc-ui .tonight:has(.great:not([hidden])) .verdict { display: contents; }
+  .lc-ui .tonight:has(.great:not([hidden])) .forecast:not(.great) { grid-area: 2 / 1; }
+  .lc-ui .tonight .great { grid-area: 4 / 1 / 5 / 3; }
+  /* Nothing said there is worth being cut off for. */
+  .lc-ui .conditions .fact { white-space: normal; line-height: 1.15; }
+  .lc-ui .tag { white-space: normal; max-width: calc(100vw - 28px); }
   .lc-ui .tray { margin-right: auto; }
   .lc-ui .item { font-size: 14px; }
   .lc-ui .tie { left: 10px; bottom: 148px; }
@@ -1146,6 +1234,8 @@
   .lc-ui .strip-roads { position: absolute; inset: 0; width: 100%; height: 100%; }
   .lc-ui .strip > span { position: absolute; translate: -50% -50%; }
   .lc-ui .strip .halt { width: 20px; height: 20px; }
+  .lc-ui .strip > .ending { position: absolute; translate: -50% 24px; width: 70px; font-size: 13px; }
+  .lc-ui .strip .ending .icon { width: 28px; height: 28px; }
   .lc-ui .strip .led:is(.counter) { scale: 1.2; }
   .lc-ui .strip .counter:is([data-state='open'], [data-state='here'], [data-state='next']) { --round: 40px; }
   .lc-ui .key { order: 3; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; padding-inline: 12px; }

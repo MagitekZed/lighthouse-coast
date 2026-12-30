@@ -73,6 +73,8 @@ export interface Call {
   readonly crew: readonly TradeId[];
   /** The next coast lies in uncharted water. */
   readonly uncharted: boolean;
+  /** Ships pay nothing there. */
+  readonly unpaid?: boolean;
   /** Draws what is held out where that is left to chance. It is the run's and the leg's, so nothing is drawn twice. */
   readonly seed: number;
 }
@@ -95,11 +97,12 @@ function swapsOf({ gifts, seed }: Call): { gives: GiftId; takes: GiftId }[] {
 }
 
 export function choicesAt(stop: StopId, call: Call): Choice[] {
-  const { aboard, slept, letGo, sent, dawns, last, gifts, crew, uncharted, seed } = call;
+  const { aboard, slept, letGo, sent, dawns, last, gifts, crew, uncharted, unpaid = false, seed } = call;
   const choice = (id: ChoiceId, name: string, text: string, oil = 0, sends = 0, refusal: string | null = null): Choice =>
     ({ stop, choice: id, oil, sends, name, text, refusal: refusal ?? (aboard + oil < 0 ? 'You have not the oil for it' : null) });
   const pass = (name: string): Choice => choice('pass', name, 'Nothing changes.');
   const great = gifts.includes('great');
+  const paid = unpaid ? 'but no ship pays anything there' : 'and pay like any others';
   switch (stop) {
     case 'slack': return [
       choice('sleep', 'Sleep', 'Once, after a night that went badly, you may wake on its morning and keep it again. Not the last night of the watch.',
@@ -126,7 +129,7 @@ export function choicesAt(stop: StopId, call: Call): Choice[] {
       const { chart, log } = STOP.pilot;
       return [
         choice('ask', 'Let him talk', 'He marks your map with every coast and every stop that still lies ahead.'),
-        choice('chart', 'Buy his soundings', `Pay ${chart} oil. Every channel on the next coast is charted from its first night, and ships there still pay as they would for uncharted water.`,
+        choice('chart', 'Buy his soundings', `Pay ${chart} oil. Every channel on the next coast is charted from its first night${unpaid ? '' : ', and ships there still pay as they would for uncharted water'}.`,
           -chart, 0, !uncharted ? 'The next coast is charted already' : gifts.includes('blind') ? 'You have given up your charts' : null),
         choice('log', 'Sell him your log', `He pays ${log} oil to read what you have written down.`, log),
       ];
@@ -170,8 +173,8 @@ export function choicesAt(stop: StopId, call: Call): Choice[] {
     case 'anchorage': {
       const { sloops, freighters } = STOP.convoy;
       return [
-        choice('sloops', 'Lead the sloops', `${sloops.pays} oil now. On the next coast's second night ${sloops.count} more sloops sail, and pay like any others.`, sloops.pays),
-        choice('freighters', 'Lead the freighters', `${freighters.pays} oil now. On the next coast's last night ${freighters.count} more freighters sail, and pay like any others.`, freighters.pays),
+        choice('sloops', 'Lead the sloops', `${sloops.pays} oil now. On the next coast's second night ${sloops.count} more sloops sail, ${paid}.`, sloops.pays),
+        choice('freighters', 'Lead the freighters', `${freighters.pays} oil now. On the next coast's last night ${freighters.count} more freighters sail, ${paid}.`, freighters.pays),
         pass('Leave them at anchor'),
       ];
     }

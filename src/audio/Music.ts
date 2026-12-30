@@ -1,6 +1,6 @@
 // Plays the composer's phrases on the bar and keeps the silence between them.
 import type { Graph } from './Graph';
-import { Composer, lengthOf, type Bell, type Phrase, type Scene } from './phrases';
+import { Composer, lengthOf, type Bell, type Herald, type Phrase, type Scene } from './phrases';
 import { BEAT } from './theory';
 import { drones, sing } from './voices';
 
@@ -33,7 +33,7 @@ export class Music {
     this.readyAt = Math.max(this.readyAt, t);
   }
 
-  herald(kind: 'dusk' | 'dawn', mood: Mood, now: number): void {
+  herald(kind: Herald, mood: Mood, now: number): void {
     this.begin(this.composer.herald(kind, { ...mood, bells: [] }), now, mood);
   }
 

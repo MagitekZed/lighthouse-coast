@@ -39,6 +39,11 @@ export const SLEW = deg(130);
 /** Oil per second while holding a lamp. */
 export const HAND_OIL = 0.5;
 
+/** Ships come in one after another: the first about when, how far apart, how much closer for each ship of the night, and the closest; seconds. */
+export const ARRIVE = { first: 1.5, gap: 9.4, closer: 0.28, least: 5.2 };
+/** Seconds a ship takes to come in, roughly. */
+export const CROSSING = 20;
+
 export const FOG_RANGE = 0.66;
 export const GALE_CURRENT = 1.45;
 export const BUOY_RADIUS = 64;
@@ -70,6 +75,7 @@ export const SHIP: Readonly<Record<ShipKind, ShipSpec>> = {
   packet: { speed: 68, pay: 6, refloat: 2, keeps: 1 },
   freighter: { speed: 34, pay: 10, refloat: 3, keeps: 1 },
   derelict: { speed: 34, pay: 0, refloat: 3, keeps: 0.5 },
+  liner: { speed: 22, pay: 50, refloat: 6, keeps: 1 / 4 },
 };
 
 export const COST: Readonly<Record<BuildKind, number>> = {
@@ -101,7 +107,7 @@ export const MAX_SHOALS = 28;
 
 /** The Long Watch, a run up four coasts. The coasts themselves are tuned in maps/run.ts. */
 export const RUN = {
-  startOil: 60,
+  startOil: 70,
   lanterns: 5,
   stipend: 5,
   /** Share of campaign pay. Pay rounds up, so a sloop brings 2, a packet 3 and a freighter 4. */
@@ -114,8 +120,8 @@ export const RUN = {
   cost: { buoy: 28, field: LASTING_FIELD },
   /** What the last dawn brings all sails on. This is the most that does of the oil kept back before it. */
   carry: 20,
-  /** Paid on leaving: for keeping the coast at all, for each ship home without a scrape, for each lantern lit. */
-  commission: { kept: 30, clean: 1, lantern: 5 },
+  /** Paid on leaving: for keeping the coast at all, less from one leg to the next, or a run would grow rich faster than its nights grow hard; for each ship home without a scrape; for each lantern lit. */
+  commission: { kept: [30, 20, 15], clean: 1, lantern: 5 },
   /** Oil a dawn from the first `full` fields on a coast and from the rest: while there, and once left behind. `growers` is for the first of those left behind, once the crew know how. */
   field: { full: 3, here: { first: 4, rest: 3 }, left: { first: 2, rest: 1 }, growers: 3 },
   /** Oil that every ship brings on top of her pay, by the water she had to cross. */
@@ -191,6 +197,30 @@ export const GIFT = {
   horn: 250,
   /** Siren coast: how many times over ships pay, and how much harder the water runs. */
   siren: { pay: 2, current: 4 / 3 },
+} as const;
+
+/** What a twist does to a coast of a run. Their words are in twists.ts. */
+export const TWIST = {
+  /** Oil on top for keeping a coast that has one, leg by leg: on the second there is always a way without, and nobody would take the other for nothing. */
+  pays: [0, 15, 0],
+  /** Bad oil: when the lamp goes out and comes back, as shares of the night; and how far the only lamp of a coast still reaches, as a share. */
+  badOil: { from: 1 / 3, to: 2 / 3, low: 0.5 },
+  /** Sea smoke: how far a lamp left to turn reaches. */
+  smoke: { reach: 0.7 },
+  /** Green crews: how long ships keep a course. */
+  green: { keeps: 0.6 },
+  /** Quarantine: what the harbour pays on arrival, or three nights without pay would be over before they began; and for keeping the coast. */
+  quarantine: { advance: 20, kept: 70 },
+} as const;
+
+/** What the last night of a run may be: its weather, how hard the water runs beside what was planned for that night, and its own rules. */
+export const LAST = {
+  /** The Great Storm: when it breaks, as a share of the night; and from then on, how many times as hard the water runs, how far lamps reach and how long ships keep a course. */
+  storm: { weather: 'gale', tide: 1.1, at: 0.5, turned: 1.6, reach: 0.55, fix: 0.55 },
+  /** The Long Dark: when the first lamp goes out, as a share of the night. The rest follow evenly. */
+  dark: { weather: 'clear', tide: 1, first: 0.25 },
+  /** The Great Ship: lanterns she puts out if she founders. */
+  ship: { weather: 'fog', tide: 1.7, lanterns: 3 },
 } as const;
 
 /** Challenge mode: how a coast of the campaign is dealt afresh. See deal.ts. */

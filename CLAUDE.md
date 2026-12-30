@@ -37,11 +37,13 @@ src/
     light.ts          what is lit             ships.ts     how a ship sails, drifts, grounds
     signals.ts        what a ship sees and hears now: one step for night, forecast and bots
     night.ts          one night               forecast.ts  the chart's verdict on tonight
+    hours.ts          what changes part-way through a night, and when: the tide, lamps that go out
     build.ts          placement and prices    session.ts   day, dusk, night, dawn; economy
     endless.ts        Watch Island            maps/        one file per coast; run.ts, the run's coasts; deals.ts, the fair deals
     deal.ts           challenge mode: a campaign coast dealt afresh from a seed
     run.ts            The Long Watch: a run up four coasts, a layer above the session
     gifts.ts          the run's sixteen gifts: words, the rules each changes, which are held out
+    twists.ts         what is odd about a coast of a run, and the three nights it may end with
     stops.ts          the stops between a run's coasts: what is asked, and what each answer does
     crew.ts           the trades a run's crew learns from what is left standing
     flip.ts           a chart turned over: points, cells, bearings and names
@@ -51,6 +53,8 @@ src/
     beams.ts          what a lamp can see            field.ts         distance to shore, reef, ridge
     names.ts         where names are printed          shares.ts        where the forecast's percentages are
     landing.ts       tracks to the shore, and where jetties start
+    failing.ts       which lamps go out tonight, and where the clock that says so hangs beside each
+    due.ts           where the Great Ship is printed by day      water.ts    the tide, the storm and the fog as they are drawn
     quality.ts       coarser printing when frames stay slow
     Pen.ts, Triangles.ts, Layer.ts, Notes.ts         tools for drawing
   ui/                 chart furniture: HUD, cards, reports, menus; ui.css is the shared layout
@@ -58,6 +62,8 @@ src/
     prints.ts         the chooser; it hangs whatever `themes/prints.ts` lists
     watch.ts, leaving.ts, route.ts, sketch.ts       a run's opening page, farewell, map of the way, small pictures
     stop.ts           choosing the way on, and what is asked at a stop
+    tonight.ts        what is said of a twist, of the parts of a night that changes, and of a run's last night
+    strip.ts          the strip of such a night, its parts to be pressed
     story.ts          a letter in its envelope, a leaf of the log, and the album both are kept in
     challenge.ts      what a challenge is, before the first one, and how one ended
     testkit.ts        a stand-in page, for tests of what reaches the DOM
@@ -85,7 +91,7 @@ spikes/               the original prototypes, kept for history; not built
 | `npm run solve stops [runs] [seedSet] [keeper] [answer]` | The same for each answer at a stop. Every year is steered to that stop. The pilot's `ask` is left out: it only helps to choose the way |
 | `npm run solve deals <coast> [from] [count] [seedSet]` | Bots play the deals of a challenge from the seed `from` on, each 18 times, and say which are fair. 30 to 60 s a deal, 2 to 5 min on The Long Gallery: run ranges and coasts side by side. For `from`, `3,5,8` tries those and `listed` all that are played now |
 | `npm run solve alike <coast> [deals] [seedSet]` | How often what kept one listed deal clean would keep another, and the same for the campaign's own nights. 1 to 5 min a coast; on The Long Gallery ask for 12 deals |
-| `npm run solve coast-of-run <coast> <leg> [years] [seedSet] [flip] [water]` | One coast of a run by itself on one leg, or `every` coast that may stand there: the quick way to tune one. A flip is `plain`, `across`, `down` or `round`; a water is `fair`, `rough`, `uncharted` or `all` |
+| `npm run solve coast-of-run <coast> <leg> [years] [seedSet] [flip] [water] [odd]` | One coast of a run by itself on one leg, or `every` coast that may stand there: the quick way to tune one. A flip is `plain`, `across`, `down` or `round`; a water is `fair`, `rough`, `uncharted` or `all`; `odd` is a twist (`badOil`, `smoke`, `green`, `quarantine`), a last night on leg 4 (`storm`, `dark`, `ship`), or `twists` for each of them beside none. The years take the keepers in turn, so give it 3 or more |
 | `npx vite-node tools/preview.ts <dir> [coast]` | PNG previews of the maps |
 
 ## Rules of thumb
@@ -123,6 +129,14 @@ spikes/               the original prototypes, kept for history; not built
 - Read a run's legs through `waysOf` or `legOf` (`run.ts`), never `run.ways`: a ship that was let go is only on the former.
 - A run's charts may be turned over (`flip.ts`). Outlines are roughened first and turned after, so a turned coast is
   the exact mirror. Anything new on a chart, or with a bearing or a compass point in its name, must turn with it.
+- **A night may change part-way.** What changes, and when, is worked out by `hoursOf` (`hours.ts`) and nowhere else, as shares of `lastLight(def)`. The night plays by it, the
+  forecast sails its ships through it from end to end, and gives `parts` where there is more than one. So the water now is `night.sea`, never `def.currentDir`, and a lamp's reach
+  now is on its emitter. By day ask `shownPart(forecast, view)` which part the chart shows. `night.hours` is not saved: it follows from the buildings.
+- Which lamps fail may count channels, never ships, or it would tell something of uncharted water. The only lamp on a coast burns low and never goes out: the hand must have something to hold.
+- A twist is a set of fields of `Rules` in `twists.ts`, beside what the harbour pays there. Drawn with the run, it belongs to a place (`Leg.twist`) and is hidden with it. The last night
+  belongs to the `NightDef` (`last`) and is the one thing about the last coast that is known from the start: `lastOf(run)`.
+- Lanterns put out are `tollOf(night or report)`, not `lost`: the Great Ship puts out three.
+- On a run's last night, and on a siren coast, the water slackens at the edge of the chart (`Sea.edged`), or it would carry the lost out of sight.
 - Step a run with `stepRun`, never `step`. Its coasts have ids of their own (`run-two-clocks-1-across`), so they
   never share a save or a cached picture with the campaign.
 - A challenge (`challengeOf`) follows from the campaign coast and a seed alone, and shoals and arrivals from that same seed. Only seeds in

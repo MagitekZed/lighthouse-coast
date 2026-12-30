@@ -1,10 +1,11 @@
 // The authoritative rule for what is lit. The renderer draws the same emitters
 // against the same occluders; if the picture ever disagrees, this file wins.
 import type { Building, BuildKind, Edge, Emitter, LensKind, NightDef } from './types';
-import { FOG_RANGE, GIFT, LENS, MIRROR, OMEGA, TAU } from './tuning';
+import { FOG_RANGE, GIFT, LENS, MIRROR, OMEGA, TAU, TWIST } from './tuning';
 import { angleDiff, lineOfSight } from './geometry';
 import { RULES, type Rules } from './rules';
 import { feeders } from './build';
+import type { Hour } from './hours';
 
 export const spinOf = (b: Pick<Building, 'counter'>): 1 | -1 => (b.counter ? -1 : 1);
 /** Where the clockwork puts a lamp at time t: its facing at nightfall, turned. */
@@ -68,14 +69,21 @@ export const lights = (e: Emitter, x: number, y: number, occluders: readonly Edg
 export interface Shine {
   readonly beams: number;
   readonly halfArc: number;
+  /** How far it reaches by itself, and in the keeper's hand. */
   readonly range: number;
+  readonly grasp: number;
 }
 /** What a lamp or a mirror throws tonight. `paired`: another lamp faces exactly the other way. */
 export function shineOf(kind: BuildKind, lens: LensKind, night: NightDef, rules: Rules = RULES, paired = false): Shine {
-  if (kind !== 'lamp') return { beams: 1, halfArc: MIRROR.halfArc, range: MIRROR.range * rangeFactor(night) * rules.mirrorReach };
+  if (kind !== 'lamp') {
+    const range = MIRROR.range * rangeFactor(night) * rules.mirrorReach;
+    return { beams: 1, halfArc: MIRROR.halfArc, range, grasp: range };
+  }
   const { beams, halfArc, range } = LENS[lens];
-  if (rules.greatLight) return { beams, halfArc, range: GIFT.greatReach };
-  return { beams, halfArc, range: range * rangeFactor(night) * rules.lampReach * (paired ? rules.pairReach : 1) };
+  // One great light has no further to go in the hand.
+  if (rules.greatLight) return { beams, halfArc, range: GIFT.greatReach * rules.turningReach, grasp: GIFT.greatReach };
+  const full = range * rangeFactor(night) * rules.lampReach * (paired ? rules.pairReach : 1);
+  return { beams, halfArc, range: full * rules.turningReach, grasp: full * rules.heldReach };
 }
 
 type Light = Pick<Building, 'id' | 'kind' | 'lens' | 'facing' | 'counter' | 'fuelled'>;
@@ -103,13 +111,22 @@ export const partnersOf = (b: Light, all: readonly Light[], rules: Rules): reado
 export const shineAmong = (b: Light, all: readonly Light[], night: NightDef, rules: Rules): Shine =>
   shineOf(b.kind, b.lens, night, rules, partnersOf(b, all, rules).length > 0);
 
-/** Lamps first, then mirrors: the order updateMirrors relies on. */
-export function makeEmitters(buildings: readonly Building[], night: NightDef, rules: Rules = RULES): Emitter[] {
+/** A lamp that burns low reaches half as far, and the great light no further than a long lens would. */
+export const lowReach = ({ range, grasp, ...shine }: Shine, night: NightDef, rules: Rules): Shine => {
+  const most = rules.greatLight ? LENS.long.range * rangeFactor(night) : Infinity;
+  return { ...shine, range: Math.min(most, range * TWIST.badOil.low), grasp: Math.min(most, grasp * TWIST.badOil.low) };
+};
+
+/** Lamps first, then mirrors: the order updateMirrors relies on. As they are at nightfall, or in this hour of the night. */
+export function makeEmitters(all: readonly Building[], night: NightDef, rules: Rules = RULES, hour?: Pick<Hour, 'failing' | 'reach'>): Emitter[] {
+  const buildings = hour?.failing.size ? all.map((b) => (hour.failing.get(b.id) === 'out' ? { ...b, fuelled: false } : b)) : all;
   const lamps: Emitter[] = [];
   const mirrors: Emitter[] = [];
   for (const b of buildings) {
     if (b.kind !== 'lamp' && b.kind !== 'mirror') continue;
-    const shine = shineAmong(b, buildings, night, rules);
+    const full = shineAmong(b, buildings, night, rules);
+    const { range, grasp, ...shine } = hour?.failing.get(b.id) === 'low' ? lowReach(full, night, rules) : full;
+    const reach = b.kind === 'lamp' ? hour?.reach ?? 1 : 1;
     (b.kind === 'lamp' ? lamps : mirrors).push({
       id: b.id,
       kind: b.kind,
@@ -118,9 +135,9 @@ export function makeEmitters(buildings: readonly Building[], night: NightDef, ru
       bearing: b.facing,
       prevBearing: b.facing,
       ...shine,
-      reach: shine.range,
-      // One great light has no further to go.
-      grasp: b.kind === 'lamp' && !rules.greatLight ? shine.range * rules.heldReach : shine.range,
+      range: range * reach,
+      reach: range * reach,
+      grasp: grasp * reach,
       spin: spinOf(b),
       on: b.kind === 'lamp' && b.fuelled,
       struck: false,

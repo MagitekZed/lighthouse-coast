@@ -1,22 +1,24 @@
 // The coast plays itself. Reads the session and its events; never changes them.
-import type { IAudio, UiSound, View } from '../app/view';
-import type { Building, Ship, SimEvent } from '../game/types';
+import { shownPart, type IAudio, type UiSound, type View } from '../app/view';
+import type { Building, Ship, ShipKind, SimEvent } from '../game/types';
 import type { Session } from '../game/session';
 import type { Night } from '../game/night';
 import { coastOf } from '../game/deal';
 import { isSettled } from '../game/forecast';
 import { isFaint } from '../game/light';
-import { PERIOD } from '../game/tuning';
+import type { Hour } from '../game/hours';
+import { LAST, PERIOD } from '../game/tuning';
 import { Bed } from './Bed';
 import { HORIZON, pulseGap, pulseNote, strikesIn } from './danger';
 import { Graph, type Voice } from './Graph';
 import { Music, type Mood } from './Music';
-import { paletteFor, type Ease } from './phrases';
+import { paletteFor, TURN, type Ease, type Herald } from './phrases';
 import {
-  BEAT, crossNotes, GRID, handPassed, holdNotes, homeNotes, lampNote, panAt, pentatonic, quantise,
+  BEAT, crossNotes, failNotes, GRID, handPassed, holdNotes, homeNotes, lampNote, LINER, panAt, pentatonic, quantise,
 } from './theory';
 import {
-  adrift, buoyBell, click, glass, harbourHorn, holdTone, horn, knell, knock, mellow, pulse, rope, wash, wokenBell, type HoldTone,
+  adrift, buoyBell, click, glass, harbourHorn, holdTone, horn, knell, knock, linerHorn, mellow, pulse, rope, surge, wash, wokenBell,
+  type HoldTone,
 } from './voices';
 
 const LOOKAHEAD = 0.25;
@@ -27,6 +29,8 @@ const UNEASE = 6;
 const HORN_EVERY = 4;
 /** Shortest time from one ship's cross bearings to the next that is heard, seconds. */
 const CROSS_GAP = 1.5;
+/** Between the strokes of the bell for the Great Ship, seconds. */
+const TOLL_GAP = 2 * BEAT;
 /** Shortest repeat of the same small sound, seconds. */
 const UI_GAP = 0.06;
 
@@ -51,8 +55,8 @@ export class CoastAudio implements IAudio {
   private night: Night | null = null;
   private atNight = false;
   private streak = 0;
-  /** Dusk or dawn, waiting for the next frame to say which coast it is on. */
-  private herald: 'dusk' | 'dawn' | null = null;
+  /** Dusk, dawn or the turn of the tide, waiting for the next frame to say which coast it is on. */
+  private herald: Herald | null = null;
   private threat: { readonly ship: Ship; readonly left: number } | null = null;
   private pulseAt = 0;
   private lastPulse: Voice | null = null;
@@ -131,7 +135,10 @@ export class CoastAudio implements IAudio {
     const note = this.peal(g, own, t);
     if (note === null) return;
     this.music?.heard(note, t);
-    glass(g, t, note, panAt(e.x), (mirror ? 0.11 : 0.19) * (this.screen === 'play' ? 1 : 0.5), mirror);
+    // The fewer that burn, the more each has to carry.
+    const burning = burningNow(session);
+    glass(g, t, note, panAt(e.x), (mirror ? 0.11 : 0.19) * (this.screen === 'play' ? 1 : 0.5) * (1.4 - 0.4 * burning), mirror);
+    if (burning < 1 && lampsLit(session.night) === 1 && note >= 57 && g.air.held(note - 12, t) < 2.2) mellow(g, t, note - 12, panAt(e.x), 0.06, 2.6);
   }
 
   /** One note struck again and again would never fall silent: after a while its octaves answer, then nobody. */
@@ -144,9 +151,15 @@ export class CoastAudio implements IAudio {
 
   private happen(g: Graph, now: number, t: number, e: SimEvent, session: Readonly<Session>): void {
     switch (e.type) {
-      case 'spawn':
-        if (session.night?.ships.find((s) => s.id === e.ship)?.kind === 'derelict') adrift(g, t, panAt(e.x), [...homeNotes(1)].reverse());
+      case 'spawn': {
+        const kind = kindOf(session.night, e.ship);
+        if (kind === 'derelict') adrift(g, t, panAt(e.x), [...homeNotes(1)].reverse());
+        if (kind === 'liner') {
+          this.music?.quiet(t + 3.5);
+          linerHorn(g, t, panAt(e.x), LINER.horn, 0.15);
+        }
         break;
+      }
       case 'aground':
         // Joins the call already repeating, unless there has been none for a while.
         this.hornAt = Math.min(Math.max(t, this.hornAt - HORN_EVERY + 1.5), this.hornAt || Infinity);
@@ -159,6 +172,10 @@ export class CoastAudio implements IAudio {
       case 'home': {
         const scraped = session.night?.ships.find((s) => s.id === e.ship)?.scraped ?? false;
         this.streak = scraped ? 1 : this.streak + 1;
+        if (kindOf(session.night, e.ship) === 'liner') {
+          this.welcome(g, t, panAt(e.x), scraped);
+          break;
+        }
         const [a, b] = homeNotes(this.streak);
         mellow(g, t, a, panAt(e.x), 0.11, 1.1, 'effects', true);
         mellow(g, t + GRID * 2, b, panAt(e.x), 0.13, 2.2, 'effects', true);
@@ -166,6 +183,10 @@ export class CoastAudio implements IAudio {
       }
       case 'foundered':
         this.streak = 0;
+        if (kindOf(session.night, e.ship) === 'liner') {
+          this.toll(g, t, panAt(e.x));
+          break;
+        }
         g.duck(t, PERIOD);
         this.music?.quiet(t + PERIOD * 2);
         if (this.allow('knell', t, 1)) knell(g, t, panAt(e.x));
@@ -199,6 +220,48 @@ export class CoastAudio implements IAudio {
         wash(g, now, 0, 0.12, 2400, 200, 0.9);
         knock(g, now + 0.05, 130, 0.12);
         break;
+      case 'turned':
+        this.herald = 'turn';
+        break;
+      case 'out': case 'low': case 'relit':
+        this.falter(g, t, e.type, e.emitter, session.buildings);
+        break;
+    }
+  }
+
+  /** The Great Ship is in: she sounds her horn, and its chord climbs out of it. One that struck on the way has only the first of it. */
+  private welcome(g: Graph, t: number, pan: number, scraped: boolean): void {
+    this.music?.quiet(t + 4);
+    if (!scraped) linerHorn(g, t, pan, LINER.horn, 0.1);
+    const notes = scraped ? LINER.home.slice(0, 3) : LINER.home;
+    notes.forEach((n, i) => mellow(g, t + i * GRID * 3, n, pan * (1 - i / 6), 0.11, 2.8, 'effects', true));
+  }
+
+  /** The Great Ship is gone: the bell once for every lantern she puts out, the last stroke lower, and a longer silence round it. */
+  private toll(g: Graph, t: number, pan: number): void {
+    const strokes = LAST.ship.lanterns;
+    const last = t + (strokes - 1) * TOLL_GAP;
+    g.duck(t, last - t + PERIOD);
+    this.music?.quiet(last + PERIOD * 2);
+    this.played.set('knell', last);
+    for (let i = 0; i < strokes; i++) knell(g, t + i * TOLL_GAP, pan, i === strokes - 1 ? 45 : 50);
+  }
+
+  /** A lamp goes out and its note falls away; burning low it only dips; lit again, it climbs back. */
+  private falter(g: Graph, t: number, how: 'out' | 'low' | 'relit', id: number, buildings: readonly Building[]): void {
+    const pan = panAt(buildings.find((b) => b.id === id)?.x ?? 0);
+    const [own, below, last] = failNotes(orderOf(buildings, id));
+    if (how === 'low') {
+      mellow(g, t, own, pan, 0.07, 1.4, 'effects', true);
+      mellow(g, t + GRID * 3, below, pan, 0.05, 2, 'effects', true);
+    } else if (how === 'out') {
+      glass(g, t, own, pan, 0.13, false, true);
+      glass(g, t + GRID * 2, below, pan, 0.1, false, true);
+      glass(g, t + GRID * 5, last, pan, 0.075, false, true);
+      wash(g, t, pan, 0.05, 1600, 200, 1.2);
+    } else {
+      [last, below, own].forEach((n, i) => glass(g, t + GRID * 2 * i, n, pan, 0.07 + 0.02 * i, false, true));
+      wash(g, t, pan, 0.04, 300, 1600, 0.9);
     }
   }
 
@@ -225,7 +288,7 @@ export class CoastAudio implements IAudio {
     if (now >= this.lookAt) {
       this.lookAt = now + LOOK_STEP;
       g.setVolumes(view.settings.music, view.settings.effects, now);
-      this.bed.set(playing ? session.def.weather : 'clear', playing && (session.phase === 'dusk' || night !== null), now);
+      this.bed.set(!playing ? 'clear' : night && hasTurned(night) ? 'storm' : session.def.weather, playing && (session.phase === 'dusk' || night !== null), now);
       this.threat = night ? nearestThreat(session, night) : null;
     }
     const mood = this.mood(session, playing, now);
@@ -238,7 +301,9 @@ export class CoastAudio implements IAudio {
     this.watchShips(g, night, now);
 
     if (playing && session.phase === 'day' && session.clock - from < 0.5) {
-      this.rehearse(g, session.buildings, from, session.clock, now);
+      // Where the chart shows a part of the night in which a lamp is out, that lamp says nothing.
+      const failing = shownPart(view.ghost?.forecast ?? session.forecast, view)?.hour.failing;
+      this.rehearse(g, session.buildings, from, session.clock, now, failing);
     }
   }
 
@@ -258,23 +323,36 @@ export class CoastAudio implements IAudio {
       // Uncharted water promises nothing, and neither may the music.
       const settled = session.phase === 'day' ? isSettled(session.forecast) : !wrecked;
       const ease: Ease = settled ? 'safe' : session.phase === 'day' ? 'even' : 'tense';
-      return { night: session.phase === 'dusk', ease, palette };
+      return { night: session.phase === 'dusk', ease, palette, burning: 1 };
     }
     const ships = (session.night?.ships ?? []).filter((s) => s.state === 'sailing' || s.state === 'aground');
     if (this.threat || ships.some((s) => s.state === 'aground')) this.uneasyUntil = now + UNEASE;
     const ease: Ease = now < this.uneasyUntil ? 'tense' : ships.every((s) => s.fix > 0) ? 'safe' : 'even';
-    return { night: true, ease, palette };
+    return { night: true, ease, palette, burning: burningNow(session) };
   }
 
   /** Each coast has four notes of its own: they fall at dusk and climb at dawn. */
-  private announce(g: Graph, music: Music, kind: 'dusk' | 'dawn', mood: Mood, now: number): void {
+  private announce(g: Graph, music: Music, kind: Herald, mood: Mood, now: number): void {
     const t = quantise(now, this.origin);
+    if (kind === 'turn') {
+      this.turnTide(g, t, mood.palette.motif);
+      music.herald(kind, mood, t);
+      return;
+    }
     const notes = kind === 'dusk' ? mood.palette.motif : [...mood.palette.motif].reverse();
     const gap = GRID * (kind === 'dusk' ? 4 : 3);
     notes.forEach((n, i) => mellow(g, t + i * gap, n, 0, 0.09, 2.4, 'effects', true));
     if (kind === 'dusk') wash(g, now, 0, 0.09, 1200, 220, 3);
     else wash(g, now, 0, 0.07, 300, 1500, 2.4);
     music.herald(kind, mood, t);
+  }
+
+  /** The tide turns: the four notes fall as they did at dusk, only lower, and then turn and come back, over one great wave. */
+  private turnTide(g: Graph, t: number, motif: readonly number[]): void {
+    surge(g, t, 0.24);
+    const low = motif.map((n) => n - 12);
+    low.forEach((n, i) => mellow(g, t + i * GRID * 4, n, 0, 0.12, 2.2, 'effects', true));
+    [...low].reverse().forEach((n, i) => mellow(g, t + TURN * BEAT + i * GRID * 4, n, 0, 0.1 + 0.015 * i, 2.6, 'effects', true));
   }
 
   private beats(g: Graph, now: number): void {
@@ -344,9 +422,9 @@ export class CoastAudio implements IAudio {
    * One that turns against the clock does too. Its facing is its mark on the dial, and the hand is
    * seen to pass it; and lamps that turn the same way stay as far apart by night as they sound here.
    */
-  private rehearse(g: Graph, buildings: readonly Building[], from: number, to: number, now: number): void {
+  private rehearse(g: Graph, buildings: readonly Building[], from: number, to: number, now: number, failing?: Hour['failing']): void {
     for (const b of buildings) {
-      if (b.kind !== 'lamp') continue;
+      if (b.kind !== 'lamp' || failing?.get(b.id) === 'out') continue;
       const struck = handPassed(from, to, b.facing) || (b.lens === 'twin' && handPassed(from, to, b.facing + Math.PI));
       if (struck && this.allow(`lamp ${b.id}`, now, 0.5)) {
         glass(g, quantise(now, this.origin), lampNote(orderOf(buildings, b.id), 0), panAt(b.x), 0.045);
@@ -381,6 +459,27 @@ export class CoastAudio implements IAudio {
     }
   }
 }
+
+/** Asked of the hours, not of the event, so that a night taken up again after midnight sounds as it did. */
+const hourNow = (night: Night | null): Hour | undefined => night?.hours?.[night.hour];
+
+/** Does the water run against the way it ran at nightfall? */
+function hasTurned(night: Night): boolean {
+  const [first, now] = [night.hours?.[0]?.sea, hourNow(night)?.sea];
+  return Boolean(first && now) && first!.currentX * now!.currentX + first!.currentY * now!.currentY < 0;
+}
+
+/** How much of tonight's light is left, as a share: a lamp that burns low counts half. */
+function burningNow({ night, buildings }: Readonly<Session>): number {
+  const failing = hourNow(night)?.failing;
+  const lamps = buildings.filter((b) => b.kind === 'lamp' && b.fuelled);
+  if (!failing?.size || lamps.length === 0) return 1;
+  const share = { out: 0, low: 0.5 };
+  return lamps.reduce((sum, b) => sum + (failing.has(b.id) ? share[failing.get(b.id)!] : 1), 0) / lamps.length;
+}
+const lampsLit = (night: Night | null): number => night?.emitters.filter((e) => e.kind === 'lamp' && e.on).length ?? 0;
+
+const kindOf = (night: Night | null, ship: number): ShipKind | undefined => night?.ships.find((s) => s.id === ship)?.kind;
 
 /** The lost ship that will strike soonest if nobody lights it. */
 function nearestThreat(session: Readonly<Session>, night: Night): { ship: Ship; left: number } | null {

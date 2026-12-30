@@ -1,16 +1,18 @@
 // The way of a run: every coast it may call at, leg by leg, and the roads between them. Shown before
 // setting out, wherever the way parts, while a run waits, and when it is over. What may be told of a
 // place is asked of `isSeen` and nowhere else, and of one still hidden nothing but its water ever gets this far.
-import { aheadOf, giftsOf, isSeen, isWithinReach, legOf, waysOf, type Ahead, type Run } from '../game/run';
+import { aheadOf, giftsOf, isSeen, lastOf, isWithinReach, legOf, waysOf, type Ahead, type Run } from '../game/run';
 import { withGift } from '../game/gifts';
 import { RULES, type Rules } from '../game/rules';
 import { chartFor, planOf, type Leg, type Place } from '../game/maps/run';
 import { STOPS, type StopId } from '../game/stops';
-import type { Vec2, WaterId } from '../game/types';
+import { LASTS, TWISTS } from '../game/twists';
+import type { LastId, Vec2, WaterId } from '../game/types';
 import { attr, button, h, svg } from './dom';
-import { icon, lantern, sketchSea } from './dress';
+import { icon, lantern, sketchSea, type IconName } from './dress';
 import { sketch } from './sketch';
-import { bonusText, hasDerelict, nightsText, plural, tradeText, WATER_NAME, waterText } from './words';
+import { LAST_ICON, lastText } from './tonight';
+import { extraText, hasDerelict, nightsText, plural, tradeText, WATER_NAME, waterText } from './words';
 
 /**
  * `open`: may be chosen now. `next`: chosen, and still to be reached. `passed`: could have been chosen, and was not.
@@ -96,6 +98,18 @@ const waters = ({ nights }: Leg, rules: Rules): HTMLElement => h('span', { class
   return h('span', { 'data-plate': 'night', 'data-weather': n.weather }, icon(n.weather), tide);
 }));
 
+/** Along the foot of a coast's card, what it brings besides its water: the rule it changes, or the night it ends with. */
+function footOf({ twist, nights, ...leg }: Leg): HTMLElement[] {
+  const { last } = nights.at(-1)!;
+  const foot = (mark: IconName, name: string, text: string): HTMLElement => h('span', { class: 'twist' }, icon(mark), h('span', {}, h('b', {}, `${name}.`), ` ${text}`));
+  return [
+    ...(twist ? [foot(twist, TWISTS[twist].name, TWISTS[twist].text)] : []),
+    ...(last ? [foot(LAST_ICON[last], `${LASTS[last].name}, on night ${nights.length}`, lastText({ nights, lanes: chartFor(leg).lanes }))] : []),
+  ];
+}
+/** The night that ends the watch, told of the last coast from the first minute on. It says nothing of which coast that is. */
+const ending = (last: LastId): HTMLElement => h('div', { class: 'ending' }, icon(LAST_ICON[last]), h('span', {}, h('span', { class: 'sr' }, 'The watch ends with '), h('b', {}, LASTS[last].name)));
+
 const trade = (leg: Leg, rules: Rules): HTMLElement => {
   const [ships, oil] = tradeText(leg, rules);
   return h('span', { class: 'trade' }, h('span', {}, icon('sloop'), ships), h('span', {}, icon('oil'), oil));
@@ -119,12 +133,13 @@ function leads(leg: Place, spots: readonly (readonly Spot[])[], known: boolean):
 
 /** All there is to say of a coast that can be sailed to next. */
 const face = (leg: Place, rules: Rules, ...more: HTMLElement[]): HTMLElement[] => {
-  const pays = bonusText(leg.water, rules);
+  const pays = extraText(leg, rules);
   return [
     h('span', { class: 'view' }, legSketch(leg), counter(leg.water)),
     h('span', { class: 'words' }, h('strong', {}, nameOf(leg)),
       h('span', { class: 'kind' }, h('b', {}, WATER_NAME[leg.water]), ...(pays ? [h('span', {}, h('span', { class: 'sr' }, ', '), pays)] : [])),
       trade(leg, rules), waters(leg, rules), ...derelict(leg.nights), ...more),
+    ...footOf(leg),
   ];
 };
 /** What is kept of a coast on the map once it is behind, or was passed by, or is only heard of. */
@@ -134,14 +149,16 @@ function keepsake({ leg, state, line, lanterns }: Seen, calls: readonly StopId[]
     h('span', { class: 'words' }, h('strong', {}, nameOf(leg)),
       ...(line === undefined ? [h('span', { class: 'sr' }, `${WATER_NAME[leg.water]}.`)] : [h('span', { class: 'line' }, line)]),
       ...(lanterns === undefined ? [] : [h('span', { class: 'lanterns', role: 'img', 'aria-label': `${plural(lanterns, 'lantern')} lit` }, ...Array.from({ length: lanterns }, lantern))]),
+      ...(leg.twist ? [h('span', { class: 'calls' }, icon(leg.twist), TWISTS[leg.twist].name)] : []),
       ...calls.map((stop) => h('span', { class: 'calls' }, icon(stop), STOPS[stop].name))),
   ];
 }
 
-/** What each mark on the map means. `calls`: some stop on it is still to be found out. */
-const legend = (rules: Rules, calls: boolean): HTMLElement => h('ul', { class: 'key', 'aria-label': 'What the marks mean' },
+/** What each mark on the map means. `calls`: some stop on it is still to be found out. `last`: how the watch ends, unless a card on the map says so. */
+const legend = (rules: Rules, calls: boolean, last: LastId | null): HTMLElement => h('ul', { class: 'key', 'aria-label': 'What the marks mean' },
   ...(['fair', 'rough', 'uncharted'] as const).map((w) => h('li', {}, counter(w), h('span', {}, h('b', {}, WATER_NAME[w]), h('span', {}, waterText(w, rules))))),
-  ...(!calls ? [] : [h('li', {}, h('span', { class: 'halt' }, icon('call')), h('span', {}, h('b', {}, 'A stop on the way'), h('span', {}, 'You learn which when the road is yours to choose')))]));
+  ...(!calls ? [] : [h('li', {}, h('span', { class: 'halt' }, icon('call')), h('span', {}, h('b', {}, 'A stop on the way'), h('span', {}, 'You learn which when the road is yours to choose')))]),
+  ...(!last ? [] : [h('li', { class: 'end-key' }, icon(LAST_ICON[last]), h('span', {}, h('b', {}, `${LASTS[last].name}, on the last night of the watch`), h('span', {}, LASTS[last].text)))]));
 
 export interface Way {
   readonly el: HTMLElement;
@@ -227,9 +244,11 @@ export function way(run: Readonly<Run>, choose: ((i: number) => void) | null): W
   const port = h('span', { class: 'port', 'aria-hidden': 'true' }, icon('allHome'));
   const boat = h('span', { class: 'boat', 'aria-hidden': 'true' }, icon('sloop'));
   const big = new Set<string>(['open', 'next']);
+  const last = lastOf(run);
   const list = h('ol', {}, ...placed.map((places, k) => h('li', {
     'aria-label': `Coast ${k + 1}`, 'data-leg': spots[k]!.some((x) => big.has(x.state)) ? 'open' : k < run.path.length || known ? 'seen' : 'hidden',
-  }, h('span', { class: 'leg-no', 'aria-hidden': 'true' }, k === spots.length - 1 ? 'Last coast' : `Coast ${k + 1}`), h('div', { class: 'abreast' }, ...places))));
+  }, h('span', { class: 'leg-no', 'aria-hidden': 'true' }, k === spots.length - 1 ? 'Last coast' : `Coast ${k + 1}`), h('div', { class: 'abreast' }, ...places,
+    ...(k === spots.length - 1 && !spots[k]!.some((x) => big.has(x.state)) ? [ending(last)] : [])))));
 
   // The roads are drawn between wherever the places come to lie.
   const roads = svg('0 0 1 1', '', 'roads');
@@ -252,8 +271,9 @@ export function way(run: Readonly<Run>, choose: ((i: number) => void) | null): W
   const sea = svg('0 0 1600 1000', `<g class="sea">${sketchSea()}</g>`, 'water');
   sea.setAttribute('preserveAspectRatio', 'xMidYMid slice');
   const strip = createStrip(run, spots, courses, pieces, openRoads);
-  const el = h('div', { class: 'seaway', 'data-known': String(known), 'data-stage': run.stage },
-    sea, roads, port, ...lines.flatMap((x) => (x.halt ? [x.halt] : [])), list, boat, strip, legend(rules, courses.some((c) => c.stop === null && c.state !== 'shut')));
+  // A chart by day, whatever the hour of the page it lies on.
+  const el = h('div', { class: 'seaway', 'data-plate': 'day', 'data-known': String(known), 'data-stage': run.stage },
+    sea, roads, port, ...lines.flatMap((x) => (x.halt ? [x.halt] : [])), list, boat, strip, legend(rules, courses.some((c) => c.stop === null && c.state !== 'shut'), spots.at(-1)!.some((x) => big.has(x.state)) ? null : last));
 
   const boxOf = (x: HTMLElement): { l: number; r: number; top: number; y: number } => {
     let [l, top] = [0, 0];
@@ -353,7 +373,9 @@ function createStrip(run: Readonly<Run>, spots: readonly (readonly Spot[])[], co
     pieces.push({ el, led: (reaches) => reaches(k, i) });
     return el;
   }));
-  return h('div', { class: 'strip', 'aria-hidden': 'true' }, roads, ...halts, ...pins);
+  // Under the last of them, how the watch ends.
+  const last = put(ending(lastOf(run)), x(spots.length - 1), 50);
+  return h('div', { class: 'strip', 'aria-hidden': 'true' }, roads, ...halts, ...pins, last);
 }
 
 /** The way on that is marked, of those there are: the coast, and where it calls first if there is another road to the same one. */

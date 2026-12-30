@@ -3,15 +3,16 @@
 // forecast stays the judge.
 import type { Building, Cell, LensKind, NightDef, Vec2 } from '../src/game/types';
 import {
-  COLS, DRIFT_RAMP, ENTRY_FIX, HULL, JETTY_COST, LENS, LOST_SPEED, MAX_LAMPS, MIRROR, OMEGA,
+  COLS, DRIFT_RAMP, ENTRY_FIX, HULL, JETTY_COST, LAST, LENS, LOST_SPEED, MAX_LAMPS, MIRROR, OMEGA,
   PERIOD, PILOT, RECOVER, ROWS, SHIP, TAU,
 } from '../src/game/tuning';
 import { lineOfSight } from '../src/game/geometry';
-import { shineAmong, shineOf, spinOf } from '../src/game/light';
+import { lowReach, shineAmong, shineOf, spinOf } from '../src/game/light';
 import type { Rules } from '../src/game/rules';
-import { makeShip, nextFix, onChart, takeBearings } from '../src/game/ships';
+import { makeShip, nextFix, onChart, takeBearings, type Sea } from '../src/game/ships';
 import { earshotOf } from '../src/game/signals';
-import { makeNight, nightOver, seaOf, stepNight } from '../src/game/night';
+import { entries, hoursOf, type Hour } from '../src/game/hours';
+import { makeNight, nightOver, stepNight } from '../src/game/night';
 import { forecastNight, type Forecast } from '../src/game/forecast';
 import { basePrice, burnOf, feeders, needsTrack, quote, siteRefusal, trackCells, trackPrice } from '../src/game/build';
 import { canUse, place, reachedByLamp, setCounter, setFacing, setLens, type Session } from '../src/game/session';
@@ -46,25 +47,39 @@ interface LaneTable {
   readonly x: Float32Array;
   readonly y: Float32Array;
   readonly rock: Float32Array;
-  readonly convoys: readonly { speed: number; keeps: number; count: number }[];
+  readonly convoys: readonly { speed: number; keeps: number; count: number; lanterns: number }[];
 }
+
+/** Where the water carries whatever is lost, as long as it runs one way. */
+interface Drift {
+  readonly lanes: readonly LaneTable[];
+  readonly speed: number;
+  readonly sight: Map<number, Uint8Array[]>;
+}
+/** Seconds after she came in that a ship is in the thick of it: what hour it is then decides how she fares. */
+const DEEP = 9;
 
 /** One night's danger, tabulated by distance along the lane and drift off it. */
 export class Chart {
-  private readonly lanes: LaneTable[];
+  /** One for each way the water runs tonight. */
+  private readonly drifts = new Map<string, Drift>();
   /** Steps off the lane in the table. */
   private readonly far: number;
-  private readonly drift: number;
-  private readonly sight = new Map<number, Uint8Array[]>();
   private readonly between = new Map<number, boolean>();
 
   constructor(private readonly w: World, private readonly def: NightDef, private readonly rules: Rules, private readonly berth: number, private readonly runs = 8) {
-    const far = this.far = w.map.run ? FAR.run : FAR.usual;
-    const sea = seaOf(def, rules);
-    this.drift = Math.hypot(sea.currentX, sea.currentY);
-    const ux = sea.currentX / this.drift;
-    const uy = sea.currentY / this.drift;
-    this.lanes = w.lanes.flatMap((lane, li) => {
+    this.far = w.map.run ? FAR.run : FAR.usual;
+  }
+
+  private drift(sea: Sea): Drift {
+    const key = `${sea.currentX} ${sea.currentY}`;
+    const known = this.drifts.get(key);
+    if (known) return known;
+    const { w, def, far } = this;
+    const speed = Math.hypot(sea.currentX, sea.currentY);
+    const ux = sea.currentX / speed;
+    const uy = sea.currentY / speed;
+    const lanes = w.lanes.flatMap((lane, li) => {
       const convoys = def.ships.filter((c) => c.lane === li && c.count > 0);
       if (convoys.length === 0) return [];
       const cols = Math.ceil(lane.length / S_STEP) + 1;
@@ -82,14 +97,17 @@ export class Chart {
           rock[k] = hazardDistance(w, x[k]!, y[k]!);
         }
       }
-      return [{ length: lane.length, cols, x, y, rock, convoys: convoys.map((c) => ({ speed: SHIP[c.kind].speed, keeps: SHIP[c.kind].keeps, count: c.count })) }];
+      return [{ length: lane.length, cols, x, y, rock, convoys: convoys.map((c) => ({ speed: SHIP[c.kind].speed, keeps: SHIP[c.kind].keeps, count: c.count, lanterns: c.kind === 'liner' ? LAST.ship.lanterns : 1 })) }];
     });
+    const made = { lanes, speed, sight: new Map<number, Uint8Array[]>() };
+    this.drifts.set(key, made);
+    return made;
   }
 
-  private seen(site: number, lane: number, k: number, x: number, y: number): boolean {
+  private seen({ sight, lanes }: Drift, site: number, lane: number, k: number, x: number, y: number): boolean {
     if (this.w.occluders.length === 0) return true;
-    let tables = this.sight.get(site);
-    if (!tables) this.sight.set(site, tables = this.lanes.map((l) => new Uint8Array(l.x.length)));
+    let tables = sight.get(site);
+    if (!tables) sight.set(site, tables = lanes.map((l) => new Uint8Array(l.x.length)));
     const t = tables[lane]!;
     if (t[k] === 0) {
       const c = cellCentre({ col: site % COLS, row: Math.floor(site / COLS) });
@@ -99,10 +117,12 @@ export class Chart {
   }
 
   /** A light as unit vectors for every moment of the turn, so the inner loop needs no trigonometry. */
-  private light(b: Item, among: readonly Item[]): Beam {
+  private light(b: Item, among: readonly Item[], hour?: Hour, id = -1): Beam {
     const { rules } = this;
     const known = (o: Item): Parameters<typeof shineAmong>[0] => ({ ...o, id: among.indexOf(o), fuelled: true });
-    const shine = shineAmong(known(b), rules.pairReach > 1 ? among.map(known) : [], this.def, rules);
+    const full = shineAmong(known(b), rules.pairReach > 1 ? among.map(known) : [], this.def, rules);
+    const shine = hour?.failing.get(id) === 'low' ? lowReach(full, this.def, rules) : full;
+    const further = b.kind === 'lamp' ? hour?.reach ?? 1 : 1;
     const turn = b.kind === 'lamp' && !b.still ? spinOf(b) * OMEGA * STEP : 0;
     const cos = new Float32Array(TURN);
     const sin = new Float32Array(TURN);
@@ -112,8 +132,7 @@ export class Chart {
     }
     return {
       ...worksAt(b.kind, b.cell), site: cellIndex(cellsOf(b.kind, b.cell).at(-1)!), cos, sin, twin: shine.beams === 2,
-      edge: Math.cos(shine.halfArc) ** 2, reach: shine.range ** 2,
-      grasp: (rules.greatLight ? shine.range : shine.range * rules.heldReach) ** 2, on: null, fed: feeders(among, b, rules).length > 0,
+      edge: Math.cos(shine.halfArc) ** 2, reach: (shine.range * further) ** 2, grasp: (shine.grasp * further) ** 2, on: null, fed: feeders(among, b, rules).length > 0,
     };
   }
 
@@ -162,12 +181,32 @@ export class Chart {
 
   /**
    * Expected groundings, and a smoother score that also dislikes being lost near rock; and of those
-   * groundings, the ones no hand could reach and the ones a hand could reach for nothing.
+   * groundings, the ones no hand could reach and the ones a hand could reach for nothing. A night that
+   * changes is taken hour by hour, as if each went on for ever, and by how many ships are in the thick of it then.
    */
-  judge(items: readonly Item[]): { trouble: number; score: number; hidden: number; eased: number } {
-    const { drift, runs, far, rules: { fixTime, crossFix, afterglow }, w: { harbour } } = this;
+  judge(items: readonly Item[]): Judgement {
+    const { w, def, rules } = this;
+    const hours = hoursOf(w, items.map((b, id) => ({ ...b, id, ...worksAt(b.kind, b.cell), fuelled: true })), def, rules);
+    if (hours.length === 1) return this.judgeIn(items, hours[0]!);
+    const { from, to } = entries(def);
+    const sum = { ...NOTHING };
+    hours.forEach((hour, i) => {
+      const share = Math.max(0, Math.min(to, (hours[i + 1]?.from ?? Infinity) - DEEP) - Math.max(from, i === 0 ? 0 : hour.from - DEEP)) / (to - from);
+      if (share === 0) return;
+      const j = this.judgeIn(items, hour);
+      for (const k of ['trouble', 'score', 'hidden', 'eased'] as const) sum[k] += share * j[k];
+    });
+    return sum;
+  }
+
+  private judgeIn(all: readonly Item[], hour: Hour): Judgement {
+    const { runs, far, rules: { crossFix, afterglow }, w: { harbour } } = this;
+    const { fixTime } = hour.sea;
+    const water = this.drift(hour.sea);
+    const { speed: drift, lanes } = water;
+    const items = all.filter((_, id) => hour.failing.get(id) !== 'out');
     const horn = Math.max(0, this.rules.horn - this.berth / 2) ** 2;
-    const lamps = items.filter((b) => b.kind === 'lamp').map((b) => this.light(b, items));
+    const lamps = items.filter((b) => b.kind === 'lamp').map((b) => this.light(b, items, hour, all.indexOf(b)));
     const mirrors = this.struck(items, lamps);
     const buoys = this.bells(items, [...lamps, ...mirrors]);
     // Its afterglow guides ships, but strikes nothing else, so it comes in only here.
@@ -179,8 +218,8 @@ export class Chart {
     let score = 0;
     let hidden = 0;
     let eased = 0;
-    for (let li = 0; li < this.lanes.length; li++) {
-      const lane = this.lanes[li]!;
+    for (let li = 0; li < lanes.length; li++) {
+      const lane = lanes[li]!;
       const end = lane.length - PILOT;
       for (const convoy of lane.convoys) {
         const weight = convoy.count / runs;
@@ -198,7 +237,7 @@ export class Chart {
             if (horn > 0 && k % TURN === 0 && (harbour.x - x) ** 2 + (harbour.y - y) ** 2 <= horn) lit = true;
             const by: number[] | null = crew && [];
             for (let n = 0; n < beams.length && (!lit || (by && n < lamps.length)); n++) {
-              if (!falls(beams[n]!, x, y, k % TURN) || !this.seen(beams[n]!.site, li, i, x, y)) continue;
+              if (!falls(beams[n]!, x, y, k % TURN) || !this.seen(water, beams[n]!.site, li, i, x, y)) continue;
               lit = true;
               if (n < lamps.length) by?.push(n + 1);
             }
@@ -215,8 +254,8 @@ export class Chart {
             else if (rock < hull && s < end) {
               grounded++;
               // Could any lamp be swung onto this spot by hand?
-              const near = lamps.filter((l) => (x - l.x) ** 2 + (y - l.y) ** 2 <= l.grasp && this.seen(l.site, li, i, x, y));
-              if (near.length === 0) hidden += weight;
+              const near = lamps.filter((l) => (x - l.x) ** 2 + (y - l.y) ** 2 <= l.grasp && this.seen(water, l.site, li, i, x, y));
+              if (near.length === 0) hidden += weight * convoy.lanterns;
               else if (near.some((l) => l.fed)) eased += weight;
               back = true;
               fix = fixTime * convoy.keeps;
@@ -224,7 +263,7 @@ export class Chart {
             }
           }
           trouble += weight * Math.min(1, grounded);
-          score += weight * (Math.min(1, grounded) + 0.25 * Math.max(0, grounded - 1) + 0.02 * fear);
+          score += weight * convoy.lanterns * (Math.min(1, grounded) + 0.25 * Math.max(0, grounded - 1) + 0.02 * fear);
         }
       }
     }
@@ -345,7 +384,7 @@ export const standingNow = (s: Session): Item[] => s.buildings.filter((b) => b.k
 export const outlook = (s: Session): Forecast =>
   (s.forecast.uncharted.length > 0 ? forecastNight(s.world, s.buildings, s.def, s.rules) : s.forecast);
 
-type Judgement = ReturnType<Chart['judge']>;
+interface Judgement { readonly trouble: number; readonly score: number; readonly hidden: number; readonly eased: number }
 const NOTHING: Judgement = { trouble: 0, score: 0, hidden: 0, eased: 0 };
 
 /** Tonight's ships on charted water, or those on uncharted. Null if there are none. */
