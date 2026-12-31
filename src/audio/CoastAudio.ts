@@ -2,7 +2,8 @@
 import { shownPart, type IAudio, type UiSound, type View } from '../app/view';
 import type { Building, Ship, ShipKind, SimEvent } from '../game/types';
 import type { Session } from '../game/session';
-import type { Night } from '../game/night';
+import { hushed, inFlat } from '../game/flat';
+import { pullOf, settled, type Night } from '../game/night';
 import { coastOf } from '../game/deal';
 import { isSettled } from '../game/forecast';
 import { isFaint } from '../game/light';
@@ -27,6 +28,8 @@ const LOOK_STEP = 0.05;
 /** Seconds for which the music stays uneasy after a scare. */
 const UNEASE = 6;
 const HORN_EVERY = 4;
+/** Where there is flat water a bell rings to itself every so many seconds, each a little slower than the last, and this loud. */
+const TOLL = { every: 4, apart: 0.37, level: 0.5 };
 /** Shortest time from one ship's cross bearings to the next that is heard, seconds. */
 const CROSS_GAP = 1.5;
 /** Between the strokes of the bell for the Great Ship, seconds. */
@@ -63,6 +66,8 @@ export class CoastAudio implements IAudio {
   private uneasyUntil = 0;
   private hold: { emitter: number; tone: HoldTone } | null = null;
   private readonly heard = new Set<number>();
+  /** When each bell next rings to itself, by its place among them. */
+  private tolls: number[] = [];
   /** When each throttled sound last played. */
   private readonly played = new Map<string, number>();
 
@@ -288,7 +293,7 @@ export class CoastAudio implements IAudio {
     if (now >= this.lookAt) {
       this.lookAt = now + LOOK_STEP;
       g.setVolumes(view.settings.music, view.settings.effects, now);
-      this.bed.set(!playing ? 'clear' : night && hasTurned(night) ? 'storm' : session.def.weather, playing && (session.phase === 'dusk' || night !== null), now);
+      this.bed.set(!playing ? 'clear' : night && hasTurned(night) ? 'storm' : session.def.weather, playing && (session.phase === 'dusk' || night !== null), now, night?.hold != null && onFlat(session, night));
       this.threat = night ? nearestThreat(session, night) : null;
     }
     const mood = this.mood(session, playing, now);
@@ -299,6 +304,7 @@ export class CoastAudio implements IAudio {
     this.warn(g, view.speed, now);
     this.keepHold(g, session, night, now);
     this.watchShips(g, night, now);
+    this.swing(g, night, now);
 
     if (playing && session.phase === 'day' && session.clock - from < 0.5) {
       // Where the chart shows a part of the night in which a lamp is out, that lamp says nothing.
@@ -312,6 +318,7 @@ export class CoastAudio implements IAudio {
     this.night = night;
     this.streak = 0;
     this.hornAt = 0;
+    this.tolls = [];
     this.heard.clear();
     this.played.clear();
   }
@@ -417,6 +424,19 @@ export class CoastAudio implements IAudio {
     }
   }
 
+  /** The bells keep on by themselves where there is flat water, so that they can be missed: one that it hushes is only silent. */
+  private swing(g: Graph, night: Night | null, now: number): void {
+    if (!night || this.paused || night.rules.flat === 'none') return;
+    night.bells.forEach((b, i) => {
+      const gap = TOLL.every + i * TOLL.apart;
+      const due = this.tolls[i] ?? now + (i * TOLL.every) / night.bells.length;
+      this.tolls[i] = due;
+      if (now < due) return;
+      if (!hushed(night.flat, b)) buoyBell(g, now, panAt(b.x), TOLL.level);
+      this.tolls[i] = Math.max(due + gap, now);
+    });
+  }
+
   /**
    * By day each lamp sounds as the clock hand passes its facing: alternation can be heard before dusk.
    * One that turns against the clock does too. Its facing is its mark on the dial, and the hand is
@@ -424,7 +444,7 @@ export class CoastAudio implements IAudio {
    */
   private rehearse(g: Graph, buildings: readonly Building[], from: number, to: number, now: number, failing?: Hour['failing']): void {
     for (const b of buildings) {
-      if (b.kind !== 'lamp' || failing?.get(b.id) === 'out') continue;
+      if (b.kind !== 'lamp' || b.dark || failing?.get(b.id) === 'out') continue;
       const struck = handPassed(from, to, b.facing) || (b.lens === 'twin' && handPassed(from, to, b.facing + Math.PI));
       if (struck && this.allow(`lamp ${b.id}`, now, 0.5)) {
         glass(g, quantise(now, this.origin), lampNote(orderOf(buildings, b.id), 0), panAt(b.x), 0.045);
@@ -485,10 +505,16 @@ const kindOf = (night: Night | null, ship: number): ShipKind | undefined => nigh
 function nearestThreat(session: Readonly<Session>, night: Night): { ship: Ship; left: number } | null {
   let worst = null;
   for (const ship of night.ships) {
-    const left = strikesIn(session.world, night.sea, ship);
+    const left = strikesIn(session.world, night.sea, ship, night.flat);
     if (left < (worst?.left ?? Infinity)) worst = { ship, left };
   }
   return worst;
+}
+
+/** Does the light in hand fall on flat water? */
+function onFlat({ world }: Readonly<Session>, night: Night): boolean {
+  const p = pullOf(world, night);
+  return p !== null && settled(night) && inFlat(night.flat, p);
 }
 
 /** A lamp's place in the scale is its place in the order of building; mirrors count apart. */

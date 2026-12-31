@@ -183,5 +183,6 @@ export const feeders = <T extends Standing>(buildings: readonly T[], b: Standing
 export const burnOf = <T extends Standing>(buildings: readonly T[], b: Standing & Pick<Building, 'lens'>, rules: Rules): number =>
   (b.kind !== 'lamp' || feeders(buildings, b, rules).length > 0 ? 0 : LENS[b.lens].upkeep);
 
+/** What they all burn tonight, but for those left dark. */
 export const upkeep = (buildings: readonly Building[], rules: Rules = RULES): number =>
-  buildings.reduce((sum, b) => sum + burnOf(buildings, b, rules), 0);
+  buildings.reduce((sum, b) => sum + (b.dark ? 0 : burnOf(buildings, b, rules)), 0);

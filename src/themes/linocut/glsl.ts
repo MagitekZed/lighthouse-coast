@@ -1,5 +1,5 @@
 import { WORLD_H, WORLD_W } from '../../game/tuning';
-import { HEAD, penFrag, PLATE, TIDE } from '../../render/glsl';
+import { BOLD, CALM, HEAD, penFrag, PLATE, SMALL, TIDE } from '../../render/glsl';
 
 // How much of the night plate has been taken away at this pixel, by a beam or by the
 // sun. Shared by the chart and by every symbol on it.
@@ -31,7 +31,7 @@ uniform float uPlan;       // 1 while the beams shown are only planned, by day
 uniform vec4 uPulseA;      // a shock through the water: x, y, radius, strength
 uniform vec4 uPulseB;
 uniform vec2 uPulseInk;    // 0 paper, 1 yellow, 2 red
-${SUN}${TIDE}
+${SUN}${TIDE}${CALM}
 const vec2 WORLD = vec2(${WORLD_W}.0, ${WORLD_H}.0);
 
 float pxw;
@@ -152,6 +152,23 @@ void main() {
   float soft = pxw / R * 0.9;
   float deep = smoothstep(26.0, 150.0, off + (nz.r - 0.5) * 60.0);
   float still = type.g;
+  // Flat water: no wave is cut there. By day the open sea is nearly bare too, so waves gather round it and stop.
+  float calm = 0.0, round_ = 0.0, verge = 0.0, small = ${SMALL}, bold = ${BOLD};
+  if (uFlat.w > 0.0) {
+    float in_ = calmAt(w, uFlat);
+    calm = uFlat.w * over(in_);
+    // One thin cut round it, where the knife slips now and then. On a small chart it is no thinner than it can be seen.
+    verge = uFlat.w * over(mix(max(0.9, 0.55 * pxw), 0.75 / uView.x, small) + 0.6 * (bold - small) / uView.x - abs(in_ - 2.0) + min(0.0, 3.0 * (nz.a - 0.42)));
+    round_ = uFlat.w * (1.0 - smoothstep(20.0, 110.0, -in_)) * (1.0 - calm);
+    still = max(still, calm);
+  }
+  // Where it might lie instead the sea is smoothed too, but paler and without a hard edge: that breaks up into long level slivers.
+  float berth = 0.0;
+  if (uBerth.w > 0.0) {
+    float in_ = calmAt(w, uBerth);
+    if (in_ > -34.0) berth = uBerth.w * over((slivers(w, nz.r) + in_ / 34.0) * 6.0) * (1.0 - calm);
+    still = max(still, berth);
+  }
   // A bottom falls away by degrees, so the colour wanders and breaks up into slivers on its way out. With a buoy in
   // hand it draws together and ends just where the rule does, but for slips of the knife.
   float shoal = f.a + mix((nz.b - 0.5) * 32.0 + (ns.b - 0.5) * 6.0, (nz.b - 0.5) * 2.8 + (ns.b - 0.5) * 1.2, uMoor);
@@ -175,15 +192,18 @@ void main() {
   float ring2 = 1.0 - over(abs(off - 27.0 - stir) + 1.0 - 2.1 * smoothstep(0.46, 0.60, tex(uNoise, w / 170.0 + 0.6).r));
   float patch_ = tex(uNoise, (w - along * uTide.w * 0.6) / 1500.0 + 0.17).g;
   float near = 1.0 - smoothstep(42.0, 100.0, off + (nz.r - 0.5) * 46.0);
+  near = max(near, round_);
   float gather = smoothstep(0.52, 0.66, patch_);
   float hs = carved + swell * 0.2 + max(max(pa, pb), race * 0.7) * 0.55 + mask.a * 0.16 - 0.8 * (1.0 - smoothstep(28.0, 46.0, off));
   // Crests are flat near their tops, so the edge is found from how fast the height really changes.
   float keen = clamp(fwidth(hs) * 0.75, 0.012, soft);
-  float crest = smoothstep(-keen, keen, hs - mix(mix(1.12, 0.94, gather), 0.84, near)) * (1.0 - still) * (1.0 - shallow);
-  vec3 open = mix(hex(0x5AA0A0), hex(0x4B8F94), uMoor);
+  float crest = smoothstep(-keen, keen, hs - mix(mix(mix(1.12, 0.94, gather), 0.84, near), 0.58, round_)) * (1.0 - still) * (1.0 - shallow * (1.0 - round_));
+  vec3 open = mix(mix(hex(0x5AA0A0), hex(0x4B8F94), uMoor), mix(hex(0x7DBDB6), hex(0x9AD6CF), small), calm);
+  open = mix(open, hex(0x8DC7C0), berth * mix(1.0, 0.7, smoothstep(0.35, 0.7, uView.x)));
   dSea = mix(open, mix(hex(0x8CC0B7), hex(0xF4E9CF), smoothstep(0.30, 0.42, near)), crest * (1.0 - 0.45 * uMoor));
   vec3 sandy = mix(mix(hex(0xA6D0B5), hex(0xC4DDBE), uMoor), hex(0xF1E3B9), dry);
-  dSea = mix(dSea, mix(sandy, open, sand * 0.85), shallow);
+  // Those that gather round flat water stand on the shallows too.
+  dSea = mix(dSea, mix(sandy, open, sand * 0.85), shallow * (1.0 - crest * step(0.001, round_)));
   dSea = mix(dSea, hex(0xF4E9CF), max(ring1, ring2 * 0.75) * (1.0 - still));
   float foam = 1.0 - over(min(slipped - 5.0 - nf.r * 9.0, reef - 1.0));
   dSea = mix(dSea, hex(0xF4E9CF), foam);
@@ -191,10 +211,15 @@ void main() {
 
   if (byNight) {
   // In the Great Storm more of every wave is cut, and the highest of them break.
-  float nCut = smoothstep(-soft, soft, hgt - mix(0.78, 0.90, deep) + uStorm * 0.17 + trail * 0.42 - still);
+  // In the dark only the waves that stop at the edge of flat water show where it is, so they stand higher there, and more so on a small screen.
+  float heap = mix(0.16, 0.34, bold);
+  float nCut = smoothstep(-soft, soft, hgt - mix(0.78, 0.90, deep) + uStorm * 0.17 + trail * 0.42 + round_ * heap - still - calm * 2.0);
   vec3 nInk = mix(mix(hex(0x22505A), hex(0x14363F), deep), hex(0xB86F18), 0.5 * smoothstep(0.20, 0.23, trail) + 0.5 * smoothstep(0.46, 0.49, trail));
   nInk = mix(nInk, hex(0x7FA9A6), uStorm * deep * smoothstep(-soft, soft, hgt - 1.0));
+  nInk = mix(nInk, hex(0x33707A), round_ * mix(0.55, 0.9, bold));
   nSea = mix(mix(hex(0x080C10), hex(0x0C181D), shallow), nInk, nCut);
+  // Bare black there would pass for land, so it is printed in a dark ink of its own.
+  nSea = mix(nSea, mix(hex(0x0E2C38), hex(0x174550), shallow), calm);
   float wash = 1.0 - over(abs(slipped - 3.4) - 1.5 * smoothstep(0.30, 0.52, ns.r));
   nSea = mix(nSea, hex(0x6FA7A6), wash);
   }
@@ -289,11 +314,15 @@ void main() {
     float thin = 1.0 - 0.4 * max(uMoor, shallow * (1.0 - isLand) * day);
     vec2 fp = w + vec2(uAir.x * 7.0, 0.0);
     float bank = tex(uNoise, fp / vec2(1500.0, 520.0)).r * 0.6 + tex(uNoise, (fp + 200.0) / vec2(900.0, 260.0)).g * 0.4;
-    float dens = smoothstep(0.32, 0.74, bank) * uAir.y * (1.0 - 0.8 * lit) * thin;
+    float dens = smoothstep(0.32, 0.74, bank) * uAir.y * (1.0 - 0.8 * lit) * thin * (1.0 - mix(0.75, 0.95, bold) * calm * (1.0 - isLand));
     float slat = saw(w.y / 11.0 + (tex(uNoise, fp / vec2(620.0, 130.0)).b - 0.5) * 2.4);
     float bars = smoothstep(-0.10, 0.10, dens * mix(0.66, 0.80, day) - slat) * step(0.02, dens);
-    col = mix(col, mix(hex(0x2A434A), hex(0xE9E2CF), day), bars * (1.0 - max(type.r, 0.0)) * 0.82);
+    // By day the cuts are as pale as a name printed ashore, so they stop short of it.
+    col = mix(col, mix(hex(0x2A434A), hex(0xE9E2CF), day), bars * (1.0 - max(type.r, 0.85 * day * type.g)) * 0.82);
   }
+
+  // Over the fog, for in a fog there are no waves to be seen that stop at its edge.
+  col = mix(col, mix(mix(hex(0x4F8D92), hex(0x74B0B2), bold), hex(0xF4E9CF), day), verge * (1.0 - isLand) * (1.0 - lit) * (1.0 - type.r * day) * mix(0.8, 0.95, bold));
 
   // ── The sheet: ink that did not quite take, and the paper round the block ──
   float grain = tex(uNoise, vCss / 128.0).a - 0.5;

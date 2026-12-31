@@ -248,8 +248,28 @@ export const DEAL = {
   coasts: {
     'first-light': { tide: 1.6 }, 'two-clocks': { tide: 1.35 }, 'blind-side': { tide: 1.4 },
     'yellow-fields': { tide: 1.8, stipend: -3 }, 'stepping-stones': { tide: 1.1 }, 'haar': { tide: 1.8, stipend: -8 },
-    'old-station': { tide: 1.1, stipend: 6 }, 'shifting-bar': { tide: 1.45 }, 'equinox': { stipend: 7 }, 'long-gallery': { tide: 0.85, stipend: 6 },
+    'old-station': { tide: 1.1, stipend: 6 }, 'shifting-bar': { tide: 1.45 }, 'equinox': { stipend: 7 }, 'long-gallery': { tide: 0.85, stipend: 6 }, 'oxbow': {},
   } as Readonly<Record<string, { readonly tide?: number; readonly stipend?: number }>>,
+} as const;
+
+/** Flat water, where a coast has any: see flat.ts. Speeds are world units a second. */
+export const FLAT = {
+  /** Half as wide again and it would cover the way past whatever lies beyond it, and be no trouble to anybody. */
+  radius: 120,
+  /** A bell is silent within this many radii of its middle. */
+  hush: 2,
+  /** The least distance from its middle to rock or shore where it lies by a lamp. */
+  room: 55,
+  /** Toward a light in the hand: as fast as a sloop that is lost. */
+  follow: 28,
+  /** For how many seconds it goes after a ship that the hand has shown her course, how fast, and how fast it goes back to its lamp. */
+  lure: 8,
+  after: 55,
+  home: 12,
+  /** How near its middle is led to land or rock. */
+  shore: 4,
+  /** Seconds until the boats have fetched a ship that it has all round her aground. */
+  boats: 8,
 } as const;
 
 /** Transition lengths, seconds. */

@@ -100,6 +100,11 @@ const PALETTES: Readonly<Record<string, Palette>> = {
     scale: [E, F, A, B, D], motif: [76, 71, 69, 65], lead: ['whistle', 'harp'], body: ['air', 'bow'],
     safe: [[D, A, E, F], [A, E, B, D], [F, C, E, A]], open: [[E, B, F], [B, E, A], [E, A, D]],
   },
+  // No E, so nothing leans anywhere. The four notes climb before they come down, over the hill, and rest on G.
+  oxbow: {
+    scale: [G, A, B, C, D, F], motif: [71, 74, 69, 67], lead: ['reed', 'felt'], body: ['air', 'bow'],
+    safe: [[G, D, A, B], [F, C, A, G], [D, A, F]], open: [[C, G, D], [F, C, G], [A, D, G]],
+  },
 };
 const ORDER = Object.values(PALETTES);
 

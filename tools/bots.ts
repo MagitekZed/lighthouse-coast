@@ -1,16 +1,17 @@
 // The bots' day and night: how each style of keeper builds, plants and holds a lamp.
 // solve.ts plays them on one coast, runs.ts up a whole run.
 import type { BuildKind, Cell, Ship, Vec2 } from '../src/game/types';
-import { COLS, FOUNDER, LENS, OMEGA, SHIP, STOP, TAU } from '../src/game/tuning';
+import { COLS, FLAT, FOUNDER, LENS, OMEGA, SHIP, STOP, TAU } from '../src/game/tuning';
 import { basePrice } from '../src/game/build';
 import { pickLamp, shipInHand, turnLamp, type Night } from '../src/game/night';
 import type { Rules } from '../src/game/rules';
 import { sail } from '../src/game/ships';
+import { moveFlat, type Pull } from '../src/game/flat';
 import { signalsNow, tell } from '../src/game/signals';
 import { canUse, hold, lash, loose, nightUpkeep, place, quoteAt, release, type Session } from '../src/game/session';
 import { forfeit } from '../src/game/stops';
 import type { World } from '../src/game/world';
-import { bestTie, build, outOfReach, sites, type Style, type Tie } from './planner';
+import { bestTie, build, keepCompany, outOfReach, sites, type Style, type Tie } from './planner';
 
 export type Bot = 'builder' | 'hands' | 'both' | 'careless' | 'nobody';
 
@@ -65,11 +66,12 @@ export function work(s: Session, bot: Bot, r: () => number, thrift: number, all 
   build(s, plan, r);
   // Few lamps is a wish: a keeper adds one rather than leave ships where no hand can reach.
   if (outOfReach(s)) build(s, { ...plan, maxLamps: plan.maxLamps + 1 }, r);
+  keepCompany(s, plan);
 }
 
 // ── By night ─────────────────────────────────────────────────────────────────
-/** When this ship touches rock if the clockwork, and the rope, are left to themselves; and where. */
-export function strike(w: World, n: Night, ship: Ship, horizon: number): { due: number; at: Vec2 } | null {
+/** When this ship touches rock if the clockwork, and the rope, are left to themselves; and where. `led`: with flat water drawn somewhere first, for some seconds. */
+export function strike(w: World, n: Night, ship: Ship, horizon: number, led: { readonly to: Vec2; readonly time: number } | null = null): { due: number; at: Vec2 } | null {
   const c: Ship = { ...ship, lamps: [...ship.lamps], since: [...ship.since] };
   const { chain, afterglow, wakes } = n.rules;
   // Nobody reckons with a mirror's one flash in time to act on it, unless a gift has made more of it.
@@ -78,6 +80,11 @@ export function strike(w: World, n: Night, ship: Ship, horizon: number): { due: 
   const bells = n.bells.map((b) => ({ ...b }));
   const tied = { t: n.t, hold: null, lashed: n.lashed, minding: n.minding && { ...n.minding }, rules: n.rules };
   const dt = 0.1;
+  let flat = n.flat;
+  // What it goes after is where she is now, and a little ahead: near enough for a keeper.
+  const prey = n.lure && n.ships.find((x) => x.id === n.lure!.ship && x.state === 'sailing');
+  const pulled = (t: number): Pull | null => (led && t < led.time ? { ...led.to, v: FLAT.follow }
+    : prey && t < n.lure!.left ? { x: prey === ship ? c.x : prey.x + Math.cos(prey.heading) * SHIP[prey.kind].speed * t, y: prey === ship ? c.y : prey.y, v: FLAT.after } : null);
   for (let t = 0; t < horizon; t += dt) {
     for (const e of lights) {
       const minds = tied.minding?.emitter === e.id && tied.minding.left > t;
@@ -86,7 +93,8 @@ export function strike(w: World, n: Night, ship: Ship, horizon: number): { due: 
       if (e.id === n.lashed?.emitter || minds) turnLamp(tied, e, 0, dt);
       else if (e.kind === 'lamp') e.bearing += e.spin * OMEGA * dt;
     }
-    tell(signalsNow(w, lights, bells, dt, n.rules, undefined, n.t + t + dt), c);
+    if (flat && n.berth) flat = moveFlat(w, flat, n.berth, pulled(t), dt);
+    tell(signalsNow(w, lights, bells, dt, n.rules, undefined, n.t + t + dt, flat), c);
     sail(w, n.sea, c, dt);
     if (c.state === 'aground') return { due: t, at: { x: c.x, y: c.y } };
     if (c.state !== 'sailing') return null;
@@ -99,6 +107,10 @@ const HERS = 3;
 const REACTION = 0.5;
 const LOOK = 0.25;
 const SLIP = 0.15;
+/** Seconds ahead that a keeper sees what flat water will do. */
+const AHEAD = 13;
+/** How far off a light is held to draw it aside: further than it will come. */
+const DRAWN = 200;
 /** Seconds it takes to lay hold of a lamp and make it fast. */
 const KNOT = 0.4;
 /** With less free time than this left on a lamp, a short touch is over. */
@@ -126,6 +138,9 @@ export class Hand {
   private saving: number | null = null;
   /** When the hand last closed on a lamp. */
   private grip = 0;
+  /** Where flat water is being led, and until when; and when to look again whether it should be. */
+  private leading: { readonly to: Vec2; readonly until: number } | null = null;
+  private look = 0;
   /** `rescues`: leaves sailing ships to the clockwork, and only takes a lamp to one already aground. */
   constructor(private readonly r: () => number, private readonly rescues = false) {}
 
@@ -143,6 +158,7 @@ export class Hand {
       if (ship !== this.on) this.letGo(s, n);
       this.on = ship;
     }
+    if (this.lead(s, n)) return;
     const ship = n.ships.find((x) => x.id === this.on && (x.state === 'sailing' || x.state === 'aground'));
     // Made fast on her already: the hand is free for another.
     if (!ship || (ship.id === this.saving && ship.state === 'aground')) return n.rules.lash ? this.stand(s, n) : release(s);
@@ -158,6 +174,31 @@ export class Hand {
     const p: Vec2 = { x: ship.x, y: ship.y };
     if (n.hold || pickLamp(s.world, n, p)?.clear) hold(s, p);
     if (n.rules.lash && ship.state === 'aground' && this.gripped(n) && lash(s)) this.saving = ship.id;
+  }
+
+  /** Draw flat water aside for a ship that would come off it lost and strike. Is the hand busy with that? */
+  private lead(s: Session, n: Night): boolean {
+    if (!n.flat || this.rescues || this.on !== null) {
+      this.leading = null;
+      return false;
+    }
+    if (this.leading) {
+      if (n.t >= this.leading.until) this.leading = null;
+      else hold(s, this.leading.to);
+      return this.leading !== null;
+    }
+    if (n.t < this.look) return false;
+    this.look = n.t + REACTION;
+    const risks = n.ships.filter((x) => x.state === 'sailing' && strike(s.world, n, x, AHEAD));
+    if (risks.length === 0) return false;
+    for (const time of [1.5, 3, 4.5]) for (let k = 0; k < 8; k++) {
+      const to = { x: n.flat.x + Math.cos((k * TAU) / 8) * DRAWN, y: n.flat.y + Math.sin((k * TAU) / 8) * DRAWN };
+      if (!pickLamp(s.world, n, to)?.clear || risks.some((x) => strike(s.world, n, x, AHEAD, { to, time }))) continue;
+      // The lamp has to swing there first.
+      this.leading = { to, until: n.t + time + 0.6 };
+      return true;
+    }
+    return false;
   }
 
   /** Will the lamp in hand stay on this ship by itself, with no other in more need of the one that does? */
@@ -210,6 +251,8 @@ export class Hand {
     for (const ship of n.ships) {
       if (ship.state !== 'sailing' && ship.state !== 'aground') continue;
       if (this.rescues && !free && ship.state === 'sailing') continue;
+      // No light reaches her on flat water: that is for `lead` to see to, or for later. One aground there is safe.
+      if (ship.flat) continue;
       if (ship.id === this.saving && ship.state === 'aground') continue;
       const need = SHIP[ship.kind].refloat - ship.refloatT;
       if (ship.state === 'aground' && n.minding?.ship === ship.id && n.minding.left > need) continue;

@@ -9,7 +9,7 @@ import { CAMPAIGN } from '../src/game/maps';
 import { DEALS } from '../src/game/maps/deals';
 import { challengeId, challengeOf } from '../src/game/deal';
 import {
-  beginDay, hold, lash, lightLamps, newSession, place, quoteAt, rehearse, remove, retryNight, setCounter, setFacing, setLens, step, takeBoon, type Session,
+  beginDay, hold, lash, lightLamps, newSession, place, quoteAt, rehearse, remove, retryNight, setCounter, setDark, setFacing, setLens, step, takeBoon, type Session,
 } from '../src/game/session';
 import type { GiftId } from '../src/game/gifts';
 import { aheadOf, answerStop, chooseCoast, choicesOf, giveIn, leaveCoast, newRun, stepRun, wake, type Run } from '../src/game/run';
@@ -561,6 +561,7 @@ const actions: Actions = {
   setAside: (aside) => { view.aside = aside; },
   showPart: (part) => { view.part = part && session.def.last === 'dark' ? part - session.forecast.parts.length : part; },
   setCounter: (id, counter) => { setCounter(session, id, counter); },
+  setDark: (id, dark) => { setDark(session, id, dark); },
   lash: () => { lash(session); },
   retryNight: () => { session = retryNight(session); view.paused = false; },
   restartCoast: () => { session = newSession(session.map); view.paused = false; },

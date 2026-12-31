@@ -730,7 +730,7 @@ describe('Woken bells', () => {
     const bs = [l, bell];
     const n = nightOf(bs, rules);
     const ship = { ...makeShip(w, 1, 'sloop', 0), x: bell.x + BUOY_RADIUS * 1.9, y: bell.y };
-    const hears = (): boolean => { tell({ beams: signalsNow(w, [], [], 0).beams, faint: null, bells: n.bells, dt: 0, lamps: null, horn: null }, ship); return ship.heard; };
+    const hears = (): boolean => { tell({ beams: signalsNow(w, [], [], 0).beams, faint: null, bells: n.bells, dt: 0, lamps: null, horn: null, flat: null }, ship); return ship.heard; };
     expect(hears()).toBe(false);
     play(w, n, bs, DT * 2);
     expect(hears()).toBe(true);

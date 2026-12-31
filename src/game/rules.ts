@@ -72,6 +72,8 @@ export interface Rules {
    * ship has sailed yet, every lane no ship has sailed yet, or all of it.
    */
   readonly uncharted: 'none' | 'new' | 'unsailed' | 'all';
+  /** Flat water: none, or one piece of it, which lies by the lamp that has burned the most nights running and comes to a light in the hand. */
+  readonly flat: 'none' | 'company';
   /** One lighthouse only, whose light crosses the whole chart. */
   readonly greatLight: boolean;
   /** How many bell buoys may lie on one coast. */
@@ -99,7 +101,7 @@ export const RULES: Rules = {
   fixTime: FIX_TIME, handOil: HAND_OIL, pay: 1, bonus: 0, stipend: 0, upkeepOff: 0, cost: COST,
   field: { yields: FIELD_YIELD, neighbour: FIELD_NEIGHBOUR, full: Infinity, beyond: 0, sells: true },
   scraped: 0.5, firstLens: false, firstBuoy: false, mirrorTrack: true, crossFix: 1, pairReach: 1, counterTurn: false, heldReach: 1, lash: false, freeHold: 0,
-  mirrorReach: 1, chain: false, afterglow: 0, wakes: 0, lampReach: 1, uncharted: 'none', greatLight: false, mostBuoys: MAX_BUOYS,
+  mirrorReach: 1, chain: false, afterglow: 0, wakes: 0, lampReach: 1, uncharted: 'none', flat: 'none', greatLight: false, mostBuoys: MAX_BUOYS,
   fieldLights: false, linger: 0, horn: 0, payTimes: 1, current: 1, badOil: false, turningReach: 1,
 };
 

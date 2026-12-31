@@ -38,7 +38,8 @@ export const unlockedPrints = (progress: Readonly<Progress>): PrintId[] =>
 
 /** Write down what is earned by now, so that it stays however the campaign grows. */
 export function keepPrints(progress: Progress): void {
-  // Finished when there were nine coasts, and never written down. Since there are ten, keeping the ninth opens one more than this.
+  // Finished when there were nine coasts, and never written down. Since there have been ten, keeping the ninth opens one more than this,
+  // and whoever finished those ten had it written down at once.
   const tenth = CAMPAIGN.findIndex((m) => m.id === 'long-gallery');
   const finished = progress.unlocked === tenth - 1 && CAMPAIGN.slice(0, tenth).every((m) => progress.marks[m.id]?.kept);
   progress.prints = [...new Set([...unlockedPrints(progress).filter((id) => id !== FIRST_PRINT), ...(finished ? ['chart' as const] : [])])];

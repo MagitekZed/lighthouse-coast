@@ -1,5 +1,5 @@
 import { WORLD_H, WORLD_W } from '../../game/tuning';
-import { HEAD, penFrag, PLATE, TIDE } from '../../render/glsl';
+import { BOLD, CALM, HEAD, penFrag, PLATE, SMALL, TIDE } from '../../render/glsl';
 
 // How much of the night plate has been taken away at this pixel: by a beam, by its
 // afterimage, or by the sun. Shared by the chart and by every symbol on it.
@@ -30,9 +30,12 @@ uniform sampler2D uField;  // signed distances: land, ridge, reef, and last mead
 uniform sampler2D uNoise;
 uniform sampler2D uType;   // r: lettering, g: clearing around it, b: names
 uniform vec2 uAir;         // time, fog
-${SUN}${TIDE}
+${SUN}${TIDE}${CALM}
 const vec2 WORLD = vec2(${WORLD_W}.0, ${WORLD_H}.0);
 vec4 field4(vec2 p) { return tex(uField, clamp(p, vec2(1.0), WORLD - 1.0) / WORLD); }
+
+/** What flat water makes of the tint under it, by day. */
+const vec3 STILL = vec3(0.84, 0.84, 0.94), STILL_SMALL = vec3(0.71, 0.73, 0.91);
 
 float pxw;
 float slope(float d) { return max(length(vec2(dFdx(d), dFdy(d))), pxw * 0.5); }
@@ -178,14 +181,42 @@ void main() {
     rough = clamp((0.55 + 1.3 * race - crest) / pxw + 0.5, 0.0, 1.0) * max(race, uStorm * some * 0.85) * sea * step(12.0, min(land, reef));
   }
 
+  // ── Flat water: a tint of its own laid over the others, so that a bank still shows through it and is not taken for one. No tide or
+  // depths are printed on it, and nothing catches the light. Its edge is dotted in.
+  float calm = 0.0, verge = 0.0, small = ${SMALL}, bold = ${BOLD};
+  if (uFlat.w > 0.0) {
+    float in_ = calmAt(w, uFlat);
+    calm = uFlat.w * clamp(in_ / pxw + 0.5, 0.0, 1.0);
+    tick *= 1.0 - calm;
+    glint *= 1.0 - calm;
+    sand *= 1.0 - calm * (1.0 - day);
+    rough *= 1.0 - calm;
+    vec2 d = w - uFlat.xy;
+    verge = uFlat.w * sea * step(0.5, fract(atan(d.y, d.x) * 20.0)) * clamp((mix(max(0.7, 0.5 * pxw), 0.7 / uView.x, small) + 0.45 * (bold - small) / uView.x - abs(in_)) / pxw + 0.5, 0.0, 1.0);
+    contour = max(contour * (1.0 - calm * (1.0 - day)), verge * day);
+    dCol = mix(dCol, dCol * mix(STILL, STILL_SMALL, small), calm * sea);
+    nCol = mix(nCol, mix(hex(0x0D2630), hex(0x0A1B3C), bold), calm * sea * mix(0.7, 0.9, bold));
+  }
+
+  // Where it might lie instead: the same tint laid on thinly, and rubbed away toward the edge.
+  float berth = 0.0;
+  if (uBerth.w > 0.0) {
+    berth = uBerth.w * smoothstep(-8.0, 46.0, calmAt(w, uBerth)) * (1.0 - calm);
+    tick *= 1.0 - berth;
+    dCol = mix(dCol, dCol * mix(STILL, STILL_SMALL, small), berth * sea * mix(0.62, 0.72, small));
+  }
+  float bare = max(calm, berth);
+
   // ── Ink ──
   vec3 type = tex(uType, vUv).rgb;
+  type.r *= 1.0 - bare * (1.0 - type.b);
   float clearing = 1.0 - type.g * 0.85;
   float coast = line(land, 1.25);
   dCol = mix(dCol, hex(0x7C8F7E), sand * sea * 0.6 * clearing);
   nCol = mix(nCol, hex(0x4F7F86), sand * sea * 0.35 * clearing);
   dCol = mix(dCol, mix(hex(0x5F8F9D), hex(0x2F6C80), edge * uMoor), contour * sea * 0.85 * clearing);
   nCol = mix(nCol, hex(0x3A6B76), contour * sea * 0.62 * clearing);
+  dCol = mix(dCol, hex(0x2C4F7C), verge * small * 0.8 * clearing);
   dCol = mix(dCol, hex(0x5F7D5C), shoreLine * 0.8);
   nCol = mix(nCol, hex(0x4F8478), shoreLine * 0.6);
   dCol = mix(dCol, hex(0x4C8091), tick * 0.7 * clearing);
@@ -210,7 +241,7 @@ void main() {
   if (uAir.y > 0.004) {
     vec2 fp = w + vec2(uAir.x * 5.0, uAir.x * 1.6);
     float bank = tex(uNoise, fp / 900.0).r * 0.65 + tex(uNoise, (fp + 200.0) / 390.0).g * 0.35;
-    float dens = smoothstep(0.34, 0.72, bank) * uAir.y * (1.0 - 0.72 * lit * (1.0 - day));
+    float dens = smoothstep(0.34, 0.72, bank) * uAir.y * (1.0 - 0.72 * lit * (1.0 - day)) * (1.0 - mix(0.75, 0.95, bold) * calm * sea);
     vec2 fr = mat2(0.866, -0.5, 0.5, 0.866) * fp / 9.0;
     float dotR = length(fract(fr) - 0.5) * 9.0;
     float rad = sqrt(dens) * 4.3;
@@ -218,6 +249,9 @@ void main() {
     vec3 fog = mix(hex(0x6C9298), mix(hex(0xFBFBF4), hex(0xC3D2D3), day), m);
     col = mix(col, fog, (dots * mix(0.33, 0.55, day) + dens * 0.12) * (1.0 - 0.7 * type.b));
   }
+
+  // By night it is dotted over the fog, for in the dark one bare tint is much like another.
+  col = mix(col, mix(hex(0x7FAFB3), hex(0xA6CDCE), bold), verge * (1.0 - m) * mix(0.7, 0.9, bold));
 
   // ── Margin and paper ──
   float margin = smoothstep(0.0, 26.0, outside);

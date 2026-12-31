@@ -1,9 +1,10 @@
 // One night: lamps turning, ships sailing, and the keeper's one pair of hands.
 import type { Bell, Building, Emitter, NightDef, Ship, ShipKind, SimEvent, Vec2 } from './types';
-import { GIFT, LAST, OMEGA, PERIOD, SLEW, TAU } from './tuning';
+import { FLAT, GIFT, LAST, OMEGA, PERIOD, SLEW, TAU } from './tuning';
 import { angleDiff, lineOfSight } from './geometry';
 import { clockBearing, makeEmitters } from './light';
 import { makeShip, stepShip, type Sea } from './ships';
+import { liesAt, moveFlat, type Flat, type Pull } from './flat';
 import type { World } from './world';
 import { rng } from './rng';
 import { payOf, RULES, type Rules } from './rules';
@@ -35,6 +36,11 @@ export interface Night {
   /** Oil in hand; only spent while holding a lamp. */
   oil: number;
   readonly rules: Rules;
+  /** Flat water where it is now, and where it lies while no light calls it; null where there is none, and `berth` until the coast is known. */
+  flat: Flat | null;
+  berth: Flat | null;
+  /** The ship that the hand last showed her course, and for how many seconds more flat water goes after her. */
+  lure: { readonly ship: number; left: number } | null;
   hold: { readonly emitter: number; target: Vec2 } | null;
   /** The lamp tied in place, and the point it was left on. */
   lashed: { readonly emitter: number; readonly target: Vec2 } | null;
@@ -91,23 +97,25 @@ export function makeNight(
     emitters: makeEmitters(buildings, def, rules),
     bells: bellsOf(buildings),
     arrivals: schedule(def, opts.seed),
-    entered: 0, ships: [], t: 0, oil: opts.oil, rules, hold: null, lashed: null, minding: null, held: 0,
+    entered: 0, ships: [], t: 0, oil: opts.oil, rules, flat: null, berth: null, lure: null, hold: null, lashed: null, minding: null, held: 0,
     home: 0, scraped: 0, lost: 0, earned: 0, wrecks: [], events: [], nextShip: 1, contact: new Set(),
   };
 }
 
 /** A night as it stands, as plain JSON. What the day already settles is left out. */
-export type SavedNight = Omit<Night, 'def' | 'sea' | 'hours' | 'hour' | 'rules' | 'contact'> & { readonly contact: readonly number[] };
+export type SavedNight = Omit<Night, 'def' | 'sea' | 'hours' | 'hour' | 'rules' | 'contact' | 'berth' | Flats> & Partial<Pick<Night, Flats>> & { readonly contact: readonly number[] };
+/** Written only where there is flat water. */
+type Flats = 'flat' | 'lure';
 
 export function saveNight(n: Night): SavedNight {
-  const { def: _def, sea: _sea, hours: _hours, hour: _hour, rules: _rules, contact, ...rest } = n;
-  return structuredClone({ ...rest, contact: [...contact] });
+  const { def: _def, sea: _sea, hours: _hours, hour: _hour, rules, contact, berth: _berth, flat, lure, ...rest } = n;
+  return structuredClone({ ...rest, ...(rules.flat !== 'none' && { flat, lure }), contact: [...contact] });
 }
 
 /** Take a night up again at the very step it was saved. */
 export function resumeNight(saved: SavedNight, def: NightDef, rules: Rules): Night {
   const { contact, ...rest } = structuredClone(saved);
-  return { ...rest, def, sea: seaOf(def, rules), hours: null, hour: 0, rules, contact: new Set(contact) };
+  return { flat: null, lure: null, ...rest, berth: null, def, sea: seaOf(def, rules), hours: null, hour: 0, rules, contact: new Set(contact) };
 }
 
 /** Shortest signed turn from `bearing` that puts any one of the emitter's beams on `want`. */
@@ -251,11 +259,13 @@ export function turnLamp(n: Pick<Night, 't' | 'hold' | 'lashed' | 'minding' | 'r
   if (Math.abs(lag) <= most) e.free = n.rules.freeHold;
 }
 
-/** Work out the hours of a night just begun or taken up again, and which of them it is. That follows from the time, so nothing of it is saved. */
+/** Work out the hours of a night just begun or taken up again, which of them it is, and where flat water has its place. That follows from the time and the lamps, so nothing of it is saved. */
 export function knowHours(w: World, n: Night, buildings: readonly Building[]): void {
   n.hours = hoursOf(w, buildings, n.def, n.rules);
   n.hour = n.hours.filter((h) => h.from <= n.t).length - 1;
   n.sea = n.hours[n.hour]!.sea;
+  n.berth = liesAt(w, buildings, n.rules.flat);
+  n.flat ??= n.berth;
 }
 /** See that the night plays by the hour it is, and say what has changed. */
 function keepHours(w: World, n: Night, buildings: readonly Building[]): void {
@@ -278,10 +288,53 @@ function keepHours(w: World, n: Night, buildings: readonly Building[]): void {
   }
 }
 
+/** Where the light in hand falls on the water, or will once its beam has swung there. */
+export function pullOf(w: World, n: Pick<Night, 'hold' | 'emitters'>): Vec2 | null {
+  const e = n.hold && n.emitters.find((x) => x.id === n.hold!.emitter);
+  if (!e) return null;
+  const { x, y } = n.hold!.target;
+  const k = Math.min(1, e.range / Math.hypot(x - e.x, y - e.y));
+  const p = { x: e.x + (x - e.x) * k, y: e.y + (y - e.y) * k };
+  return lineOfSight(e.x, e.y, p.x, p.y, w.occluders) ? p : null;
+}
+/** Is the beam in hand where it is being pointed? */
+export function settled({ hold, emitters }: Pick<Night, 'hold' | 'emitters'>): boolean {
+  const e = emitters.find((x) => x.id === hold?.emitter);
+  return e !== undefined && Math.abs(turnTo(e, hold!.target)) <= 0.1;
+}
+/**
+ * Where the hand calls flat water to, and how fast it comes. It starts as soon as a lamp is taken up; and once the light has
+ * shown a ship her course it goes after her for a while, held or not.
+ */
+function calls(w: World, n: Night, dt: number): Pull | null {
+  const p = pullOf(w, n);
+  if (n.lure && (n.lure.left -= dt) <= 0) n.lure = null;
+  // Whoever the beam only passes on its way there does not count.
+  const shown = p && settled(n) ? shipInHand(n) : undefined;
+  if (shown?.state === 'sailing') n.lure = { ship: shown.id, left: FLAT.lure };
+  const after = n.lure && n.ships.find((s) => s.id === n.lure!.ship && s.state === 'sailing');
+  if (after && (!p || after === shown)) return { x: after.x, y: after.y, v: FLAT.after };
+  return p && { ...p, v: FLAT.follow };
+}
+
 /** A ship and one of the emitters, as they are written in `contact`. */
 const pairOf = (ship: Ship, emitter: number): number => ship.id * 1024 + emitter;
 
 export const nightOver = (n: Night): boolean => n.entered >= n.arrivals.length && n.ships.length === 0;
+
+/** Aground with flat water all round her. It stays with her, whatever calls it, until the boats have been out. */
+const isKept = (s: Ship): boolean => s.state === 'aground' && s.flat;
+
+/** A ship is in: count her, and what she pays. */
+function comeIn(n: Night, ship: Ship): void {
+  const clean = payOf(ship.kind, n.rules);
+  const pay = ship.scraped ? Math.ceil(clean * n.rules.scraped) : clean;
+  n.home++;
+  if (ship.scraped) n.scraped++;
+  if (ship.kind === 'derelict' || ship.kind === 'liner') n[ship.kind] = ship.scraped ? 'scraped' : 'home';
+  n.earned += pay;
+  n.events.push({ type: 'home', ship: ship.id, x: ship.x, y: ship.y, pay });
+}
 
 export function stepNight(w: World, n: Night, buildings: readonly Building[], dt: number): void {
   n.t += dt;
@@ -310,8 +363,12 @@ export function stepNight(w: World, n: Night, buildings: readonly Building[], dt
   for (const e of n.emitters) {
     if (e.kind === 'lamp') turnLamp(n, e, buildings.find((b) => b.id === e.id)?.facing ?? 0, dt);
   }
+  if (n.flat && n.berth) {
+    const to = calls(w, n, dt);
+    if (!n.ships.some(isKept)) n.flat = moveFlat(w, n.flat, n.berth, to, dt);
+  }
   const asleep = n.bells.filter((b) => b.awake === 0);
-  const now = signalsNow(w, n.emitters, n.bells, dt, n.rules, undefined, n.t);
+  const now = signalsNow(w, n.emitters, n.bells, dt, n.rules, undefined, n.t, n.flat);
   if (now.horn) n.events.push({ type: 'horn' });
   for (const b of asleep) if (b.awake > 0) n.events.push({ type: 'woken', x: b.x, y: b.y });
 
@@ -342,6 +399,8 @@ export function stepNight(w: World, n: Night, buildings: readonly Building[], dt
 
     const before = ship.state;
     stepShip(w, n.sea, ship, dt);
+    // No light can bring her off, and nothing will break her up: the boats go out.
+    if (isKept(ship) && (ship.keptFor ?? 0) >= FLAT.boats) ship.state = 'home';
     const at = { ship: ship.id, x: ship.x, y: ship.y };
 
     if (!wasLost && ship.lostFor > 0) n.events.push({ type: 'lost', ...at });
@@ -351,13 +410,7 @@ export function stepNight(w: World, n: Night, buildings: readonly Building[], dt
     } else if (ship.state === 'sailing') {
       n.events.push({ type: 'refloat', ...at });
     } else if (ship.state === 'home') {
-      const clean = payOf(ship.kind, n.rules);
-      const pay = ship.scraped ? Math.ceil(clean * n.rules.scraped) : clean;
-      n.home++;
-      if (ship.scraped) n.scraped++;
-      if (ship.kind === 'derelict' || ship.kind === 'liner') n[ship.kind] = ship.scraped ? 'scraped' : 'home';
-      n.earned += pay;
-      n.events.push({ type: 'home', ...at, pay });
+      comeIn(n, ship);
     } else {
       n.lost++;
       if (ship.kind === 'derelict' || ship.kind === 'liner') n[ship.kind] = 'lost';

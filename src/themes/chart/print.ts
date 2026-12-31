@@ -30,7 +30,7 @@ const MARKS: Marks = {
   track, jetty, field: colza, feed, lighthouse, mirror, buoy, harbour,
   // The flare on a tower is light enough, by night as by day.
   glow: () => {},
-  clock, rain: night.rain, lashing, minding: night.minding, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
+  clock, rain: night.rain, lashing, minding: night.minding, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship, boats: night.boats,
   hand: night.hand, wreck, effect: night.effect,
 };
 

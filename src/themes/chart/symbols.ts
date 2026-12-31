@@ -131,7 +131,7 @@ export function buoy(pen: Pen, x: number, y: number, time: number, moving: boole
     const a = (i / dashes) * TAU;
     pen.path(arcPoints(x, y, earshot, a, a + TAU / (dashes * 2)), width, tint, alpha * strong);
   }
-  if (moving) {
+  if (moving && earshot > 0) {
     for (const o of awake ? [0, 0.33, 0.67] : [0]) {
       const t = (time / 4 + o) % 1;
       pen.ring(x, y, 12 + (earshot - 12) * t, awake ? 1.6 : 1.1, tint, alpha * Math.sin(Math.PI * Math.min(1, t * 1.15)) * (awake ? 0.7 : 0.5));

@@ -12,12 +12,15 @@ import { RULES, type Rules } from './rules';
 import { makeShip, sail, type Sea } from './ships';
 import { entries, hoursOf, setHour, type Hour } from './hours';
 import { bellsOf, signalsNow, tell, type Signals } from './signals';
+import { liesAt } from './flat';
 import type { World } from './world';
 
 export const BUCKET = 20;
 const RUNS = 16;
 /** The same where a night changes part-way, and arrivals have to be spread over all of it: so many for each ship, for one more or less of a large convoy matters less; and the fewest and the most for a convoy. */
 const SPREAD = { each: 10, least: 14, most: 60 };
+/** What strikes beyond flat water is often a sliver of the arrivals, and few moments would miss it: so many times as many are tried. */
+const FLAT_RUNS = 4;
 const FORECAST_DT = 1 / 20;
 
 export interface Bucket {
@@ -135,12 +138,15 @@ function courseOf(w: World, buildings: readonly Building[], def: NightDef, rules
   const bells = bellsOf(buildings);
   const emitters = makeEmitters(buildings, def, rules);
   const facing = emitters.map((e) => e.bearing);
+  // Only a light in the hand moves it, and nobody holds one here.
+  const flat = liesAt(w, buildings, rules.flat);
+  if (flat) runs *= FLAT_RUNS;
   // A ridge beyond an emitter's range can never come between it and a ship it reaches.
   const near = new Map(emitters.map((e) => [e.id, w.occluders.filter((o) =>
     segmentDistance(e.x, e.y, { x: o.ax, y: o.ay }, { x: o.bx, y: o.by }) <= e.range)]));
   const moment = (k: number): Signals => {
     emitters.forEach((e: Emitter, i) => { if (e.kind === 'lamp') e.bearing = clockBearing(facing[i]!, k * FORECAST_DT, e.spin); });
-    return signalsNow(w, emitters, bells, FORECAST_DT, rules, (e) => near.get(e.id)!, k * FORECAST_DT);
+    return signalsNow(w, emitters, bells, FORECAST_DT, rules, (e) => near.get(e.id)!, k * FORECAST_DT, flat);
   };
 
   if (hours.length === 1) {

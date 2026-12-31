@@ -15,7 +15,7 @@ describe('the story', () => {
 
   it('has the Office\'s name at the head of its letters, but not of what Pell sends on his own account', () => {
     const letters = PAPERS.filter((p) => p.kind === 'letter');
-    expect(letters.filter((p) => p.from !== OFFICE).map((p) => p.coast)).toEqual(['long-gallery']);
+    expect(letters.filter((p) => p.from !== OFFICE).map((p) => p.coast)).toEqual(['long-gallery', 'oxbow']);
   });
 
   it('names places that are on the chart it goes with', () => {
@@ -25,6 +25,7 @@ describe('the story', () => {
       'stepping-stones': ['Garsby', 'Back Sound'],
       haar: ['Saint Brannoc', 'the Skerries'], 'old-station': ['Thornwick', 'the Old Deep', 'the New Deep', 'Long Neb'],
       'shifting-bar': ['Skelby', 'Long Dun'], equinox: ['Lantern Haven'], 'long-gallery': ['Ulgarth'],
+      oxbow: ['Ennersby', 'the Halter', 'the Byre', 'the Milkmaids'],
     };
     const told = PAPERS.flatMap((p) => [p.from, ...p.text]).join(' ');
     for (const m of CAMPAIGN) {

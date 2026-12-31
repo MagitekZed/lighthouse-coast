@@ -4,9 +4,10 @@ import type { GiftId } from '../game/gifts';
 import { hold, newSession, place, step, lightLamps, type Session } from '../game/session';
 import { at, coast, until } from '../game/testkit';
 import { makeShip } from '../game/ships';
-import { DT, FIX_TIME, GIFT, LENS, SHIP } from '../game/tuning';
+import { DT, FIX_TIME, FLAT, GIFT, LENS, SHIP } from '../game/tuning';
 import type { SimEvent } from '../game/types';
-import { bearingsFrom, besideMark, courseLine, Effects, handPose } from './sailing';
+import { bakeField, sample } from './field';
+import { bearingsFrom, besideMark, boatsFor, courseLine, driftLine, Effects, handPose } from './sailing';
 
 const night = (gifts: readonly GiftId[], ...lamps: [col: number, facing: number][]): Session => {
   const s = newSession(coast({ run: { leg: 1, from: 'test', water: 'fair', seed: 5, gifts, crew: [], pledge: null } }));
@@ -55,6 +56,16 @@ describe('cross bearings', () => {
   });
 });
 
+it('raises no alarm for a ship that strikes on flat water', () => {
+  const s = night([], [10, 1.2]);
+  for (const flat of [false, true]) {
+    s.night!.ships = [{ ...makeShip(s.world, 7, 'sloop', 0), state: 'aground', flat }];
+    const effects = new Effects({ aground: 1 }, { aground: 'Aground!' });
+    effects.add([{ type: 'aground', ship: 7, x: 5, y: 6 }], s.night);
+    expect(effects.live.map((e) => e.text)).toEqual(flat ? [] : ['Aground!']);
+  }
+});
+
 describe('what becomes of the Great Ship', () => {
   /** A night with her and a sloop on it, both just in or just lost. */
   const told = (kind: 'liner' | 'sloop', type: 'home' | 'foundered', still = false): Effects => {
@@ -100,5 +111,53 @@ describe('the keeper\'s hand', () => {
     const held = handPose(s.world, s.night!, pointing(p.x, p.y, s))!;
     expect(before.lamp!.far).toBeCloseTo(Math.hypot(p.x - e!.x, p.y - e!.y));
     expect(held).toEqual({ ...before, holding: true });
+  });
+});
+
+it('takes a lost ship nowhere while she is on flat water', () => {
+  const s = night([]);
+  until(s, 'night');
+  while (s.night!.ships.length === 0) step(s, DT);
+  const ship = { ...s.night!.ships[0]!, fix: 0, s: 400, x: 400, y: 500 };
+  const drawn = (flat: { x: number; y: number; r: number } | null): number[] => driftLine(s.world, { ...s.night!, flat }, { ship, x: ship.x, y: ship.y, heading: 0 });
+  expect(drawn(null).at(-1)).toBeGreaterThan(530);
+  expect(drawn({ x: 460, y: 500, r: 120 }).at(-1)).toBeCloseTo(500);
+  // Past its edge the tide has her again.
+  const out = drawn({ x: 330, y: 500, r: 120 });
+  expect(out.at(-1)).toBeGreaterThan(505);
+  expect(out.at(-1)).toBeLessThan(drawn(null).at(-1)!);
+});
+
+describe('boats for a ship that flat water keeps aground', () => {
+  const s = night([]);
+  while (s.night!.ships.length === 0) step(s, DT);
+  const { land } = bakeField(s.world);
+  const coming = (over: object, near = 30, far = 80): ReturnType<typeof boatsFor> => {
+    const ship = { ...s.night!.ships[0]!, state: 'aground' as const, flat: true, x: 400, y: 500, ...over };
+    return boatsFor(s.world, land, { ship, x: ship.x, y: ship.y, heading: 0 }, near, far);
+  };
+  const off = (b: { x: number; y: number }): number => Math.hypot(b.x - 400, b.y - 500);
+
+  it('come for no other', () => {
+    expect(coming({ flat: false })).toBeNull();
+    expect(coming({ state: 'sailing' })).toBeNull();
+    expect(coming({ keptFor: undefined })!.left).toBe(1);
+  });
+
+  it('are beside her just when the time they need is up', () => {
+    const [early, late, there] = [0, FLAT.boats * 0.75, FLAT.boats].map((keptFor) => coming({ keptFor })!);
+    expect(early!.boats).toHaveLength(2);
+    expect(late!.left).toBeCloseTo(0.25);
+    for (const i of [0, 1]) {
+      expect(off(early!.boats[i]!)).toBeGreaterThan(off(late!.boats[i]!));
+      expect(off(there!.boats[i]!)).toBeCloseTo(30);
+    }
+  });
+
+  it('row on water, however near the shore she lies', () => {
+    for (let y = 100; y < 960; y += 40) for (let x = 100; x < 1500; x += 100) {
+      if (sample(land, x, y) < 60) continue;
+      for (const b of coming({ x, y, keptFor: 0 })!.boats) expect(sample(land, b.x, b.y), `${x},${y}`).toBeGreaterThan(0);
+    }
   });
 });

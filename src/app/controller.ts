@@ -152,6 +152,7 @@ export class Controller {
       const to = met.length > 0 ? b.facing + Math.sign(by) * Math.min(...met.map(Math.abs)) : snap(b.facing + by, false);
       this.changeBuild(() => { game.setFacing(this.session, id, to); return true; }, 'tick');
     },
+    setDark: (id, dark) => { this.changeBuild(() => game.setDark(this.session, id, dark), 'tick'); },
     setCounter: (id, counter) => { this.changeBuild(() => game.setCounter(this.session, id, counter), 'tick'); },
     lash: () => this.tieLamp(),
     lightLamps: () => {

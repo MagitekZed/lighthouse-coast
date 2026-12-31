@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { challengeId, challengeOf, coastOf, isSound } from './deal';
 import { CAMPAIGN, LONG_WATCH, mapById } from './maps';
 import { DEALS, drawDeal } from './maps/deals';
+import { liesAt } from './flat';
 import { chartOf, newRun } from './run';
 import { DEAL, DT, GALE_CURRENT, SHIP } from './tuning';
 import type { MapDef, NightDef, ShipKind } from './types';
@@ -111,6 +112,18 @@ describe.each(CAMPAIGN.map((m) => [m.id, m] as const))('dealing %s', (_, map) =>
     }
     expect(new Set(Array.from({ length: 100 }, (_x, i) => drawDeal(map.id, undefined, () => i / 100)))).toEqual(new Set(all));
   });
+});
+
+it('keeps flat water on The Oxbow, and the old lamps with the nights that it goes by', () => {
+  const map = mapById('oxbow')!;
+  const campaign = newSession(map);
+  for (const seed of SEEDS) {
+    const s = newSession(challengeOf(map, seed));
+    expect([s.rules.flat, s.rules.uncharted]).toEqual(['company', 'all']);
+    expect(s.buildings).toEqual(campaign.buildings);
+    expect(s.buildings.map((b) => b.nights)).toEqual([5, 7, 6]);
+    expect(liesAt(s.world, s.buildings, s.rules.flat)).toEqual(liesAt(campaign.world, campaign.buildings, 'company'));
+  }
 });
 
 it('knows which coast any chart is of', () => {

@@ -145,7 +145,7 @@ const soundGifts = ({ phase, gifts, boons, morning }: SavedSession): boolean =>
 
 /** All that selling, lighting and drawing it will ask for. */
 const soundBuilding = (b: Building): boolean => Object.hasOwn(COST, b.kind) && Object.hasOwn(LENS, b.lens) && typeof b.fuelled === 'boolean'
-  && numbers(b, 'id', 'x', 'y', 'facing', 'paid', 'builtOn') && (b.base === undefined || numbers(b, 'base')) && [b.cell, ...b.path].every((c) => numbers(c, 'col', 'row'));
+  && numbers(b, 'id', 'x', 'y', 'facing', 'paid', 'builtOn') && (b.base === undefined || numbers(b, 'base')) && (b.nights === undefined || numbers(b, 'nights')) && [b.cell, ...b.path].every((c) => numbers(c, 'col', 'row'));
 
 /** Everything the night asks of a lamp, a bell or a ship, whether or not the next few steps would. */
 function soundNight({ night: n, buildings }: SavedSession): boolean {
@@ -158,6 +158,7 @@ function soundNight({ night: n, buildings }: SavedSession): boolean {
       && numbers(e, 'x', 'y', 'bearing', 'prevBearing', 'beams', 'halfArc', 'range', 'reach', 'grasp', 'ember', 'glow', 'free'))
     && n.bells.every((b) => numbers(b, 'x', 'y', 'awake'))
     && pointed(n.hold) && pointed(n.lashed) && pointed(n.minding) && (n.minding === null || numbers(n.minding, 'ship', 'left'))
+    && (!n.flat || numbers(n.flat, 'x', 'y', 'r')) && (!n.lure || numbers(n.lure, 'ship', 'left'))
     && n.ships.every((v) => v.kind in SHIP && numbers(v, 's', 'x', 'y') && [v.lamps, v.since].every((p) => p.length === 2 && p.every(Number.isFinite)));
 }
 

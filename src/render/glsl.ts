@@ -28,6 +28,8 @@ uniform vec2 uSize;
 uniform vec4 uView;   // scale, offset x, offset y, device px per world unit
 uniform vec3 uSun;    // wipe front 0..1, flat amount, use flat
 uniform float uLight; // beam strength
+uniform vec4 uFlat;   // flat water: x, y, radius, how much of it there is
+uniform vec4 uBerth;  // the same by day, where it does not lie tonight but would, by what may be done with the lamp in hand
 uniform float uFine;  // 0 on a slow computer: leave out the small stuff
 uniform float uMoor;  // 0..1: a buoy is in hand, so the shallows must stand out from the deep
 uniform float uShelf; // how far out from a shore the water of this coast is shallow
@@ -41,6 +43,33 @@ uniform float uStorm; // 0..1: the Great Storm has broken
 /** How far a point still lies ahead of the new tide. There the water runs on the other way. */
 float ahead(vec2 w) { return dot(w - vec2(${WORLD_W / 2}.0, ${WORLD_H / 2}.0), uTide.xy) - uTurn; }
 `;
+
+/** How small a chart is, 0..1: from none on a laptop to all on a phone. There the marks of flat water have to be heavier to be seen at all. */
+export const SMALL = /* glsl */ `(1.0 - smoothstep(0.35, 0.7, uView.x))`;
+/** The same for what is drawn of it by night: in the dark, and most of all in a fog, a large chart needs more than half of that weight too. */
+export const BOLD = /* glsl */ `max(small, 0.6 * (1.0 - day))`;
+
+/** How far inside flat water, or a place where it might lie, a point is, in world units. Nothing on a chart is quite round, so its edge wanders a little. */
+export const CALM = /* glsl */ `
+float calmAt(vec2 w, vec4 flat_) {
+  vec2 d = w - flat_.xy;
+  float a = atan(d.y, d.x);
+  return flat_.z - length(d) + 2.4 * sin(a * 5.0 + 1.3) + 1.6 * sin(a * 9.0 + 0.4) + 1.0 * sin(a * 23.0);
+}`;
+
+/** Takes the light off flat water, so that it is seen to go out at the edge and come back beyond. Erased from the mask. */
+export const LID_FRAG = /* glsl */ `${HEAD}
+in vec2 vCss;
+out vec4 frag;
+uniform sampler2D uField;
+uniform vec4 uView;
+uniform vec4 uFlat;
+${CALM}
+void main() {
+  vec2 w = (vCss - uView.yz) / uView.x;
+  float hole = clamp(calmAt(w, uFlat) * uView.x + 0.5, 0.0, 1.0) * step(0.0, tex(uField, w / vec2(1600.0, 1000.0)).r) * uFlat.w;
+  frag = vec4(hole);
+}`;
 
 /** Keeps the brighter of the new beam and the fading memory of the old one. */
 export const GHOST_FRAG = /* glsl */ `${HEAD}

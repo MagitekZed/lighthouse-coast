@@ -162,7 +162,7 @@ function setOut(map: MapDef, seed: number, from?: Snapshot): Session {
       buildings.push({
         id: nextId++, kind: p.kind, cell: p.cell, ...worksAt(p.kind, p.cell), facing: p.facing ?? 0,
         lens: p.lens ?? 'standard', path: q.path, jetty: q.jetty, paid: 0, builtOn: -1, fuelled: true,
-        ...(p.counter && { counter: true }),
+        ...(p.counter && { counter: true }), ...(p.nights && { nights: p.nights }),
       });
     }
   }
@@ -211,7 +211,7 @@ function fuel(s: Session, buildings: readonly Building[], oil: number): number {
     if (b.kind !== 'lamp') continue;
     const burn = burnOf(buildings, b, s.rules);
     const need = Math.max(0, burn - free);
-    b.fuelled = oil >= need;
+    b.fuelled = !b.dark && oil >= need;
     if (!b.fuelled) continue;
     oil -= need;
     free = Math.max(0, free - burn);
@@ -327,6 +327,16 @@ export function setFacing(s: Session, id: number, facing: number): void {
   refresh(s);
 }
 
+/** Leave a lamp out for tonight, or light it after all. Free, by day, where there is flat water to keep away. */
+export function setDark(s: Session, id: number, dark: boolean): boolean {
+  const b = s.buildings.find((x) => x.id === id);
+  if (!b || b.kind !== 'lamp' || !canWork(s) || s.rules.flat === 'none') return false;
+  if (dark) b.dark = true;
+  else delete b.dark;
+  refresh(s);
+  return true;
+}
+
 /** Set which way round a lamp turns. Free, by day. */
 export function setCounter(s: Session, id: number, counter: boolean): boolean {
   const b = s.buildings.find((x) => x.id === id);
@@ -432,7 +442,10 @@ export function beginDay(s: Session): void {
     s.notice = shoalNotice(s.shoals, s.nightIndex);
   }
   s.night = null;
-  for (const b of s.buildings) b.fuelled = true;
+  for (const b of s.buildings) {
+    b.fuelled = true;
+    delete b.dark;
+  }
   enter(s, 'day');
   s.dayStart = snapshotOf(s);
   refresh(s);
@@ -484,6 +497,8 @@ function closeNight(s: Session, dawn: boolean): NightReport {
 
 function dawn(s: Session): void {
   const r = closeNight(s, true);
+  // What flat water goes by.
+  if (s.rules.flat !== 'none') for (const b of s.buildings) if (b.kind === 'lamp') b.nights = b.fuelled ? (b.nights ?? 0) + 1 : 0;
   // The hand burns fractions; the harbour counts whole casks.
   s.oil = Math.round(s.oil) + r.earned + r.harvest + r.stipend + r.sent + r.quay;
   if (!s.map.endless && s.nightIndex >= s.map.nights.length - 1) {

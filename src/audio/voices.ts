@@ -123,8 +123,9 @@ function bell(
 export const knell = (g: Graph, t: number, pan: number, note = 50): void =>
   bell(g, 'knell', t, pan, note, 0.17, true, [[0.5, 0.5, 8], [1, 1, 7], [1.19, 0.5, 5], [1.5, 0.3, 4], [2, 0.4, 3], [2.66, 0.18, 1.6]]);
 
-export const buoyBell = (g: Graph, t: number, pan: number): void =>
-  bell(g, 'effects', t, pan, 69, 0.07, false, [[1, 1, 2.4], [2.76, 0.35, 1.2], [5.4, 0.1, 0.4]]);
+/** `level`: 1 when it tells a ship her course, less when it only rings to itself. */
+export const buoyBell = (g: Graph, t: number, pan: number, level = 1): void =>
+  bell(g, 'effects', t, pan, 69, 0.07 * level, false, [[1, 1, 2.4], [2.76, 0.35, 1.2], [5.4, 0.1, 0.4]]);
 /** The same bell close by: fuller below, and more of the clapper in it. */
 export const wokenBell = (g: Graph, t: number, pan: number): void =>
   bell(g, 'effects', t, pan, 69, 0.1, false, [[0.5, 0.45, 2.8], [1, 1, 2.6], [2.76, 0.5, 1.4], [5.4, 0.24, 0.6]]);

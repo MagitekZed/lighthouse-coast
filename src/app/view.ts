@@ -161,6 +161,8 @@ export interface Actions {
   turn(id: number, by: number): void;
   /** Set which way round a lamp turns. */
   setCounter(id: number, counter: boolean): void;
+  /** Leave a lamp out tonight, or light it after all. */
+  setDark(id: number, dark: boolean): void;
   lightLamps(): void;
   /** Show one part of a night that changes, or all of it. */
   showPart(part: number | null): void;

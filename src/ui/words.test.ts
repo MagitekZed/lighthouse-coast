@@ -1,20 +1,21 @@
 import type { Forecast } from '../game/forecast';
 import { GIFTS, type GiftId } from '../game/gifts';
 import { RULES, type Rules } from '../game/rules';
-import { hold, lightLamps, newSession, type NightReport } from '../game/session';
+import { beginDay, hold, lightLamps, newSession, place, setDark, type NightReport } from '../game/session';
 import { at, building, coast, until } from '../game/testkit';
 import { FIX_TIME, RUN, SHIP, TWIST } from '../game/tuning';
 import type { NightDef } from '../game/types';
 import { lastOf, newRun, sentBy, tradeOf, type Account } from '../game/run';
 import { challengeOf } from '../game/deal';
 import { CAMPAIGN } from '../game/maps';
+import { CALDER } from '../game/maps/calder';
 import { settle, type Pledge } from '../game/stops';
 import { seaOf } from '../game/hours';
 import { LASTS, TWISTS } from '../game/twists';
 import { TRADE_IDS, withTrade } from '../game/crew';
 import {
   BADGES, badgeLines, cleanAtStake, goneText, isWarning, spoiledText, verdictText,
-  behindText, bonusText, extraText, waterText, isSafe, buoyText, burnText, DERELICT, compass, convoy, crewsText, crewText, dawnText, fedLamps, feedText, fieldText, lampText, nightsText, oathText, pledgeText, tradeText, endText, farewellText, forecastText, handText, mirrorText, nightWords, pairText, priceText, quoteText, rehearsalText, sparesText, takingsOf, tideText,
+  behindText, bonusText, extraText, waterText, isSafe, buoyText, burnText, DERELICT, compass, convoy, crewsText, crewText, dawnText, fedLamps, feedText, fieldText, flatBrief, flatText, lampText, nightsText, oathText, pledgeText, tradeText, endText, farewellText, forecastText, handText, mirrorText, nightWords, pairText, priceText, quoteText, rehearsalText, sparesText, takingsOf, tideText,
   tomorrowText, weatherText,
 } from './words';
 
@@ -455,5 +456,46 @@ describe('words for a run', () => {
     run.session.phase = 'lost';
     run.session.reports.push(report({ lost: 5 }));
     expect(endText(run)).toBe(`The last lantern went out at ${run.session.map.name} on night 1, which took 5 ships. ${LASTS[lastOf(run)].name} was still to come. The next watch will have other tides.`);
+  });
+});
+
+describe('what a lamp\'s card says of flat water', () => {
+  it('is how many nights it has burned, whether it is the one, and what the second patch on the chart means', () => {
+    const s = newSession(CALDER);
+    const said = (): string[] => s.buildings.filter((b) => b.kind === 'lamp').map((b) => flatText(s, b));
+    const brief = (): (string | null)[] => s.buildings.filter((b) => b.kind === 'lamp').map((b) => flatBrief(s.buildings, b, s.rules));
+    expect(said()).toEqual([
+      'It has burned one night. Flat water lies by it tonight. Leave this one dark, and the water goes to the soft-edged patch on the chart.',
+      'It has not burned for a night yet. Flat water lies by the lamp that has burned longest, 1 night. By this one it would lie at the soft-edged patch on the chart.',
+    ]);
+    expect(brief()).toEqual(['Flat water lies by it. It has burned one night.', 'It has not burned for a night yet.']);
+    lightLamps(s);
+    until(s, 'dawn');
+    beginDay(s);
+    expect(said()[0]).toMatch(/^It has burned 2 nights running\. Flat water lies by it tonight\./);
+    setDark(s, s.buildings[0]!.id, true);
+    expect(said()).toEqual([
+      'Left dark tonight, so its count begins again. Flat water lies by the lamp that has burned longest, 1 night. Lit, it draws the water to the soft-edged patch on the chart.',
+      'It has burned one night. Flat water lies by it tonight.',
+    ]);
+    expect(brief()).toEqual(['Left dark tonight.', 'Flat water lies by it. It has burned one night.']);
+    for (const b of s.buildings) setDark(s, b.id, true);
+    expect(said()[1]).toBe('Left dark tonight, so its count begins again. Lit, it draws the water to the soft-edged patch on the chart.');
+    s.lives = 99;
+    lightLamps(s);
+    until(s, 'dawn');
+    beginDay(s);
+    // Left dark is not the same as new.
+    expect(said()[0]).toMatch(/^It did not burn last night\./);
+    s.oil = 99;
+    const b = place(s, 'lamp', at(15, 23), 0)!;
+    expect(flatText(s, b)).toMatch(/^It has not burned for a night yet\./);
+    setDark(s, b.id, true);
+    expect(flatText(s, b)).toMatch(/^Left dark tonight\. /);
+  });
+
+  it('is nothing where there is none', () => {
+    const s = newSession({ ...CAMPAIGN[0]!, opensAtNight: false });
+    expect(s.buildings.map((b) => [flatText(s, b), flatBrief(s.buildings, b, s.rules)])).toEqual([['', null]]);
   });
 });

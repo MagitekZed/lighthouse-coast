@@ -119,6 +119,17 @@
     & .lens .cost { display: block; }
   }
 }
+@media (max-height: 560px), (max-width: 760px) and (orientation: portrait) {
+  /* A lamp that may be left dark has one button more, so the two at its foot share a line. */
+  .lc-ui .card:has(.dark:not([hidden])) {
+    grid-template-columns: 1fr 1fr;
+    & > * { grid-column: 1 / -1; }
+    & > .what { display: none; }
+    & > .dark { grid-column: 1; }
+    & > .quiet { grid-column: 2; }
+    & > :is(.dark, .quiet) { padding: 3px 6px; line-height: 1.15; }
+  }
+}
 @media (max-height: 560px) {
   /* What the night brought and what may be done about it, all in sight at once. */
   .lc-ui .report-wrap:has(:is([data-offer], [data-kind='dawn']):not([hidden])) { inset: 6px; }

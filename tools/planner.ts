@@ -3,7 +3,7 @@
 // forecast stays the judge.
 import type { Building, Cell, LensKind, NightDef, Vec2 } from '../src/game/types';
 import {
-  COLS, DRIFT_RAMP, ENTRY_FIX, HULL, JETTY_COST, LAST, LENS, LOST_SPEED, MAX_LAMPS, MIRROR, OMEGA,
+  COLS, DRIFT_RAMP, ENTRY_FIX, FLAT, HULL, JETTY_COST, LAST, LENS, LOST_SPEED, MAX_LAMPS, MIRROR, OMEGA,
   PERIOD, PILOT, RECOVER, ROWS, SHIP, TAU,
 } from '../src/game/tuning';
 import { lineOfSight } from '../src/game/geometry';
@@ -15,7 +15,8 @@ import { entries, hoursOf, type Hour } from '../src/game/hours';
 import { makeNight, nightOver, stepNight } from '../src/game/night';
 import { forecastNight, type Forecast } from '../src/game/forecast';
 import { basePrice, burnOf, feeders, needsTrack, quote, siteRefusal, trackCells, trackPrice } from '../src/game/build';
-import { canUse, place, reachedByLamp, setCounter, setFacing, setLens, type Session } from '../src/game/session';
+import { canUse, canWork, nightUpkeep, place, quoteAt, reachedByLamp, remove, setCounter, setDark, setFacing, setLens, type Session } from '../src/game/session';
+import { berthOf, companyOf, hushed, inFlat, liesAt, type Flat } from '../src/game/flat';
 import { cellAt, cellCentre, cellIndex, cellsOf, hazardDistance, laneAt, worksAt, type World } from '../src/game/world';
 
 export interface Item {
@@ -29,6 +30,9 @@ export interface Item {
   still?: boolean;
   /** Building id when it already stands. */
   id: number | null;
+  /** Lamps, where there is flat water: as in `Building`. */
+  dark?: boolean;
+  nights?: number;
 }
 
 const STEP = 0.16;
@@ -183,24 +187,28 @@ export class Chart {
    * Expected groundings, and a smoother score that also dislikes being lost near rock; and of those
    * groundings, the ones no hand could reach and the ones a hand could reach for nothing. A night that
    * changes is taken hour by hour, as if each went on for ever, and by how many ships are in the thick of it then.
+   * `flat`: where flat water lies, if not by the lamp it would keep company with.
    */
-  judge(items: readonly Item[]): Judgement {
+  judge(all: readonly Item[], flat: Flat | null = liesAt(this.w, asLamps(all), this.rules.flat)): Judgement {
     const { w, def, rules } = this;
+    const items = all.some((b) => b.dark) ? all.filter((b) => !b.dark) : all;
     const hours = hoursOf(w, items.map((b, id) => ({ ...b, id, ...worksAt(b.kind, b.cell), fuelled: true })), def, rules);
-    if (hours.length === 1) return this.judgeIn(items, hours[0]!);
+    if (hours.length === 1) return this.judgeIn(items, hours[0]!, flat);
     const { from, to } = entries(def);
     const sum = { ...NOTHING };
     hours.forEach((hour, i) => {
       const share = Math.max(0, Math.min(to, (hours[i + 1]?.from ?? Infinity) - DEEP) - Math.max(from, i === 0 ? 0 : hour.from - DEEP)) / (to - from);
       if (share === 0) return;
-      const j = this.judgeIn(items, hour);
+      const j = this.judgeIn(items, hour, flat);
       for (const k of ['trouble', 'score', 'hidden', 'eased'] as const) sum[k] += share * j[k];
     });
     return sum;
   }
 
-  private judgeIn(all: readonly Item[], hour: Hour): Judgement {
-    const { runs, far, rules: { crossFix, afterglow }, w: { harbour } } = this;
+  private judgeIn(all: readonly Item[], hour: Hour, flat: Flat | null): Judgement {
+    // What strikes beyond flat water is often a sliver of the arrivals.
+    const runs = flat ? this.runs * 2 : this.runs;
+    const { far, rules: { crossFix, afterglow }, w: { harbour } } = this;
     const { fixTime } = hour.sea;
     const water = this.drift(hour.sea);
     const { speed: drift, lanes } = water;
@@ -233,10 +241,11 @@ export class Chart {
             const x = lane.x[i]!;
             const y = lane.y[i]!;
             let lit = false;
-            for (const b of buoys) if ((b.x - x) ** 2 + (b.y - y) ** 2 <= (b.awake?.[k % TURN] === 1 ? further : earshot)) lit = true;
-            if (horn > 0 && k % TURN === 0 && (harbour.x - x) ** 2 + (harbour.y - y) ** 2 <= horn) lit = true;
+            const calm = inFlat(flat, { x, y });
+            if (!calm) for (const b of buoys) if (!hushed(flat, b) && (b.x - x) ** 2 + (b.y - y) ** 2 <= (b.awake?.[k % TURN] === 1 ? further : earshot)) lit = true;
+            if (!calm && horn > 0 && k % TURN === 0 && (harbour.x - x) ** 2 + (harbour.y - y) ** 2 <= horn) lit = true;
             const by: number[] | null = crew && [];
-            for (let n = 0; n < beams.length && (!lit || (by && n < lamps.length)); n++) {
+            for (let n = 0; !calm && n < beams.length && (!lit || (by && n < lamps.length)); n++) {
               if (!falls(beams[n]!, x, y, k % TURN) || !this.seen(water, beams[n]!.site, li, i, x, y)) continue;
               lit = true;
               if (n < lamps.length) by?.push(n + 1);
@@ -245,7 +254,7 @@ export class Chart {
             fix = nextFix(fix, lit, back, fixTime * convoy.keeps * (crew?.crossed ? crossFix : 1), STEP);
             lost = fix > 0 ? 0 : lost + STEP;
             const hold = Math.min(1, lost / ramp);
-            if (hold > 0) off += drift * hold * STEP;
+            if (hold > 0) off += calm ? 0 : drift * hold * STEP;
             else off = Math.max(0, off - home * (back ? 1.6 : 1) * STEP);
             s += convoy.speed * (1 - slow * hold) * (back ? 0.4 : 1) * STEP;
             const rock = lane.rock[Math.min(lane.cols - 1, Math.round(s / S_STEP)) * far + Math.min(far - 1, Math.round(off / O_STEP))]!;
@@ -378,7 +387,7 @@ const MISREAD = { some: { fix: 0.15, speed: 0, dir: 0 }, none: { fix: 0.4, speed
 interface Misread { readonly fix: number; readonly speed: number; readonly dir: number }
 
 export const standingNow = (s: Session): Item[] => s.buildings.filter((b) => b.kind !== 'field' || s.rules.fieldLights)
-  .map((b) => ({ kind: b.kind, cell: b.cell, facing: b.facing, lens: b.lens, counter: b.counter ?? false, id: b.id }));
+  .map((b) => ({ kind: b.kind, cell: b.cell, facing: b.facing, lens: b.lens, counter: b.counter ?? false, id: b.id, dark: b.dark ?? false, nights: b.nights ?? 0 }));
 
 /** What tonight really holds on every lane, for the books: uncharted water hides it from the keeper, not from us. */
 export const outlook = (s: Session): Forecast =>
@@ -544,6 +553,9 @@ function remembered<T>(of: (cell: Cell) => T): (cell: Cell) => T {
  */
 const STRINGS = { each: 10, goes: 4, lamps: 30, mirrors: 60 };
 
+/** As flat water sees them. What is still to be built is younger than all that stands, in the order it is planned. */
+const asLamps = (items: readonly Item[]): Parameters<typeof companyOf>[0] =>
+  items.map((b, i) => ({ kind: b.kind, ...worksAt(b.kind, b.cell), id: b.id ?? 1e6 + i, fuelled: true, dark: b.dark ?? false, nights: b.nights ?? 0 }));
 /** Enough of a building to ask the game about. */
 const asBuilt = (b: Item): Building => ({ ...b, id: 0, x: 0, y: 0, path: [], jetty: false, paid: 0, builtOn: 0, fuelled: true });
 
@@ -593,7 +605,7 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
     }, 0);
   };
   const burn = (items: readonly Item[]): number =>
-    Math.max(0, items.reduce((n, b) => n + burnOf(items, b, s.rules), 0) - s.rules.upkeepOff);
+    Math.max(0, items.reduce((n, b) => n + (b.dark ? 0 : burnOf(items, b, s.rules)), 0) - s.rules.upkeepOff);
   // A field pays its price back in time at best: what it earns over that is for the grower to think of.
   const crop = (items: readonly Item[]): number => items.filter((b) => b.kind === 'field' && b.id === null)
     .reduce((sum, b, i) => sum + Math.min(crops[i] ?? 0, cost([b])), 0);
@@ -726,6 +738,9 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
         const step = { col: b.cell.col + Math.floor(r() * 3) - 1, row: b.cell.row + Math.floor(r() * 3) - 1 };
         if (r() < 0.6 && pool[b.kind].some((c) => near(c, step) === 0)) b.cell = step;
         else Object.assign(b, fresh());
+      } else if (s.rules.flat !== 'none' && roll < 0.64 && next.some((b) => b.kind === 'lamp' && b.id !== null)) {
+        const b = pick(next.filter((o) => o.kind === 'lamp' && o.id !== null));
+        b.dark = !b.dark;
       } else if (roll < 0.7 && lenses.length > 1) {
         const lampsNow = next.filter((b) => b.kind === 'lamp');
         if (lampsNow.length > 0) {
@@ -776,6 +791,7 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
     if (was.lens !== b.lens) setLens(s, b.id, b.lens);
     if (was.facing !== b.facing) setFacing(s, b.id, b.facing);
     if (b.counter !== (was.counter ?? false)) setCounter(s, b.id, b.counter ?? false);
+    if (Boolean(b.dark) !== Boolean(was.dark)) setDark(s, b.id, Boolean(b.dark));
   }
   for (const b of best) {
     if (b.id !== null) continue;
@@ -786,3 +802,92 @@ function search(s: Session, style: Style, r: () => number, berth: number, forget
   return charted?.judge(best).trouble ?? 0;
 }
 
+
+// ── Company for flat water ───────────────────────────────────────────────────
+/** How many lamps at most are left dark in one night for the sake of the nights to come, and how many new places are weighed in full. */
+const LULL = { dark: 3, places: 6 };
+/** Trouble that a lamp built only to move it must spare the coast. */
+const WORTH_KEEPING = 0.25;
+/** What a night still to come counts for against tonight, for each one that lies between. */
+const LATER = 0.8;
+/** Trouble tonight that the game may show beyond what the table promised before a keeper thinks better of it. */
+const REGRET = 0.4;
+
+/** Every choice of so many of these or fewer. */
+function* choices<T>(xs: readonly T[], most: number, from = 0): Generator<T[]> {
+  yield [];
+  if (most > 0) for (let i = from; i < xs.length; i++) for (const rest of choices(xs, most - 1, i + 1)) yield [xs[i]!, ...rest];
+}
+
+/**
+ * Once tonight's coast is built, see which lamp flat water keeps company with, tonight and on the nights to come: leave lamps
+ * dark, and build one more, where it pays to have it elsewhere. A keeper knows what sails tomorrow, for the channels are given out the day before.
+ */
+export function keepCompany(s: Session, style: Style): void {
+  if (s.rules.flat === 'none' || !canWork(s)) return;
+  const w = s.world;
+  const tonight = new Chart(w, s.def, s.rules, WARY);
+  const next = s.map.nights[s.nightIndex + 1];
+  const later = next ? new Chart(w, { ...s.def, ships: next.ships }, s.rules, WARY) : null;
+  const left = Math.max(0, s.map.nights.length - 1 - s.nightIndex);
+  const weigh = (j: Judgement): number => style.clockwork * j.score + (style.clockwork < 1 ? 1.5 * j.hidden : 0);
+  const before = standingNow(s);
+  const all = before.map((b) => ({ ...b, dark: false }));
+  /** What a night to come would cost with all of these burning and flat water by a lamp here. */
+  const costs = new Map<string, number>();
+  const ahead = (b: Pick<Item, 'kind' | 'cell'>): number => {
+    const at = berthOf(w, worksAt(b.kind, b.cell));
+    const key = at ? `${at.x},${at.y}` : '';
+    let cost = costs.get(key);
+    if (cost === undefined) costs.set(key, cost = later ? weigh(later.judge(all, at && { ...at, r: FLAT.radius })) : 0);
+    return cost;
+  };
+  /** The nights to come, if one lamp after another is then left dark until the best of them is the one that has burned longest. */
+  const toCome = (items: readonly Item[]): number => {
+    if (left === 0) return 0;
+    const lamps = items.filter((b) => b.kind === 'lamp').map((b, i) => ({ b, id: b.id ?? 1e6 + i, nights: b.dark ? 0 : (b.nights ?? 0) + 1 }));
+    lamps.sort((a, b) => b.nights - a.nights || a.id - b.id);
+    const [first] = lamps;
+    if (!first) return 0;
+    const now = ahead(first.b);
+    return Math.min(...lamps.map(({ b }, wait) => {
+      const then = ahead(b);
+      let sum = 0;
+      for (let n = 0; n < left; n++) sum += LATER ** (n + 1) * (n < wait ? now : then);
+      return sum;
+    }));
+  };
+  const burn = (items: readonly Item[]): number => items.reduce((n, b) => n + (b.dark ? 0 : burnOf(items, b, s.rules)), 0);
+  const energy = (items: readonly Item[], spent: number): number =>
+    weigh(tonight.judge(items)) + toCome(items) + style.thrift * (spent + 2 * burn(items));
+
+  // One place for each piece of water, the cheapest to build at.
+  const places = new Map<string, { item: Item; cost: number }>();
+  const lamps = all.filter((b) => b.kind === 'lamp');
+  if (left > 0 && canUse(s, 'lamp') && lamps.length < MAX_LAMPS) for (const cell of sites(s, 'lamp', Infinity)) {
+    const { cost, refusal } = quoteAt(s, 'lamp', cell);
+    if (refusal || cost + nightUpkeep(s) + LENS.standard.upkeep + style.reserve > s.oil) continue;
+    const at = berthOf(w, worksAt('lamp', cell));
+    const key = at ? `${at.x},${at.y}` : '';
+    if (cost < (places.get(key)?.cost ?? Infinity)) places.set(key, { item: { kind: 'lamp', cell, facing: 0, lens: 'standard', id: null }, cost });
+  }
+  const likely = [...places.values()].map((p) => ({ ...p, worth: ahead(p.item) * left + style.thrift * p.cost })).sort((a, b) => a.worth - b.worth).slice(0, LULL.places);
+
+  let best = { items: before as readonly Item[], e: energy(before, 0), built: null as Item | null };
+  const old = lamps.filter((b) => (b.nights ?? 0) > 0);
+  for (const put of [null, ...likely]) for (const dark of choices(old, LULL.dark)) {
+    const items = [...all.map((b) => ({ ...b, dark: dark.some((d) => d.id === b.id) })), ...(put ? [put.item] : [])];
+    const e = energy(items, put?.cost ?? 0) + (put ? WORTH_KEEPING : 0);
+    if (e < best.e) best = { items, e, built: put?.item ?? null };
+  }
+
+  const was = expected(s);
+  const hoped = tonight.judge(best.items).trouble - tonight.judge(before).trouble;
+  const set = (items: readonly Item[]): void => { for (const b of items) if (b.id !== null && b.kind === 'lamp') setDark(s, b.id, Boolean(b.dark)); };
+  const made = best.built && place(s, 'lamp', best.built.cell, best.built.facing);
+  set(best.items);
+  if (expected(s) <= was + Math.max(0, hoped) + REGRET) return;
+  // The table was wrong about tonight. What was built today goes back for all that it cost.
+  if (made) remove(s, made.id);
+  set(before);
+}

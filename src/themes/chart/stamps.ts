@@ -178,4 +178,16 @@ export const STAMPS: Readonly<Record<StampId, string>> = {
     ...[[50.6, 43, 7.6], [9.6, 21.5, 5.4]].map(([x = 0, y = 0, r = 0]) => wash(`M${at(x - r)} ${at(y + r * 1.9)}l${at(r * 0.5)}-${at(r)}h${at(r)}l${at(r * 0.5)} ${at(r)}Z`, C.ink) + shape(disc(x, y, r, r * 1.36), C.magenta) + shape(disc(x, y, r * 0.7, r * 1.02), C.paper, 0.6) + pen(`M${at(x - r * 0.4)} ${at(y + r * 0.3)}l${at(r * 0.6)}-${at(r * 0.9)}M${at(x - r * 0.1)} ${at(y + r * 0.6)}l${at(r * 0.4)}-${at(r * 0.6)}`, 0.6, C.nLine)),
     shape('M27.6 55L28 64.4L22.6 65Z', C.paper, 0.6), shape('M29.4 57.4L33 63.8L29.4 64.2Z', C.paper, 0.6), shape('M21.6 66.4L34 65L31.4 69.4H24.6Z', C.ink, 0.6), lights([9, 92, 32, 13]),
   ),
+  oxbow: plate(
+    wash(ALL, C.paper), pen(hatch([0, 0, 60, 0, 60, 25, 0, 25], 0, 3, 0.6), 0.35, C.nLine),
+    shape('M-1 26C6 23 14 26 24 25S48 23 61 26V73H-1Z', C.land, 0.7),
+    // In past the hill on one side, round the foot of it, and up to the quay on the other.
+    shape('M-1 30C10 28 22 30 30 31H46C55 34 59 40 59 47C59 58 46 65 30 65S1 58 1 48C1 43 4 39 8 36.5L-1 36Z', C.nLine, 0.8),
+    pen('M2 32.5h9M-1 34h6M3.5 43q-1 5 1.5 9M6.5 46q0 3 1.5 6M8 57q7 4.5 16 5.2M17 58.5q5 1.5 10 1.7M56.5 42q1.5 5-.5 9M54 53q-3 4-7 6M52 56q-3 3-6 4M31 62.7q3 0 6-.5', 0.55),
+    shape('M43.5 31.5V26h5v5.5ZM50.5 33.5V27.5h6.5v6Z', C.paper, 0.8), shape('M42.5 26.5l2-3.7h4l1.5 3.7ZM49.3 28l2.2-4.5h4.7l2.2 4.5Z', C.magenta, 0.7), pen('M52.7 33.5v-3h2v3', 0.6),
+    shape('M7.5 47C8 35 16 21 30 20.5S52 34 52.5 47C48 53 40 55.5 30 55.5S12 53 7.5 47Z', C.green, 1),
+    pen(hatch([35, 22, 41, 24, 46, 29, 50, 37, 52, 46, 47, 51, 38, 54.5, 42, 48, 43, 39, 40, 30], 62, 1.7, 0.5), 0.55), pen('M22 25q-4 3-6.5 7M12.5 38q-1.5 3-2 6.5M37 40q1.5 5 0 9M17 48.5q1 2 3 3M27 27q-3 2-5 5.5M21 38q-1.5 3-1.5 6M29 34q-1 4 0 7M27 47q1 2.5 3 4', 0.5),
+    shape('M34.5 58q7 1.8 14-.3l-2.8 4.3h-8Z', C.ink, 0.6), shape('M41.5 44.5V57h7.3Z', C.paper, 0.8), shape('M39.8 47.5V57H35Z', C.paper, 0.8), pen('M37 63.5h9', 0.5),
+    shape('M-1 58C8 65 18 68.5 30 68.5S53 65 61 56V73H-1Z', C.hill, 0.8), pen(hatch([0, 60, 12, 66, 22, 69, 40, 69, 52, 64, 60, 58, 60, 72, 0, 72], 70, 2.6, 0.5), 0.55),
+  ),
 };

@@ -51,6 +51,8 @@ export interface Ship {
   fix: number;
   /** Seconds since the fix ran out (0 while the ship knows its course). */
   lostFor: number;
+  /** Seconds for which flat water has lain round her aground. Set only once it has. */
+  keptFor?: number;
   /** In a beam this step. */
   lit: boolean;
   /** Only in the afterglow of a mirror: it can hold a course by that, but not be refloated. */
@@ -68,6 +70,8 @@ export interface Ship {
   groundT: number;
   /** Seconds of light received while aground; fades slowly in the dark. */
   refloatT: number;
+  /** On flat water now. */
+  flat: boolean;
   /** Has been aground at least once, which changes what it pays. */
   scraped: boolean;
   /** Easing back to the lane after being refloated; cannot ground meanwhile. */
@@ -107,6 +111,9 @@ export interface Building {
   readonly base?: number;
   /** Night index of the day it was built (same-day removal is free). */
   readonly builtOn: number;
+  /** Lamps, where there is flat water: left out tonight, and nights burned running until now. */
+  dark?: boolean;
+  nights?: number;
   /** Lamps only: false when there is no oil to light it tonight. Kept current all day. */
   fuelled: boolean;
 }
@@ -172,7 +179,8 @@ export type HintWhen =
   | 'night' // from the start of the night
   | 'placed' // day, once something has been built today
   | 'today' // all day, after either of those
-  | 'aground'; // night, while a ship is aground
+  | 'aground' // night, while a ship is aground
+  | 'kept'; // night, while flat water keeps a ship aground
 export interface HintDef {
   readonly night: number;
   readonly when: HintWhen;
@@ -190,6 +198,8 @@ export interface PresetBuilding {
   readonly lens?: LensKind;
   /** Lamps: turns against the clock. */
   readonly counter?: boolean;
+  /** Lamps, where there is flat water: nights burned running before the first. */
+  readonly nights?: number;
 }
 /** What a run brings to a coast. */
 export interface RunTerms {

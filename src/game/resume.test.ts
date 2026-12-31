@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import type { BuildKind, LensKind, MapDef } from './types';
 import { COLS, DT, ROWS, TAU } from './tuning';
 import { CAMPAIGN, LONG_WATCH } from './maps';
+import { challengeOf } from './deal';
 import { drawLeg, RUN_LEGS, runCoast } from './maps/run';
 import { chartOf, newRun } from './run';
 import { rng } from './rng';
 import {
-  beginDay, hold, lightLamps, newSession, place, refundFor, release, remove, resumeSession, saveSession, setLens, step, takeBoon,
+  beginDay, hold, lightLamps, newSession, place, refundFor, release, remove, resumeSession, saveSession, setDark, setLens, step, takeBoon,
   type SavedSession, type Session,
 } from './session';
 import { at, building, coast, decline, json, until } from './testkit';
@@ -136,6 +137,56 @@ describe('a night put down and taken up again', () => {
       expect(JSON.stringify(saveSession(t))).toBe(JSON.stringify(saveSession(s)));
     }
   });
+});
+
+describe('a night with flat water put down and taken up again', () => {
+  const oxbow = CAMPAIGN.find((m) => m.rules?.flat === 'company')!;
+  const flatOf = (s: Session): string => JSON.stringify([s.night?.flat, s.night?.lure, s.night?.home, s.night?.scraped]);
+
+  it.each([['the campaign', oxbow], ['a challenge', challengeOf(oxbow, 7)], ['another', challengeOf(oxbow, 12)]] as const)('goes on step for step in %s', (_, chart) => {
+    const map = { ...chart, lives: 99, startOil: 300 };
+    const s = newSession(map);
+    for (const [col, row] of [[20, 10], [11, 15], [30, 20]] as const) expect(place(s, 'lamp', at(col, row), 1)).not.toBeNull();
+    const seen = new Map<string, { step: number; saved: SavedSession }>();
+    const steps: string[] = [];
+    // Every other night the lamp it lies by is left dark, so that it lies in more places than one.
+    const on = (x: Session): void => {
+      if (x.phase === 'dawn') beginDay(x);
+      else if (x.phase === 'day') {
+        if (x.nightIndex % 2 === 1) setDark(x, x.buildings[1]!.id, true);
+        lightLamps(x);
+      } else {
+        steer(x);
+        step(x, DT);
+      }
+    };
+    while (s.phase !== 'won') {
+      const n = s.night;
+      const keep = (why: string): void => { if (!seen.has(why)) seen.set(why, { step: steps.length, saved: json(saveSession(s)) }); };
+      if (s.phase === 'dusk') keep(`dusk of night ${s.nightIndex + 1}`);
+      if (s.phase === 'night' && n) {
+        const away = Math.hypot(n.flat!.x - n.berth!.x, n.flat!.y - n.berth!.y) > 30;
+        if (away && n.hold) keep('led by a light');
+        if (away && n.lure && !n.hold) keep('after a ship that was shown her course');
+        if (away && !n.lure && !n.hold) keep('on its way home');
+        if (n.ships.some((x) => x.state === 'aground' && x.flat && (x.keptFor ?? 0) > 1)) keep('round a ship aground, with the boats on their way');
+      }
+      on(s);
+      steps.push(flatOf(s));
+    }
+    expect([...seen.keys()].filter((why) => !why.startsWith('dusk')).sort()).toEqual(
+      ['after a ship that was shown her course', 'led by a light', 'on its way home', 'round a ship aground, with the boats on their way']);
+    const end = JSON.stringify(saveSession(s));
+    for (const [why, { step: from, saved }] of seen) {
+      const t = resumeSession(map, saved);
+      expect(JSON.stringify(saveSession(t)), why).toBe(JSON.stringify(saved));
+      for (let i = from; i < steps.length; i++) {
+        on(t);
+        if (flatOf(t) !== steps[i]) throw new Error(`${why}: parted ways ${i - from} steps on`);
+      }
+      expect(JSON.stringify(saveSession(t)), why).toBe(end);
+    }
+  }, 120_000);
 });
 
 describe('a day, a dawn and a last dawn put down and taken up again', () => {

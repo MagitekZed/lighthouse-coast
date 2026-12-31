@@ -263,6 +263,25 @@ function longGallery(): string {
     tower(9, 96, 44));
 }
 
+function oxbow(): string {
+  const house = (x: number, y: number, s: number): string => keyed(`M${r(x)} ${y}V${r(y - s)}H${r(x + s * 1.3)}V${y}Z`, PAPER, 1.4) + keyed(`M${r(x - s * 0.25)} ${r(y - s * 0.9)}L${r(x + s * 0.3)} ${r(y - s * 1.7)}H${r(x + s)}L${r(x + s * 1.55)} ${r(y - s * 0.9)}Z`, RED, 1.4);
+  return print(COLZA,
+    fill(row(6, (i) => (i % 2 ? cut(62, 3 + i * 3.4, -13 - 9 * wild(i), 0.4, 2) : cut(-3, 3 + i * 3.4, 13 + 8 * wild(i), 0.4, 2))), LAMP),
+    fill('M-1 26L7 24.6L18 26L44 25L61 26.4V73H-1Z'),
+    // In past the hill on one side, round the foot of it, and up to the quay on the other.
+    keyed('M-1 30L12 28.6L24 31.6H46L54 34.4L58.6 41L59.2 49L54.6 57L45 63L31 65.4L16 63.4L5.6 57.4L1 49.6L2.6 41.6L7.4 36.4L-1 35.6Z', PAPER, 1),
+    fill(cut(8.4, 36, -4.6, 5.6, 1.8) + cut(3, 46, 1.4, 8, 1.8) + cut(9, 56.6, 8.6, 4, 2) + cut(20, 61.4, 10, 1, 1.8) + cut(57.2, 41, 0.4, 7, 1.7) + cut(56.4, 51.4, -4.6, 5.4, 1.8) + cut(-2, 32.6, 9, -0.6, 1.5), TEAL),
+    house(44, 31.4, 4.6), house(51.6, 33.6, 5.4),
+    keyed('M7.6 47.6L8.8 39.6L12.4 31L18 24.4L25 20.4L33 19.8L40.6 23L46.6 29.6L50.4 38L52.2 47L47.4 51.8L39 54.6L29.6 55.4L19 54.2L11.8 51.2Z', TEAL, 2.6),
+    fill('M34 19.9L40.6 23L46.6 29.6L50.4 38L52.2 47L47.4 51.8L39 54.6L34 55L40 50L43 43L40.4 38L41 32L37 26Z'),
+    fill(cut(42.6, 28.6, 4, 7.6, 1.8) + cut(45, 37, 3.2, 8, 1.9) + cut(45.2, 44.4, -2.6, 7, 1.8), TEAL),
+    fill(cut(19.6, 26.6, -6.2, 8.6, 2) + cut(12, 38.6, -1.6, 9, 2) + cut(33.6, 24.6, 3, 7, 2) + cut(37.4, 40, 0.8, 8.4, 2.1) + cut(20, 46, 0.4, 6.4, 1.9), DEEP),
+    // Grass standing in the last of the light.
+    fill([[27, 27, 1], [20, 32.4, 1.1], [29.4, 35.4, 1.2], [14.6, 41.4, 1.1], [23.6, 43, 1.2], [32, 47.4, 1.1], [17.4, 50.4, 1]].map(([x = 0, y = 0, k = 0]) => cut(x, y, -2.6 * k, -3 * k, 1.5) + cut(x + 0.8, y, 0.2, -4 * k, 1.5) + cut(x + 1.6, y, 2.8 * k, -2.8 * k, 1.5)).join(''), COLZA),
+    keyed('M35.6 57.6L48.4 58L45.8 62H38.2Z', NIGHT, 0.6), keyed('M41.6 44.6L48.6 56.4L42.2 57Z', RED, 1.6), keyed('M39.8 47.6L40 56.8L35.4 56.4Z', HOT, 1.6),
+    fill('M-1 59L7 62L18 66.6L31 68.4L46 66L55.6 60.6L61 54V73H-1Z'), fill(row(4, (i) => cut(-2, 62.4 + i * 3.4, 9 + 6 * i, 4, 2.1) + cut(62, 58.6 + i * 4, -8 - 6 * i, 5, 2.1)), COLZA));
+}
+
 export const STAMPS: Readonly<Record<StampId, string>> = {
   'first-light': firstLight(),
   'two-clocks': twoClocks(),
@@ -274,4 +293,5 @@ export const STAMPS: Readonly<Record<StampId, string>> = {
   'shifting-bar': shiftingBar(),
   equinox: equinox(),
   'long-gallery': longGallery(),
+  oxbow: oxbow(),
 };

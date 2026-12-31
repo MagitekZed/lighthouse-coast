@@ -143,11 +143,12 @@ const face = (leg: Place, rules: Rules, ...more: HTMLElement[]): HTMLElement[] =
   ];
 };
 /** What is kept of a coast on the map once it is behind, or was passed by, or is only heard of. */
-function keepsake({ leg, state, line, lanterns }: Seen, calls: readonly StopId[]): HTMLElement[] {
+function keepsake({ leg, line, lanterns }: Seen, calls: readonly StopId[]): HTMLElement[] {
   return [
-    h('span', { class: 'view' }, legSketch(leg), ...(state === 'known' ? [counter(leg.water)] : [])),
+    h('span', { class: 'view' }, legSketch(leg), counter(leg.water)),
     h('span', { class: 'words' }, h('strong', {}, nameOf(leg)),
-      ...(line === undefined ? [h('span', { class: 'sr' }, `${WATER_NAME[leg.water]}.`)] : [h('span', { class: 'line' }, line)]),
+      h('span', { class: 'sr' }, `${WATER_NAME[leg.water]}.`),
+      ...(line === undefined ? [] : [h('span', { class: 'line' }, line)]),
       ...(lanterns === undefined ? [] : [h('span', { class: 'lanterns', role: 'img', 'aria-label': `${plural(lanterns, 'lantern')} lit` }, ...Array.from({ length: lanterns }, lantern))]),
       ...(leg.twist ? [h('span', { class: 'calls' }, icon(leg.twist), TWISTS[leg.twist].name)] : []),
       ...calls.map((stop) => h('span', { class: 'calls' }, icon(stop), STOPS[stop].name))),

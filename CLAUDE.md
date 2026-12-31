@@ -35,6 +35,7 @@ src/
     rules.ts          what a coast plays by: read by night, forecast, prices, fields, pay and bots
     world.ts          map -> land and depths  geometry.ts  polygons, line of sight
     light.ts          what is lit             ships.ts     how a ship sails, drifts, grounds
+    flat.ts           flat water: which lamp it lies by, how it moves, which bells it silences
     signals.ts        what a ship sees and hears now: one step for night, forecast and bots
     night.ts          one night               forecast.ts  the chart's verdict on tonight
     hours.ts          what changes part-way through a night, and when: the tide, lamps that go out
@@ -52,6 +53,7 @@ src/
     plan.ts           day: lanes, reach, spots       sailing.ts       night: wakes, courses, the hand
     beams.ts          what a lamp can see            field.ts         distance to shore, reef, ridge
     names.ts         where names are printed          shares.ts        where the forecast's percentages are
+    calm.ts          flat water as it is shown: by day where it lies tonight, and where it would by the lamp in hand; by night where the rule has it
     landing.ts       tracks to the shore, and where jetties start
     failing.ts       which lamps go out tonight, and where the clock that says so hangs beside each
     due.ts           where the Great Ship is printed by day      water.ts    the tide, the storm and the fog as they are drawn
@@ -109,8 +111,8 @@ spikes/               the original prototypes, kept for history; not built
   `until` asks for a building and makes way for the next when one stands, so several may follow each other.
 - A rule that can differ from coast to coast is a field of `Rules`, read from `session.rules`. Saves keep
   what led to it (the gifts), never the numbers.
-- A coast of the campaign may have rules of its own, in `rules` on its map: on The Long Gallery `chain` lets mirrors light mirrors, as a gift does on a run.
-  Its challenges keep them. Ask `session.rules.chain`, never which coast it is.
+- A coast of the campaign may have rules of its own, in `rules` on its map: on The Long Gallery `chain` lets mirrors light mirrors, as a gift does on a run,
+  and on The Oxbow `flat` puts flat water on the chart. Their challenges keep them. Ask `session.rules`, never which coast it is.
 - A gift only sets fields of `Rules` (and prices): the night, forecast, chart and bots then follow by
   themselves. It must change where one builds or what one does, whatever it does by itself must show in
   the forecast, and it may leave no ship that nothing could have saved. Those that would spoil each other
@@ -141,13 +143,29 @@ spikes/               the original prototypes, kept for history; not built
   never share a save or a cached picture with the campaign.
 - A challenge (`challengeOf`) follows from the campaign coast and a seed alone, and shoals and arrivals from that same seed. Only seeds in
   `maps/deals.ts` are played, and a seed is only fair for the rules it was tried under. **Make the list again** when any of these change: `deal.ts` or
-  `DEAL`, a campaign map (its banks too, where it has bells), a price, pay, a lens or mirror, or how ships sail. For each coast run `npm run solve deals <coast> 1 56 1`, run the fair
+  `DEAL`, a campaign map (its banks too, where it has bells), a price, pay, a lens or mirror, how ships sail, or (for The Oxbow) `flat.ts`, `FLAT` or the old lamps' `nights`. For each coast run `npm run solve deals <coast> 1 56 1`, run the fair
   ones again on another seed set, and list at least 24 that were fair both times, with the channels opening in every order
-  (on The Old Station that takes some 500 seeds, on The Long Gallery 100, at 2 to 5 minutes each): about an hour and a half with 12 processes. `tools/deals.test.ts`
+  (on The Old Station that takes some 500 seeds, on The Long Gallery 100, on The Oxbow 92, at 2 to 5 minutes each): about an hour and a half with 12 processes. `tools/deals.test.ts`
   only catches deals that are unsound, not unfair.
 - A challenge has an id of its own (`two-clocks-challenge`), which is in neither `CAMPAIGN` nor `mapById`. Ask `coastOf(map)` which coast a
   chart is of. Like a run it is saved step for step in a slot of its own, and it never touches the campaign's marks, unlocks or letters.
 - `long-watch` is the id of Watch Island, the endless coast. The Long Watch is the run.
+- **Flat water** (`Rules.flat`, `flat.ts`) is on The Oxbow and nowhere else, neither on a run nor on Watch Island. There is one piece of it, and tonight it lies on the open
+  water nearest to the lamp that has burned the most nights running (`companyOf`, `berthOf`; `Building.nights`, counted at dawn). By night a light in the hand draws it, and it goes
+  after a ship the hand has shown her course. A lamp left dark for a night (`setDark`) starts its count again. Where it is now is `night.flat`, which is saved; `night.berth`, where it
+  belongs, follows from the lamps and is not.
+- What it does to a ship is said only in `tell` (nothing reaches her) and `sail` (no tide, and one aground stays as she is). With `flat: 'none'` nothing may differ, to the last bit:
+  after a change here, `npm run solve run` and `npm run solve long-watch` must print just what they did before. Its forecast needs four times the usual arrivals.
+- It takes the light off the mask itself (`LID_FRAG`), so a print has only to draw calm water where `calmAt` says: hard-edged for `uFlat`, soft-edged for `uBerth`, where it might lie
+  instead (the lamp card calls that the soft-edged patch). By day it must not look like the shallows, and a bank under it must still show. By night it has an ink of its own, or on a dark chart it would pass for land. Both go into the water itself, under the
+  names. `Marks.boats` is what fetches a ship it keeps aground.
+- The tests of the rule are written on `maps/calder.ts`, a small chart that is no coast of the game: only tests and `dev/` may import it. The bots weigh flat water's company once the day's
+  building is done (`keepCompany`, `planner.ts`), for tonight and for the nights to come.
+- **The Oxbow is tuned to flat water.** Move a rock or a shore there, and it may do harm where it did none, or none at all. The `nights` of the three old lamps are the order it goes to them:
+  above the pool, on the far side, on the hill. No place may be good all week, and each night's best goes by what was built; over rocks it can do more good than none. In fog the lamps above
+  the pool and on the far side hardly reach a ship, so leaving them dark is nearly free. With the rule or without, any two new lamps should leave about 2 ships in trouble on the third night
+  and on the fourth. The gale must still press a keeper with three new lamps and a hundred oil: what was left dark the night before settles where flat water lies in it, and that is worth
+  2 ships, while putting a lamp out on the last night itself helps only where it still lies in the pool. `maps.test.ts` holds a few of each.
 - World space is 1600 x 1000, y down. Buildings snap to 40u cells; everything else is continuous.
 - `Building.cell` is where the foot stands; `x, y` is where it works from. A lamp's lantern is one cell
   up: use `cellsOf` and `worksAt` (`world.ts`), and never write the offset again.
@@ -155,7 +173,7 @@ spikes/               the original prototypes, kept for history; not built
   one shape.
 - Bells lie only in shallow water: `World.shallows`, worked out by `shoalness` (`world.ts`), which the picture asks too (`Field.shoal`). It is
   shallow within `SHELF` of a shore, or a map's own `shelf`, and on its `banks` (circles; those that overlap are one bank). Rock makes nothing shallow.
-  With `shelf: 0` (The Long Gallery) only the banks are shallow. The shaders get a map's shelf as `uShelf`: never write `SHELF` into one.
+  With `shelf: 0` (The Long Gallery, The Oxbow) only the banks are shallow. The shaders get a map's shelf as `uShelf`: never write `SHELF` into one.
   A pointer near the edge of a bank is helped to the shallow square beside its own by `mooringAt`, and one just off dry land to the square that will do by
   `footingAt` (`build.ts`). Only the controller asks them.
 - **Placing a bank.** A cell counts by its centre, so a bank needs one inside it, in open water. Keep it off the land. Draw it with circles some
@@ -165,7 +183,7 @@ spikes/               the original prototypes, kept for history; not built
   (`tools/bells.ts`), and `npm run solve <coast>` says the same of the campaign's nights. The builders should lay about 1.5 on average
   (`npm run solve run` says how many with and without the two gifts that lean on bells),
   and the coasts of a leg must stay as hard as each other.
-- A bank or shelf that changes on Haar, The Old Station, The Shifting Bar, The Equinox or The Long Gallery changes what their challenges can be kept with: make
+- A bank or shelf that changes on Haar, The Old Station, The Shifting Bar, The Equinox, The Long Gallery or The Oxbow changes what their challenges can be kept with: make
   those deals again. The other campaign coasts have no bells, so there it touches only the run.
 - A test that needs a bell in a certain place sets `shelf: 2000`, as `coast()` in `testkit.ts` does, and does not count on a bank.
 - Keep to about 10 lamps and 18 ships.
@@ -174,7 +192,8 @@ spikes/               the original prototypes, kept for history; not built
 - A theme owns its GPU resources and gives them all back in `destroy()`: use `discardMesh`, and
   never render a container of its own as a root if it holds text or sprites.
 - Labels in a map say roughly where a name belongs; `render/names.ts` finds it a clear place. A name
-  moves only when something is built, or rises, on it.
+  moves only when something is built, or rises, on it. A name for water whose place on the map is within 28 units of a
+  shore (`CLOSE`) is printed ashore beside it where there is room: ships strike on rocks close in, and their marks would cover it. The town's (`townOf`) stays within reach of the harbour, smaller if need be.
 - A symbol that must be seen on a phone is placed with `pen.stand`, not `pen.at`.
 - Slow machines: `src/render/quality.ts`. Try it with `lc.renderer.quality.hold(0..4)` in the harness.
 - In a theme's `panel.css`, `.lc-ui` already means "while this theme is worn". Avoid shorthands

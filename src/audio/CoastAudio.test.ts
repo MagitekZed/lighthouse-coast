@@ -5,6 +5,7 @@ import { hold, lash, lightLamps, newSession, place, release, step, type Session 
 import { at, calm, coast, until } from '../game/testkit';
 import { CAMPAIGN } from '../game/maps';
 import { lastLight } from '../game/hours';
+import { CALDER } from '../game/maps/calder';
 import { DT, LAST } from '../game/tuning';
 import type { LastId, SimEvent } from '../game/types';
 import { Bed } from './Bed';
@@ -278,6 +279,34 @@ describe('CoastAudio with a counted context', () => {
       return new Set(rung.mock.calls.map(([key]) => key).filter((key) => key.startsWith('lamp '))).size;
     };
     expect([played(null), played(0), played(2)]).toEqual([3, 3, 1]);
+  });
+
+  it('hears bells ring to themselves where there is flat water, until it hushes them', () => {
+    const { fake, audio } = open();
+    const s = newSession(CALDER);
+    lightLamps(s);
+    until(s, 'night');
+    // Nothing else is to sound: no ship, no note of a lamp finding one.
+    const strokes = (flat: { x: number; y: number; r: number }): number => {
+      let n = 0;
+      Object.assign(s.night!, { ships: [], flat });
+      for (let i = 0; i < 24 * 30; i++) {
+        fake.advance(1 / 30);
+        const before = fake.started();
+        (audio as unknown as { swing: (g: unknown, n: unknown, now: number) => void }).swing((audio as unknown as { graph: unknown }).graph, s.night, fake.ctx.currentTime);
+        if (fake.started() > before) n++;
+      }
+      return n;
+    };
+    const bell = s.buildings.find((b) => b.kind === 'buoy')!;
+    expect(strokes({ x: 400, y: 400, r: 120 })).toBeGreaterThanOrEqual(5);
+    expect(strokes({ x: bell.x + 200, y: bell.y, r: 120 })).toBe(0);
+    s.night!.ships = [];
+    hold(s, s.night!.flat!);
+    listen(fake, audio, s, 4, view, false);
+    release(s);
+    listen(fake, audio, s, 20, { ...view, paused: true }, false);
+    expect(fake.endless()).toBe(fake.connected());
   });
 
   it('begins no new phrase while paused', () => {

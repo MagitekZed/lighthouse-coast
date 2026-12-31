@@ -17,11 +17,12 @@
 import { PixiRenderer } from '../src/render/PixiRenderer';
 import type { View } from '../src/app/view';
 import { COLS, DAWN_TIME, DT, DUSK_TIME, FOUNDER, ROWS } from '../src/game/tuning';
-import { hold, lash, lightLamps, newSession, place, quoteAt, rehearse, release, setCounter, setFacing, setLens, step, type Session } from '../src/game/session';
+import { hold, lash, lightLamps, newSession, place, quoteAt, rehearse, release, setDark, setCounter, setFacing, setLens, step, type Session } from '../src/game/session';
 import type { GiftId } from '../src/game/gifts';
 import { pickLamp } from '../src/game/night';
 import { CAMPAIGN, LONG_WATCH } from '../src/game/maps/index';
 import { asLast, drawLeg, planOf, RUN_LEGS, runCoast, withDerelict } from '../src/game/maps/run';
+import { CALDER } from '../src/game/maps/calder';
 import { rng } from '../src/game/rng';
 import { LAST_IDS, TWIST_IDS } from '../src/game/twists';
 import type { BuildKind, Flip, LastId, LensKind, MapDef, Ship, TwistId, Vec2, WaterId, Weather } from '../src/game/types';
@@ -243,9 +244,14 @@ const states: Record<string, () => void> = {
   'uncharted-held': () => { morning('two-clocks', 3, [21, 8, 1.2], [21, 11, 1.2 + Math.PI]); },
   'uncharted-dusk': () => { states['uncharted']!(); frame(); lightLamps(s); run(1.2); },
   first: () => { fresh(false, 0, CAMPAIGN[0]!); run(DUSK_TIME + 14); },
+  // Flat water: a beam passing over it, and led by a light in the hand; then by day, with the lamp it lies by selected, and that lamp left dark.
+  flat: () => { fresh(false, 0, CALDER); toNight(15.9); },
+  flatled: () => { fresh(false, 0, CALDER); toNight(12); point({ x: 560, y: 470 }, 3); },
+  flatday: () => { fresh(false, 0, CALDER); view.selected = 1; },
+  flatdark: () => { fresh(false, 0, CALDER); view.selected = 1; setDark(s, 1, true); },
 };
 
-for (const map of [...CAMPAIGN, LONG_WATCH]) {
+for (const map of [...CAMPAIGN, LONG_WATCH, CALDER]) {
   states[map.id] = () => fresh(false, Math.max(0, Math.min(2, map.nights.length - 1)), { ...map, opensAtNight: false });
 }
 

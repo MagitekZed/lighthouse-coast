@@ -8,6 +8,7 @@ type Pictures = Readonly<Record<string, string>>;
 const STAMPS = import.meta.glob<Pictures>('./*/stamps.ts', { eager: true, import: 'STAMPS' });
 const LEAVES = import.meta.glob<Pictures>('./*/leaves.ts', { eager: true, import: 'LEAVES' });
 const SCENES = import.meta.glob<Pictures>('./*/scenes.ts', { eager: true, import: 'SCENES' });
+const SHADERS = import.meta.glob<string>('./*/glsl.ts', { eager: true, query: '?raw', import: 'default' });
 
 const kept = (n: number): Progress => ({
   marks: Object.fromEntries(CAMPAIGN.slice(0, n).map((m) => [m.id, { kept: true, allHome: false, clockwork: false, steadyHand: false }])),
@@ -48,6 +49,10 @@ describe('prints', () => {
     // Several are on the page at once, so what one refers to must not be found in another.
     const ids = all.flatMap((art) => [...art.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
     expect(new Set(ids).size).toBe(ids.length);
+  });
+  // Both lie under the names on the chart, so a print cuts them into the water itself, and nothing else would notice one that does not.
+  it.each(PRINTS.map((p) => p.id))('draws flat water in %s, and the place where it might lie instead', (id) => {
+    for (const where of ['uFlat', 'uBerth']) expect(SHADERS[`./${id}/glsl.ts`]).toContain(`calmAt(w, ${where})`);
   });
   it('says how to earn whatever is not free', () => {
     for (const p of PRINTS) expect(p.earned(kept(0)) || p.earn.length > 0).toBe(true);

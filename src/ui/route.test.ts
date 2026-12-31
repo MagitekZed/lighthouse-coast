@@ -176,6 +176,22 @@ describe('the map of the way', () => {
     expect(said).toEqual(run.ways.slice(1).flatMap((row, k) => row.map((p) => `Coast ${k + 2}: ${p.water} water, not yet known`)));
   });
 
+  it('shows the water of every coast on its card, sailed, passed by or only heard of, and says it too', () => {
+    const run = newRun(3);
+    onward(run);
+    keep(run);
+    onward(run);
+    lose(run);
+    const cards = within(way(run, null).el, (x) => x.classList.contains('small'));
+    expect(cards.length).toBe(run.ways.flat().length);
+    for (const card of cards) {
+      const [seal, ...more] = within(card as unknown as Element, (x) => x.classList.contains('counter'));
+      expect(more).toEqual([]);
+      const water = seal!.getAttribute('data-water');
+      expect(card.outerHTML.toLowerCase()).toContain(`${water} water.`);
+    }
+  });
+
   it('shows every coast and every stop once the Old Pilot has marked it', () => {
     const run = calling(6, 'pilot');
     onward(run);

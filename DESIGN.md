@@ -73,7 +73,7 @@ north. The foot needs low ground, and track is priced to it; reach and shadow ar
 lantern, which may hang over water. It fills both squares, though track may pass behind it. It
 cannot stand where high ground would swallow the lantern, or at the very top of the chart.
 
-**A bell buoy needs shallow water**: within a square and a half of a shore (a single square on Yellow Fields, nothing at all on The Long Gallery), or on a sandbank. Rocks stand up out of
+**A bell buoy needs shallow water**: within a square and a half of a shore (a single square on Yellow Fields, nothing at all on The Long Gallery and The Oxbow), or on a sandbank. Rocks stand up out of
 deep water, so it is not enough to be near one. That is the point of the rule. A bell works best beside rocks and asks for no aim,
 no track and no oil, so while it could lie anywhere it was nearly always the better buy: bots that build laid
 2.4 on each coast of The Long Watch, and 1.0 mirrors. With shallows along the shores and nowhere else they laid about 1.0. The aim is about
@@ -123,6 +123,17 @@ which moves the danger to the other side of the lane.
     - **The first morning is the hard one.** Only a few squares near the first bend can strike the ledge there, so the notes point at the lamp's place first
       and then at each ledge, one making way for the next as it is built.
     - **On the last night fog** shortens what a mirror throws until one bend no longer reaches the other. Light has to come from the town's end as well.
+11. **The Oxbow**: a channel that runs nearly all the way round a hill, and a second one that comes in through a pool. Three old lamps burn here already,
+    and there is flat water.
+    - **Flat water** is one still patch that no light or bell reaches. A ship on it cannot be shown her course, but no tide takes her either. Where it covers
+      rocks it keeps ships off them; just short of rocks they come off it lost. One that runs aground on it is safe until boats fetch her, at half pay.
+    - **It lies by the lamp that has burned the most nights running**, so by day it is moved by leaving lamps dark. A night in the dark ends a lamp's count. The card
+      of each lamp says how long it has burned and shows on the chart where the water might lie instead. In fog two of the old lamps hardly reach a ship,
+      and leaving them dark then costs next to nothing.
+    - **By night it follows the hand**: it comes toward a light that is held, and for a while goes after a ship that was shown her course by one.
+    - **No place for it is good all week.** It opens in the pool, where no ship sails on the first night. Over the Milkmaids it soon does more good than none at all,
+      and later the best place depends on what was built. Which lamps stay dark on the fourth night also settles where it lies in the gale on the fifth.
+    - **The hill** hides either side of the channel from the other, so no plain lamp does for both.
 
 The last night of every coast changes something (a new lane, a stronger or shifted current), so
 the chart that held yesterday has to be looked at again.
@@ -141,8 +152,8 @@ guesses. Where ships take more than one channel the panel says how many take eac
 - **Only fair deals are played.** Bots that judge by eye have kept every one of them most times, and lost ships on it now and then; a bot that sees the
   forecast nearly always keeps it, and at least every other time loses nobody.
 - **What won last time seldom wins again.** Stood night for night through another deal, an answer that lost nobody again loses nobody 1 to 13 times in
-  100 on eight of the coasts, and 36 to 38 on First Light and The Blind Side, which have one channel each. On the campaign's own
-  nights it is 55 to 97, and the coast is always kept. `npm run solve alike` measures it.
+  100 on nine of the coasts, and 36 to 38 on First Light and The Blind Side, which have one channel each. On the campaign's own
+  nights it is 55 to 97, and the coast is nearly always kept. `npm run solve alike` measures it.
 - **Two badges for each coast**: *By Eye* for keeping it, and *True Eye* for keeping it with no ship lost and no night begun twice. Beginning a day again
   before the lamps are lit costs nothing. A challenge is saved as it stands, mid-night too, so closing the game is neither a second try nor a lost badge.
 - **It lies under its coast** in the chart index, as a dark strip below the sheet with its two badges and how far it has come. A coast not kept yet shows
@@ -203,7 +214,7 @@ drawn from its seed before it sets out, so nothing can be drawn again.
   | The Shifting Bar | 2, 3, 4 |
   | The Equinox | 3, 4 |
 
-  The Long Gallery is not among them yet.
+  The Long Gallery and The Oxbow are not among them yet.
 
   A coast has nights, tides and lanes of its own for each leg. All that may stand on one leg see as many ships, of the
   same kinds, and in the same water are about as hard. What makes one harder and richer than another is its water.

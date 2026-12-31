@@ -11,6 +11,9 @@ const SEA: Readonly<Record<Sky, { level: number; tone: number; foam: number }>> 
   storm: { level: 0.5, tone: 980, foam: 0.12 },
 };
 
+/** What is left of the sea over flat water. */
+const HUSH = 0.45;
+
 export class Bed {
   private readonly fade: Record<'level' | 'tone' | 'foam', Fader>;
 
@@ -57,10 +60,11 @@ export class Bed {
     };
   }
 
-  set(weather: Sky, night: boolean, now: number): void {
+  /** `hush`: the light in hand is on flat water, and the sea falls quiet with it. */
+  set(weather: Sky, night: boolean, now: number, hush = false): void {
     const sea = SEA[weather];
-    this.fade.level.to(sea.level * (night ? 1 : 0.75), now);
+    this.fade.level.to(sea.level * (hush ? HUSH : night ? 1 : 0.75), now);
     this.fade.tone.to(sea.tone, now);
-    this.fade.foam.to(sea.foam, now);
+    this.fade.foam.to(hush ? 0 : sea.foam, now);
   }
 }

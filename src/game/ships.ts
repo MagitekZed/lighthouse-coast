@@ -26,7 +26,7 @@ export function makeShip(w: World, id: number, kind: ShipKind, lane: number): Sh
   return {
     id, kind, lane, state: 'sailing', s: 0, offX: 0, offY: 0,
     x: p.x, y: p.y, heading: h, px: p.x, py: p.y, pHeading: h,
-    fix: ENTRY_FIX, lostFor: 0, lit: false, heard: false, called: false,
+    fix: ENTRY_FIX, lostFor: 0, flat: false, lit: false, heard: false, called: false,
     // No building has the id 0, and nothing was ever so long ago as to matter.
     faint: false, lamps: [0, 0], since: [99, 99], crossed: false,
     groundT: 0, refloatT: 0, scraped: false, returning: false, goneFor: 0,
@@ -74,6 +74,11 @@ export function sail(w: World, sea: Sea, ship: Ship, dt: number): void {
   const lane = w.lanes[ship.lane]!;
 
   if (ship.state === 'aground') {
+    // Nothing works on her there: she neither breaks up nor comes off.
+    if (ship.flat) {
+      ship.keptFor = (ship.keptFor ?? 0) + dt;
+      return;
+    }
     ship.groundT += dt;
     ship.refloatT = ship.lit && !ship.faint ? ship.refloatT + dt : Math.max(0, ship.refloatT - REFLOAT_FADE * dt);
     if (ship.refloatT >= spec.refloat) {
@@ -96,8 +101,11 @@ export function sail(w: World, sea: Sea, ship: Ship, dt: number): void {
 
   let off = 0;
   if (hold > 0) {
-    ship.offX += sea.currentX * hold * dt;
-    ship.offY += sea.currentY * hold * dt;
+    // There is no tide on flat water.
+    if (!ship.flat) {
+      ship.offX += sea.currentX * hold * dt;
+      ship.offY += sea.currentY * hold * dt;
+    }
   } else {
     off = Math.sqrt(ship.offX * ship.offX + ship.offY * ship.offY);
     const back = Math.min(off, RECOVER * (ship.returning ? 1.6 : 1) * dt);

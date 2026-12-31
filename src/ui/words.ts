@@ -17,6 +17,7 @@ import { seaOf } from '../game/hours';
 import type { Sea } from '../game/ships';
 import { LASTS, TWISTS } from '../game/twists';
 import { FIX_TIME, LAST, RUN, STOP, TAU } from '../game/tuning';
+import { companyOf, elsewhere } from '../game/flat';
 import { RUN_LEGS, type Leg } from '../game/maps/run';
 
 export const BUILD_ORDER: readonly BuildKind[] = ['lamp', 'mirror', 'buoy', 'field'];
@@ -158,6 +159,29 @@ export function pairText(b: Building, all: readonly Building[], rules: Rules, fa
 
 export const lampText = (b: Building, all: readonly Building[], rules: Rules): string =>
   `Turns once every 8 seconds. Burns ${burnOf(all, b, rules) || 'no'} oil${feeders(all, b, rules).length > 0 ? '' : ' a night'}.`;
+/** A lamp has no count at all until it has stood for a night, which is not the same as having been left dark for one. */
+const burnedText = ({ nights }: Pick<Building, 'nights'>): string => (nights === undefined ? 'It has not burned for a night yet.' : nights === 0 ? 'It did not burn last night.' : `It has burned ${nights === 1 ? 'one night' : `${nights} nights running`}.`);
+/** What flat water has to do with this lamp, and what the second patch of it on the chart means while its card is open. Nothing where there is none. */
+export function flatText(s: Pick<Session, 'world' | 'buildings' | 'rules'>, b: Building): string {
+  if (s.rules.flat === 'none' || b.kind !== 'lamp') return '';
+  const by = companyOf(s.buildings, s.rules.flat);
+  const other = elsewhere(s.world, s.buildings, b, s.rules.flat);
+  const patch = other && {
+    dark: 'Leave this one dark, and the water goes to the soft-edged patch on the chart.',
+    lit: 'Lit, it draws the water to the soft-edged patch on the chart.',
+    longest: 'By this one it would lie at the soft-edged patch on the chart.',
+  }[other.when];
+  const said = !b.dark ? burnedText(b) : b.nights ? 'Left dark tonight, so its count begins again.' : 'Left dark tonight.';
+  const lies = !by ? '' : by.id === b.id ? 'Flat water lies by it tonight.' : by.nights ? `Flat water lies by the lamp that has burned longest, ${plural(by.nights, 'night')}.` : 'Flat water lies by the oldest lamp that burns.';
+  return [said, lies, patch].filter(Boolean).join(' ');
+}
+/** The same in a line. */
+export function flatBrief(all: readonly Building[], b: Building, rules: Pick<Rules, 'flat'>): string | null {
+  if (rules.flat === 'none' || b.kind !== 'lamp') return null;
+  if (b.dark) return 'Left dark tonight.';
+  if (!b.fuelled) return null;
+  return companyOf(all, rules.flat)?.id === b.id ? `Flat water lies by it. ${burnedText(b)}` : burnedText(b);
+}
 /** Why a lamp burns nothing, or how it might. Null where fields feed no lamps. */
 export function fieldText(b: Building, all: readonly Building[], rules: Rules): string | null {
   if (!rules.fieldLights || b.kind !== 'lamp') return null;

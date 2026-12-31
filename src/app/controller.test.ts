@@ -19,7 +19,7 @@ import { letterFor, pageFor, PAPERS } from './story';
 import { aheadOf, answerStop, chooseCoast, choicesOf, crewOf, leaveCoast, legOf, newRun, saveRun, stepRun, type Run } from '../game/run';
 import { rng } from '../game/rng';
 import { STOP_IDS, type ChoiceId, type StopId } from '../game/stops';
-import { partIndex, type IAudio, type IRenderer, type IUi } from './view';
+import { isOpen, partIndex, type IAudio, type IRenderer, type IUi } from './view';
 import { waitingPrints } from '../ui/prints';
 
 const disk = new Map<string, string>();
@@ -1309,6 +1309,54 @@ describe('a run in the controller', () => {
       expect(waiting()).toEqual([]);
     });
 
+    it('has the eleventh coast open for whoever finished ten, and the Sea Chart still theirs, seen or not', () => {
+      const oxbow = CAMPAIGN.findIndex((m) => m.id === 'oxbow');
+      const ten = CAMPAIGN.slice(0, oxbow);
+      const marks = Object.fromEntries(ten.map((m) => [m.id, { kept: true, allHome: true, clockwork: false, steadyHand: false }]));
+      const challenges = { [first.id]: { kept: true, clean: false } };
+      const told = PAPERS.filter((p) => p.coast !== 'oxbow').map((p) => p.id);
+      for (const printsSeen of [[], ['chart']]) {
+        // As it was written down when the tenth was kept: that was the last, and opened no other.
+        disk.set('lighthouse-coast:4', JSON.stringify({ progress: { marks, challenges, unlocked: 9, prints: ['chart'], printsSeen, told }, settings: { print: 'chart' } }));
+        const c = visit();
+        expect(c.view.settings.print).toBe('chart');
+        expect(waitingPrints(load(openSlots().file).progress).map((p) => p.id)).toEqual(printsSeen.length > 0 ? [] : ['chart']);
+        expect(CAMPAIGN.map((_, i) => isOpen(load(openSlots().file).progress, i))).toEqual(CAMPAIGN.map((_, i) => i <= oxbow));
+        c.actions.playMap(CAMPAIGN[oxbow]!);
+        expect([c.view.reading, c.current.map.id]).toEqual([letterFor('oxbow'), 'oxbow']);
+        putAway(c);
+        expect(progress()).toMatchObject({ marks, challenges, prints: ['chart'], told: [...told, letterFor('oxbow')!.id] });
+      }
+    });
+
+    it('takes nothing from somebody part-way, for whom the Sea Chart comes with the last coast there is', () => {
+      const seven = CAMPAIGN.slice(0, 7);
+      const marks = Object.fromEntries(seven.map((m) => [m.id, { kept: true, allHome: false, clockwork: true, steadyHand: false }]));
+      disk.set('lighthouse-coast:4', JSON.stringify({ progress: { marks, unlocked: 7, told: PAPERS.slice(0, 14).map((p) => p.id) } }));
+      const c = visit();
+      c.actions.playMap(CAMPAIGN[7]!);
+      putAway(c);
+      c.current.lives = 50;
+      c.actions.lightLamps();
+      c.advance(400);
+      c.actions.beginDay();
+      c.advance(0.02);
+      const { underway, resume, unlocked } = progress();
+      expect([underway, resume.night, unlocked]).toEqual([{ [CAMPAIGN[7]!.id]: 2 }, 2, 7]);
+      const again = visit();
+      again.actions.resume();
+      expect([again.current.map.id, again.current.nightIndex]).toEqual([CAMPAIGN[7]!.id, 1]);
+      expect(CAMPAIGN.map((_, i) => isOpen(load(openSlots().file).progress, i))).toEqual(CAMPAIGN.map((_, i) => i <= 7));
+      // From there to the end: ten coasts are not all of them any more.
+      for (const map of CAMPAIGN.slice(7)) {
+        expect(waitingPrints(load(openSlots().file).progress)).toEqual([]);
+        again.actions.playMap(map);
+        while (again.view.reading) putAway(again);
+        win(again);
+      }
+      expect(waitingPrints(load(openSlots().file).progress).map((p) => p.id)).toEqual(['chart']);
+    });
+
     it('puts a letter away with Enter or Escape, but not with a key held down', () => {
       const c = visit();
       c.actions.playMap(first);
@@ -1616,5 +1664,30 @@ describe('a run in the controller', () => {
       setOut(d);
       expect(run(d).stage).toBe('coast');
     }
+  });
+});
+
+describe('a coast with flat water', () => {
+  const oxbow = CAMPAIGN.find((m) => m.rules?.flat === 'company')!;
+  const open = (): Controller => {
+    const c = visit();
+    c.actions.playMap(oxbow);
+    if (c.view.reading) { wait(c); c.actions.putAway(); }
+    return c;
+  };
+
+  it('is gone on with where it was left, with a lamp left dark from its card until dusk', () => {
+    disk.set('lighthouse-coast:4', JSON.stringify({ progress: { unlocked: CAMPAIGN.indexOf(oxbow) } }));
+    const c = open();
+    c.actions.lightLamps();
+    for (let i = 0; i < 400 && c.current.phase !== 'dawn'; i++) c.advance(1);
+    c.actions.beginDay();
+    const { id } = c.current.buildings[0]!;
+    c.actions.setDark(id, true);
+    c.advance(0.02);
+    const again = open().current;
+    expect(again).toMatchObject({ map: oxbow, nightIndex: 1 });
+    expect(again.buildings).toEqual(c.current.buildings);
+    expect(again.buildings[0]).toMatchObject({ id, dark: true, fuelled: false, nights: oxbow.preset![0]!.nights! + 1 });
   });
 });

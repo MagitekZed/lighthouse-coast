@@ -59,6 +59,12 @@ const SMALL = 0.5;
 /** On a small chart: the names that go first, and how far any may be moved before it says something untrue. */
 const MINOR = 20;
 const STRAY = { minor: 100, great: 170 } as const;
+/** Rocks this near a shore, by where the map has their name, may be named ashore beside them, as on any chart. */
+const CLOSE = 28;
+/** What it costs such a name to be printed afloat all the same, in world units of moving away instead: there the ships that strike are marked on top of it. */
+const AFLOAT = 160;
+/** The town is the place on land named nearest to the harbour, if that is within the first of these. Its name is printed no further off than the second, or the third where there is no room for it. */
+const TOWN = { within: 180, near: 100, far: 170 } as const;
 /** World units kept clear on a small chart round a place where ships will strike: its cross, and the figure beside it. */
 const STRIKE = 96;
 
@@ -79,12 +85,20 @@ type Bar = readonly [a: Vec2, b: Vec2, r: number];
 /** What has been put on the chart since it was printed. */
 interface Works { readonly boxes: readonly (readonly [x0: number, y0: number, x1: number, y1: number])[]; readonly bars: readonly Bar[]; readonly discs: readonly Disc[] }
 
+/** The name of the town, where there is one. */
+export function townOf({ map, harbour }: World): MapLabel | null {
+  const far = (l: MapLabel): number => Math.hypot(l.x - harbour.x, l.y - harbour.y);
+  return map.labels.filter((l) => l.kind === 'land' && far(l) < TOWN.within).sort((a, b) => far(a) - far(b))[0] ?? null;
+}
+
 export class Names {
   private names: Name[] = [];
   private w!: World;
   private f!: Field;
   private lane!: Float32Array;
-  private town: readonly Disc[] = [];
+  private quay: readonly Disc[] = [];
+  /** The name of the town: whatever is built, it stays beside it. */
+  private town: MapLabel | null = null;
   private scale = 0;
   private edge = 18;
   private panels: readonly Panel[] = [];
@@ -110,11 +124,12 @@ export class Names {
       this.names = [];
       this.keepOff = null;
       this.lane = new Float32Array((WORLD_W / 8) * (WORLD_H / 8)).fill(-1);
+      this.town = townOf(w);
       const { angle, reach } = seaward(f, w.harbour.x, w.harbour.y);
       const at = (d: number, r: number): Disc => ({ x: w.harbour.x + Math.cos(angle) * d, y: w.harbour.y + Math.sin(angle) * d, r });
-      this.town = [at(reach - 30, 46), at(reach + 14, 42)];
+      this.quay = [at(reach - 30, 46), at(reach + 14, 42)];
     }
-    const bare: Works = { boxes: [], bars: [], discs: this.town };
+    const bare: Works = { boxes: [], bars: [], discs: this.quay };
     // Great names first: they have the fewest places to go. On a small chart all are cut to one size, so it goes by what they would have been.
     const rank = (l: MapLabel): number => (this.small ? l.size ?? 0 : this.cut.size(l, scale));
     for (const label of [...w.map.labels].sort((a, b) => rank(b) - rank(a))) {
@@ -153,15 +168,21 @@ export class Names {
     const angle = label.angle ?? 0;
     const full = this.cut.size(label, this.scale);
     const water = label.kind === 'water';
-    // A name for land stays on its own land.
-    const home = water ? null : this.w.land.find((p) => inPolygon(label.x, label.y, p)) ?? null;
+    // A name for land stays on its own land. One for water close in may use the shore it is close to.
+    const home = water ? this.shoreBy(label) : this.w.land.find((p) => inPolygon(label.x, label.y, p)) ?? null;
     const cut = (size: number): Name => ({ label, size, angle, x: label.x, y: label.y, hidden: false, ...this.cut.measure(label, size) });
     const minor = (label.size ?? 0) <= MINOR;
     const stray = !this.small ? SEARCH : minor ? STRAY.minor : STRAY.great;
-    const tries: [Name, Room, Polygon | null][] = [[cut(full), AMPLE, home], [cut(full * 0.86), AMPLE, home], [cut(full * 0.86), TIGHT, home]];
+    const sizes: [Name, Room, Polygon | null][] = [[cut(full), AMPLE, home], [cut(full * 0.86), AMPLE, home], [cut(full * 0.86), TIGHT, home]];
     // An island too small for its name has it printed on the water alongside, as on any chart.
-    if (home) tries.push([cut(full * 0.86), AMPLE, null], [cut(full * 0.86), TIGHT, null]);
-    for (const [n, room, on] of tries) {
+    if (home && !water) sizes.push([cut(full * 0.86), AMPLE, null], [cut(full * 0.86), TIGHT, null]);
+    const tries: (readonly [...(typeof sizes)[number], number])[] = sizes.map((x) => [...x, Infinity] as const);
+    // The name of the town would sooner be small than be read as the name of some other place.
+    if (label === this.town) {
+      if (!this.small) sizes.push([cut(full * 0.72), TIGHT, home]);
+      tries.unshift(...[TOWN.near, TOWN.far].flatMap((near) => sizes.map((x) => [...x, near] as const)));
+    }
+    for (const [n, room, on, near] of tries) {
       const box = boxOf(n);
       let best: Vec2 | null = null;
       let least = Infinity;
@@ -169,7 +190,8 @@ export class Names {
         if (far >= least || far > stray) break;
         const x = label.x + dx;
         const y = label.y + dy;
-        const cost = far + (this.panels.some((p) => meets(x, y, box, p)) ? HIDDEN_BY_DAY : 0);
+        if (near < Infinity && this.fromHarbour(x, y, box) > near) continue;
+        const cost = far + (this.panels.some((p) => meets(x, y, box, p)) ? HIDDEN_BY_DAY : 0) + (water && home && sample(this.f.land, x, y) > 0 ? AFLOAT : 0);
         if (cost >= least || !this.fits(n, x, y, works, room, on)) continue;
         least = cost;
         best = { x, y };
@@ -179,20 +201,32 @@ export class Names {
     return { ...cut(full), hidden: true };
   }
 
+  /** The land a name for water may be printed on: none, unless its place is close under it. */
+  private shoreBy({ x, y }: Vec2): Polygon | null {
+    if (sample(this.f.land, x, y) >= CLOSE) return null;
+    const far = (p: Polygon): number => Math.min(...p.map((a, i) => segmentDistance(x, y, a, p[(i + 1) % p.length]!)));
+    return [...this.w.land].sort((a, b) => far(a) - far(b))[0] ?? null;
+  }
+
+  /** From the harbour to the nearest part of a name. */
+  private fromHarbour(x: number, y: number, { hw, hh }: { hw: number; hh: number }): number {
+    const { harbour } = this.w;
+    return Math.hypot(Math.max(0, Math.abs(harbour.x - x) - hw), Math.max(0, Math.abs(harbour.y - y) - hh));
+  }
+
   private fits(n: Name, x: number, y: number, works: Works, room: Room, home: Polygon | null): boolean {
     const box = boxOf(n);
     if (x - box.hw < this.edge || x + box.hw > WORLD_W - this.edge || y - box.hh < this.edge || y + box.hh > WORLD_H - this.edge) return false;
     if (this.panels.some((p) => p.always && meets(x, y, box, p))) return false;
-    if (home && !inPolygon(x, y, home)) return false;
     const { land, ridge, reef } = this.f;
     const ashore = sample(land, x, y) < 0;
-    // On the water a name for land must still be beside it; a name for water never comes ashore.
-    if (ashore ? !home && n.label.kind === 'land' : home !== null) return false;
-    if (ashore && n.label.kind === 'water') return false;
+    // On the water a name for land must still be beside it; a name for water comes ashore only where it is close in.
+    if (ashore ? !home || !inPolygon(x, y, home) : home !== null && n.label.kind === 'land') return false;
     // Two small names a line apart are read as one.
-    const [across, down] = this.small ? [n.size, n.size * 0.8] : [10, 6];
+    const line = [n.size, n.size * 0.8] as const;
     if (this.names.some((o) => {
       if (o.label === n.label || o.hidden) return false;
+      const [across, down] = this.small || n.label === this.town || o.label === this.town ? line : [10, 6];
       const b = boxOf(o);
       return Math.abs(o.x - x) < b.hw + box.hw + across && Math.abs(o.y - y) < b.hh + box.hh + down;
     })) return false;
@@ -240,7 +274,7 @@ export class Names {
       for (let i = 1; i < b.path.length; i++) bars.push([cellCentre(b.path[i - 1]!), cellCentre(b.path[i]!), 6]);
       return [b.x - side, b.y - up, b.x + side, cellCentre(b.cell).y + down] as const;
     });
-    return { boxes, bars, discs: [...this.town, ...strikes, ...(this.keepOff ? [this.keepOff] : [])] };
+    return { boxes, bars, discs: [...this.quay, ...strikes, ...(this.keepOff ? [this.keepOff] : [])] };
   }
 
   /** Distance to the nearest lane, whether or not ships use it yet; worked out where it is asked for. */

@@ -36,7 +36,7 @@ const MARKS: Marks = {
   turning: day.turning, pair: day.pair, horn: day.horn,
   brackets: day.brackets, handle: day.handle, refused: day.refused,
   track, jetty, field: colza, feed, glow, lighthouse, mirror, buoy, harbour,
-  clock, rain: night.rain, lashing, minding: night.minding, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship,
+  clock, rain: night.rain, lashing, minding: night.minding, lanes: night.lanes, wake: night.wake, course: night.course, drift: night.drift, ship: night.ship, boats: night.boats,
   hand: night.hand, wreck, effect: night.effect,
 };
 
@@ -196,7 +196,7 @@ export function linocutPrint(bench: Bench): Print {
       a.set([e.x, e.y, 40 + far * (1 - (1 - t) ** 2), 1 - t]);
       tint[0] = colour;
     }
-    const stuck = s.phase === 'night' && s.night?.ships.find((x) => x.state === 'aground');
+    const stuck = s.phase === 'night' && s.night?.ships.find((x) => x.state === 'aground' && !x.flat);
     if (stuck) {
       const t = (s.night!.t * 0.55) % 1;
       b.set([stuck.x, stuck.y, 46 + 120 * t, 1.1 * (1 - t)]);

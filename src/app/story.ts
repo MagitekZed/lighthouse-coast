@@ -2,7 +2,7 @@
 // it a page of the log that the last keeper left there. Nothing in the game waits on any of it.
 
 /** The coasts that have something to read: each has a stamp and a drawing in every print. */
-export type StampId = 'first-light' | 'two-clocks' | 'blind-side' | 'yellow-fields' | 'stepping-stones' | 'haar' | 'old-station' | 'shifting-bar' | 'equinox' | 'long-gallery';
+export type StampId = 'first-light' | 'two-clocks' | 'blind-side' | 'yellow-fields' | 'stepping-stones' | 'haar' | 'old-station' | 'shifting-bar' | 'equinox' | 'long-gallery' | 'oxbow';
 
 export interface Paper {
   /** What `Progress.told` keeps once it has been read. */
@@ -123,6 +123,17 @@ export const PAPERS: readonly Paper[] = [
     'If the flat water comes to a single lamp and stays by it, then it ought to be possible to take it somewhere, by lighting a lamp, waiting until it comes, and then lighting another further on. I tried it last night. It came in from the sea a little after one and followed me up as far as the first bend, and there it stopped, because the next lamp was round the corner and it couldn\'t have seen it any more than I could. So I put out the lamp behind it, climbed up to the ledge and stood a mirror there. It had gone round the corner before I had finished wedging the thing upright.',
     'An old man brought me down some soup and wanted to know who I was signalling to. I told him I was testing the mirrors, and he said that they seemed to be working.',
     'I am leaving them where they are, since they are too heavy for the boat and somebody may want them one day.'),
+
+  note('oxbow', '4 April',
+    'I closed the file on the last day of the month, as I had been told to, and then I opened another one and wrote "Stoves" on the front. Your page from Ulgarth is the first thing in it. I was glad to read about the old man and the soup.',
+    'The next town up is Ennersby. There is a big green hill in front of it, and the channel, which they call the Halter, goes nearly all the way round the hill before it gets to the quay. You can\'t see one side from the other, so a lamp will only ever do for half of it. There is another way in from the east as well, through a pool called the Byre, and they hope to have it open by your second night.',
+    'They have three lamps of their own there. When they heard from Ulgarth that ships were coming they lit the one above the pool the same evening, and then the other two, and they have kept all three burning ever since so that you would find them ready. They also mention that the pool has been unusually calm this past week, and they take it for a good sign. I haven\'t written back to say anything different.',
+    'The boatman at Ferrow has been in touch again too. The flat patch off the Kettle has gone, and he says I needn\'t trouble to answer his last letter.'),
+  page('oxbow', 'Ennersby', '2 October',
+    'Fair, with a cold wind from the east. They have three lamps of their own here, and I asked them to leave them dark until I was well past. They said that was no trouble, as they only light them when there is a ship expected.',
+    'I came round the Halter after dark with a lamp in the stern for the flat water to follow. I was looking behind me when I should have been looking in front, and I put the boat on one of the Milkmaids. The current runs hard on that side and it had begun to roll her over. I had got as far as taking my boots off when the flat water came up round us, and after that she sat as quietly as if she had been pulled up on a beach. I put my boots on again and had some supper.',
+    'I don\'t suppose it meant anything by it. It came to the lamp, as it always does. But I have spent most of the last two months trying to keep everybody else away from it, and last night I slept for six hours in the middle of it.',
+    'Two men rowed out for me in the morning. The boat only needs one plank, so I should be able to go on tomorrow. I have noticed that I look round now and then to make sure it is still there.'),
 ];
 
 const find = (id: string): Paper | null => PAPERS.find((p) => p.id === id) ?? null;

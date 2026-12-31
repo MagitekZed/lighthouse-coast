@@ -1,21 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import type { Bank, NightDef } from '../types';
+import type { Bank, MapDef, NightDef } from '../types';
 import { CAMPAIGN, LONG_WATCH, mapById } from './index';
 import { challengeOf } from '../deal';
 import { night, sail } from './draw';
+import { inFlat, liesAt } from '../flat';
 import { drawLeg, nightsOf, RUN_LEGS, runCoast, type RunCoast } from './run';
 import { inAny, inPolygon, lineOfSight, signedDistance } from '../geometry';
+import { CALDER } from './calder';
 import { quote, siteRefusal } from '../build';
 import { endlessNight } from '../endless';
 import { forecastNight, unchartedLanes } from '../forecast';
 import { rng } from '../rng';
 import { rulesFor } from '../gifts';
-import { newSession, place, reachedByLamp, refundFor, rehearse, type Session } from '../session';
+import { newSession, place, reachedByLamp, refundFor, rehearse, setDark, type Session } from '../session';
 import { building } from '../testkit';
 import { BUOY_RADIUS, CELL, COLS, FOG_RANGE, JETTY_COST, LENS, MIRROR, PILOT, TAU, WORLD_H, WORLD_W } from '../tuning';
 import { buildWorld, cellAt, cellCentre, cellIndex, hazardDistance, inBounds, LANE_STEP, worksAt } from '../world';
 
 const ALL = [...CAMPAIGN, LONG_WATCH];
+/** With the one that tests of flat water are written on. */
+const CHARTS = [...ALL, CALDER];
 /** The ways of a coast that sail the same lanes, in whatever order they open. */
 const byLanes = ({ ways }: RunCoast): RunCoast['ways'][] => {
   const of = (way: RunCoast['ways'][number]): string => [...way.lanes].sort().join();
@@ -54,10 +58,15 @@ const PANELS = [
 ] as const;
 
 describe('the set', () => {
-  it('has ten coasts and Watch Island, each findable by id', () => {
-    expect(CAMPAIGN).toHaveLength(10);
-    expect(new Set(ALL.map((m) => m.id)).size).toBe(11);
+  it('has eleven coasts and Watch Island, each findable by id', () => {
+    expect(CAMPAIGN).toHaveLength(11);
+    expect(new Set(ALL.map((m) => m.id)).size).toBe(12);
     for (const m of ALL) expect(mapById(m.id)).toBe(m);
+  });
+
+  it('has flat water on The Oxbow alone, and none on a run, where that coast is never met', () => {
+    expect(ALL.filter((m) => rulesFor(m, [], 0).flat !== 'none').map((m) => m.id)).toEqual(['oxbow']);
+    for (const { map } of RUNS) expect([rulesFor(map, [], 0).flat, map.run!.from === 'oxbow']).toEqual(['none', false]);
   });
 
   it('never takes a tool away, and only the last map is endless', () => {
@@ -65,11 +74,11 @@ describe('the set', () => {
       for (const u of ALL[i - 1]!.unlocks) expect(ALL[i]!.unlocks).toContain(u);
     }
     expect(ALL.filter((m) => m.endless)).toEqual([LONG_WATCH]);
-    expect(CAMPAIGN.map((m) => m.nights.length)).toEqual([3, 3, 4, 5, 5, 5, 5, 6, 6, 5]);
+    expect(CAMPAIGN.map((m) => m.nights.length)).toEqual([3, 3, 4, 5, 5, 5, 5, 6, 6, 5, 5]);
   });
 });
 
-describe.each([...ALL.map((map) => ({ name: map.name, map, seas: map.nights })), ...RUNS])('$name', ({ map, seas }) => {
+describe.each([...CHARTS.map((map) => ({ name: map.name, map, seas: map.nights })), ...RUNS])('$name', ({ map, seas }) => {
   const w = buildWorld(map);
   const land = w.ground.flatMap((g, k) => (g === 'land' ? [{ col: k % 40, row: Math.floor(k / 40) }] : []));
 
@@ -348,6 +357,101 @@ describe('The Long Gallery', () => {
   });
 });
 
+describe('The Oxbow', () => {
+  const map = mapById('oxbow')!;
+  /** The same coast with the rule off. */
+  const plain: MapDef = { ...map, rules: { ...map.rules, flat: 'none' } };
+  const w = buildWorld(map);
+  const [hill, pool, far] = newSession(map).buildings;
+  const old = [hill!, pool!, far!];
+  const lies = (dark: readonly number[]) => liesAt(w, old.map((b) => ({ ...b, dark: dark.includes(b.id) })), 'company')!;
+  const crossed = (dark: readonly number[]): string[] => {
+    const flat = lies(dark);
+    return w.lanes.filter((l) => l.points.some((p) => inFlat(flat, p))).map((l) => l.name);
+  };
+  const covers = (dark: readonly number[], rocks: readonly number[]): boolean => {
+    const flat = lies(dark);
+    return rocks.every((i) => inFlat(flat, map.reefs[i]!));
+  };
+  /** What is left in trouble on a night, on charted water or not, with these plain lamps besides the old ones and every lamp that burns aimed as well as may be. */
+  const left = (chart: MapDef, night: number, lamps: readonly (readonly [number, number])[], dark: readonly number[] = []): number => {
+    const s = newSession({ ...chart, startOil: 900, rules: { ...chart.rules, uncharted: 'none' } });
+    s.nightIndex = night;
+    s.def = chart.nights[night]!;
+    for (const [col, row] of lamps) expect(place(s, 'lamp', { col, row }, 0)).not.toBeNull();
+    s.buildings.forEach((b, i) => { b.nights = chart.preset![i] ? (chart.preset![i].nights ?? 0) + night : 0; });
+    for (const id of dark) setDark(s, id, true);
+    const trouble = (): number => forecastNight(s.world, s.buildings, s.def, s.rules, 4).trouble;
+    let best = trouble();
+    for (let pass = 0; pass < 2; pass++) for (const b of s.buildings) for (let k = 0; k < 12 && !b.dark && best > 0.05; k++) {
+      const was = b.facing;
+      b.facing = (k * TAU) / 12;
+      const now = trouble();
+      if (now < best - 1e-6) best = now;
+      else b.facing = was;
+    }
+    return best;
+  };
+
+  it('opens with flat water in the pool, where the first notes point and no ship sails yet', () => {
+    expect(crossed([])).toEqual(['The Back Water']);
+    expect(map.nights.map((n) => n.ships.some((c) => map.lanes[c.lane]!.name === 'The Back Water'))).toEqual([false, true, true, true, true]);
+    const told = map.hints.filter((h) => h.night === 0 && h.at && /flat/.test(h.text));
+    expect(told).toHaveLength(2);
+    for (const h of told) expect(inFlat(lies([]), h.at!)).toBe(true);
+  });
+
+  it('sends it over the Milkmaids when the lamp above the pool is left dark, and over the first Goads when the one on the far side is too', () => {
+    expect(crossed([pool!.id])).toEqual(['The Halter']);
+    expect(covers([pool!.id], [5, 6, 7])).toBe(true);
+    expect(crossed([pool!.id, far!.id])).toEqual(['The Halter']);
+    expect(covers([pool!.id, far!.id], [8, 9])).toBe(true);
+    // Those two have burned longer than the lamp on the hill, so putting that out alone moves nothing.
+    expect(lies([hill!.id])).toEqual(lies([]));
+  });
+
+  it('gives a reason to move it on the second night, for nothing: over the Milkmaids it does more good than none at all', () => {
+    const there = left(map, 1, [[22, 10]], [pool!.id]);
+    expect(there).toBeLessThan(left(map, 1, [[22, 10]]) - 1);
+    expect(there).toBeLessThan(left(plain, 1, [[22, 10]]) - 1);
+  }, 60_000);
+
+  it('has another best place for it on the fourth night, and which one goes by what was built', () => {
+    const both = [pool!.id, far!.id];
+    const south = [[20, 10], [12, 16], [30, 20]] as const;
+    expect(left(map, 3, south, both)).toBeLessThan(left(map, 3, south) - 1);
+    const north = [[18, 10], [12, 10], [29, 14]] as const;
+    expect(left(map, 3, north, [pool!.id])).toBeLessThan(left(map, 3, north, both));
+  }, 60_000);
+
+  it('cannot be settled by two lamps in its first days, with the rule or without', () => {
+    for (const m of [map, plain]) for (const pair of [[[14, 10], [29, 19]], [[18, 10], [31, 19]], [[20, 10], [11, 15]], [[23, 9], [16, 10]]] as const) {
+      for (const night of [2, 3]) expect(left(m, night, pair), `${pair.join(' and ')} on night ${night + 1}`).toBeGreaterThan(1.8);
+    }
+  }, 120_000);
+
+  it('still presses in the gale whoever has three good lamps, and far more where flat water was left before the Goads', () => {
+    const three = [[21, 9], [11, 15], [29, 20]] as const;
+    const best = left(map, 4, three, [pool!.id]);
+    expect(best).toBeGreaterThan(2.5);
+    expect(left(map, 4, three, [pool!.id, far!.id])).toBeGreaterThan(best + 1);
+  }, 60_000);
+
+  it('has nowhere on the hill for one plain lamp to see most of the water on both sides of it', () => {
+    const { points } = w.lanes[0]!;
+    const north = points.filter((p) => p.x > 560 && p.x < 860 && p.y < 400);
+    const south = points.filter((p) => p.x > 520 && p.x < 800 && p.y > 600);
+    const both = w.ground.flatMap((_, k) => {
+      const cell = { col: k % COLS, row: Math.floor(k / COLS) };
+      if (cell.col > 21 || siteRefusal(w, [], 'lamp', cell)) return [];
+      const { x, y } = worksAt('lamp', cell);
+      const seen = (reach: typeof north): boolean => reach.filter((p) => Math.hypot(p.x - x, p.y - y) < LENS.standard.range && lineOfSight(x, y, p.x, p.y, w.occluders)).length > (reach.length * 2) / 3;
+      return seen(north) && seen(south) ? [`${cell.col},${cell.row}`] : [];
+    });
+    expect(both).toEqual([]);
+  });
+});
+
 describe('a field of the campaign', () => {
   it.each(CAMPAIGN.filter((m) => m.unlocks.includes('field')).flatMap((m) => [m, challengeOf(m, 1)]))('$id: can be taken back the same day, and brings nothing the next', (map) => {
     const s = newSession(map);
@@ -375,7 +479,7 @@ describe('uncharted water', () => {
       'first-light': [], 'two-clocks': ['3: Orrin Sound'], 'blind-side': [],
       'yellow-fields': ['3: Herring Road', '5: Sleeper Road'], 'stepping-stones': ['3: Back Sound', '5: The Stride'],
       haar: ['3: The Haaf', '5: Selkie Gut'], 'old-station': ['5: The Old Deep'],
-      'shifting-bar': ['3: Eller Gat', '5: The Swin'], equinox: ['2: South About'], 'long-gallery': ['4: The Back Stair'],
+      'shifting-bar': ['3: Eller Gat', '5: The Swin'], equinox: ['2: South About'], 'long-gallery': ['4: The Back Stair'], oxbow: ['2: The Back Water'],
     });
   });
 

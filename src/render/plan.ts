@@ -152,8 +152,8 @@ export function planInHand(s: Readonly<Session>, view: Readonly<View>, cache: Re
   const all = burning(standing(s, view), hour);
   const it = all.find((x) => x.id === s.nextId) ?? all.find((x) => x.id === view.selected);
   if (!it || it.kind === 'field') return null;
-  // In an hour in which it is out it lights nothing, wherever it points.
-  if (hour?.failing.get(it.id) === 'out') return null;
+  // In an hour in which it is out it lights nothing, wherever it points, and no more does one left dark.
+  if (it.dark || hour?.failing.get(it.id) === 'out') return null;
   const { x, y } = it;
   const { rules } = s;
   if (it.kind === 'buoy') return { kind: 'buoy', x, y, woken: rules.wakes > 0 && canLight(s, x, y) ? earshotOf({ awake: rules.wakes }) : 0 };
@@ -174,12 +174,13 @@ export function planInHand(s: Readonly<Session>, view: Readonly<View>, cache: Re
 
 /** One beam of a lamp turning by day. */
 export interface Rehearsal { readonly x: number; readonly y: number; readonly angle: number; readonly far: number; readonly spin: 1 | -1 }
-/** Every lamp turning as it will tonight, so lamps in step can be seen to be in step; but not one that is out in the hour shown. */
+/** Every lamp turning as it will tonight, so lamps in step can be seen to be in step; but not one that is out in the hour shown, or left dark. */
 export function rehearsal(s: Readonly<Session>, view: Readonly<View>): Rehearsal[] {
   // A lamp being placed is not turning yet, but it may already be the partner of one that is.
   const hour = hourShown(s, view);
-  const out = (id: number): boolean => hour?.failing.get(id) === 'out';
-  return lightsOf(s, standing(s, view), hour).filter((e) => e.kind === 'lamp' && e.id !== s.nextId && !out(e.id)).flatMap(({ x, y, range, beams, bearing, spin }) => {
+  const all = standing(s, view);
+  const out = (id: number): boolean => hour?.failing.get(id) === 'out' || Boolean(all.find((b) => b.id === id)?.dark);
+  return lightsOf(s, all, hour).filter((e) => e.kind === 'lamp' && e.id !== s.nextId && !out(e.id)).flatMap(({ x, y, range, beams, bearing, spin }) => {
     const edge = stops(range, []);
     return beamAngles(clockBearing(bearing, s.clock, spin), beams).map((angle) =>
       ({ x, y, angle, far: edge.length > 0 ? rayLength(x, y, angle, range * 0.62, edge) : range * 0.62, spin }));

@@ -2,12 +2,14 @@
 // water it still knows, and what the keeper's hand is reaching for.
 import type { ScreenPoint, View } from '../app/view';
 import { lineOfSight } from '../game/geometry';
+import { inFlat } from '../game/flat';
 import type { Night } from '../game/night';
-import { FOUNDER, LOST_SPEED, RECOVER, SHIP } from '../game/tuning';
-import type { Ship, ShipKind, SimEvent } from '../game/types';
+import { FLAT, FOUNDER, LOST_SPEED, RECOVER, SHIP, TAU } from '../game/tuning';
+import type { Ship, ShipKind, SimEvent, Vec2 } from '../game/types';
 import { onChart } from '../game/ships';
 import { laneAt, type World } from '../game/world';
 import { rayLength } from './beams';
+import { sample, type Field } from './field';
 
 export type HullLengths = Readonly<Record<ShipKind, number>>;
 
@@ -97,11 +99,15 @@ export function courseLine(w: World, { ship, x, y }: Afloat): number[] {
 export function driftLine(w: World, n: Night, { ship, x, y }: Afloat): number[] {
   const speed = SHIP[ship.kind].speed * LOST_SPEED;
   const p = [x, y];
+  let adrift = 0;
+  let at: Vec2 = { x, y };
   for (let t = 0.5; t <= 3.5; t += 0.5) {
+    // There is no tide on flat water, so there it does not take her.
+    if (!inFlat(n.flat, at)) adrift += 0.5;
     const q = laneAt(w.lanes[ship.lane]!, ship.s + speed * t);
-    const to = { x: q.x + ship.offX + n.sea.currentX * t, y: q.y + ship.offY + n.sea.currentY * t };
-    const { x: px, y: py } = n.sea.edged ? onChart(to) : to;
-    p.push(px, py);
+    const to = { x: q.x + ship.offX + n.sea.currentX * adrift, y: q.y + ship.offY + n.sea.currentY * adrift };
+    at = n.sea.edged ? onChart(to) : to;
+    p.push(at.x, at.y);
   }
   return p;
 }
@@ -124,6 +130,33 @@ export const plight = (ship: Ship): { left: number; saved: number } => ({
   left: Math.max(0, 1 - ship.groundT / FOUNDER),
   saved: Math.min(1, ship.refloatT / SHIP[ship.kind].refloat),
 });
+
+/** Boats on their way to a ship that flat water keeps aground: where each is and how it points, and how much of the time they need is left, 0..1. */
+export interface Rescue { readonly boats: readonly { readonly x: number; readonly y: number; readonly heading: number }[]; readonly left: number }
+/** They row in from the harbour's side, or as near to it as there is water, over the last `far` of the way, and are `near` her when the time is up. */
+export function boatsFor(w: World, land: Field['land'], { ship, x, y }: Afloat, near: number, far: number): Rescue | null {
+  if (ship.state !== 'aground' || !ship.flat) return null;
+  const left = Math.max(0, 1 - (ship.keptFor ?? 0) / FLAT.boats);
+  const to = Math.atan2(w.harbour.y - y, w.harbour.x - x);
+  const at = (a: number, d: number): Vec2 => ({ x: x + Math.cos(a) * d, y: y + Math.sin(a) * d });
+  /** How far out along this bearing there is water without a break. */
+  const wet = (a: number): number => {
+    let d = near;
+    while (d < near + far && sample(land, at(a, d + 6).x, at(a, d + 6).y) > 12) d += 6;
+    return d - near;
+  };
+  // One either side of the way in, and that way turned from the harbour only as far as it has to be.
+  const turns = Array.from({ length: 24 }, (_, i) => (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (TAU / 24));
+  const room = (a: number): number => Math.min(wet(a - 0.32), wet(a + 0.32));
+  let best = to;
+  let most = -1;
+  for (const t of turns) {
+    const r = room(to + t);
+    if (r > most + 1) [best, most] = [to + t, r];
+    if (most >= far) break;
+  }
+  return { left, boats: [-0.32, 0.32].map((side) => ({ ...at(best + side, near + most * left), heading: best + side + Math.PI })) };
+}
 
 // ── The keeper's hand ────────────────────────────────────────────────────────
 export interface HandPose {
@@ -216,7 +249,10 @@ export class Effects {
   add(events: readonly SimEvent[], night: Night | null): void {
     for (const e of events) {
       const great = GREAT[e.type];
-      const type = great && 'ship' in e && night?.ships.find((s) => s.id === e.ship)?.kind === 'liner' ? great : e.type;
+      const ship = 'ship' in e ? night?.ships.find((s) => s.id === e.ship) : undefined;
+      // On flat water that is no cause for alarm: the boats that come for her say what has happened.
+      if (e.type === 'aground' && ship?.flat) continue;
+      const type = great && ship?.kind === 'liner' ? great : e.type;
       if (this.life[type] === undefined) continue;
       // What happens to a lamp happens at its lantern.
       const at = 'x' in e ? e : 'emitter' in e ? night?.emitters.find((l) => l.id === e.emitter) : null;

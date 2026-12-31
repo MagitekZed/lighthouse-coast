@@ -41,6 +41,10 @@ export const DEALS: Readonly<Record<string, readonly number[]>> = {
     // About one seed in four was fair: with all the water uncharted, a chain of mirrors has to be judged by eye.
     1, 2, 3, 10, 13, 14, 16, 20, 35, 36, 43, 44, 50, 51, 53, 60, 65, 66, 67, 68, 69, 72, 81, 91,
   ],
+  'oxbow': [
+    // 2, 5 and 11 were fair too, but a builder who knows nothing of flat water does as well on them as one who does.
+    6, 10, 12, 15, 19, 26, 27, 28, 29, 30, 31, 42, 43, 44, 49, 50, 52, 54, 55, 67, 70, 71, 75, 76, 80, 81, 85, 91, 92,
+  ],
 };
 
 /** The next attempt at a coast: any of its deals but the last one played. */

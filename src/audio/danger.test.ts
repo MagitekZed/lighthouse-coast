@@ -38,6 +38,19 @@ describe('the warning', () => {
     expect(strikesIn(s.world, s.night.sea, adrift)).toBe(Infinity);
   });
 
+  it('counts on flat water to hold a ship until she is off it', () => {
+    const s = dark();
+    let left = Infinity;
+    while (left > 5) {
+      step(s, DT);
+      const ship = s.night?.ships[0];
+      if (ship) left = strikesIn(s.world, s.night!.sea, ship);
+    }
+    const ship = s.night!.ships[0]!;
+    expect(strikesIn(s.world, s.night!.sea, ship, { x: ship.x, y: ship.y, r: 60 })).toBeGreaterThan(left);
+    expect(strikesIn(s.world, s.night!.sea, ship, { x: 40, y: 40, r: 60 })).toBe(left);
+  });
+
   it('quickens and climbs, but its pulses never run together', () => {
     for (let left = HORIZON; left > 0.5; left -= 0.5) {
       expect(pulseGap(left - 0.5)).toBeLessThanOrEqual(pulseGap(left));

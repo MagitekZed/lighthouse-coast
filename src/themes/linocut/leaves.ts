@@ -304,6 +304,37 @@ function longGallery(): string {
     + cut(MID, Array.from({ length: 13 }, (_, i) => nib(2 + 140 * wild(i), 116 + 14 * wild(i * 3), 14 + 14 * wild(i), 3.4, 0.6)).join('') + Array.from({ length: 8 }, (_, i) => nib(4 + 26 * wild(i), 4 + 9 * i, 12 + 8 * wild(i), 3, 1.4)).join(''));
 }
 
+function oxbow(): string {
+  const [cx, cy, rx, ry] = [212, 104, 158, 30];
+  /** Where the current goes that would have passed at y: it parts, and closes again behind. */
+  const bent = (x: number, y: number): number => cy + Math.sign(y - cy) * Math.hypot(y - cy, ry / (1 + ((x - cx) / rx) ** 4));
+  const race = (count: number, seed: number, w: number): string => rows(57, 140, count, seed, (x, y, near, k) => {
+    const long = (30 + 44 * near) * (0.7 + 0.7 * wild(k + 2));
+    const from = bent(x, y);
+    return Math.abs(from - cy) < ry * 0.8 && Math.abs((x + long / 2 - cx) / rx) < 1.1 ? '' : nib(x, from, long, w * (0.7 + near), Math.atan2(bent(x + long, y) - from, long));
+  }, 66);
+  /** Another rock, out in the run of it, with the water broken white against its side. */
+  const maid = (x: number, y: number, k: number): string => cut(NIGHT, `M${run(x - 24 * k, y + 6 * k)}L${run(x - 15 * k, y - 8 * k)} ${run(x - 2 * k, y - 15 * k)} ${run(x + 10 * k, y - 9 * k)} ${run(x + 25 * k, y + 6 * k)}z`)
+    + cut(PAPER, `M${run(x - 36 * k, y + 5 * k)}L${run(x - 25 * k, y - 3 * k)} ${run(x - 21 * k, y + 2 * k)} ${run(x - 14 * k, y - 2 * k)} ${run(x - 8 * k, y + 4 * k)} ${run(x + 12 * k, y + 5 * k)} ${run(x + 56 * k, y + 12 * k)} ${run(x + 10 * k, y + 9 * k)} ${run(x - 20 * k, y + 8 * k)}z`);
+  return ground(DEEP)
+    + cut(MID, Array.from({ length: 16 }, (_, i) => nib(170 + 260 * wild(i), 4 + 40 * wild(i * 5), 50 + 50 * wild(i + 3), 2.8)).join('') + 'M-2 50L90 46 180 49 260 44 330 45V56H-2z')
+    + cut(NIGHT, 'M290 57L304 44 320 31 342 21 370 15 402 15 432 23 456 34 482 41V60H290z')
+    + cut(MID, Array.from({ length: 18 }, (_, i) => { const x = 322 + 150 * wild(i + 3); return nib(x, 27 + 17 * wild(i * 3), 9 + 8 * wild(i), 3, x < 370 ? 2.2 : 0.9); }).join(''))
+    + cut(DEEP, 'M-2 55L200 53 482 55V142H-2z')
+    + cut(NIGHT, race(6, 11, 6) + nib(-20, 101, 66, 4.6) + nib(8, 117, 62, 5, 0.18))
+    + cut(SEA, race(7, 41, 3.2) + nib(-6, 90, 52, 4, -0.12) + nib(-14, 109, 60, 4.4, 0.08))
+    + cut(PAPER, race(4, 77, 2.4) + nib(2, 99, 36, 3, -0.04))
+    + maid(424, 98, 1) + maid(378, 72, 0.6)
+    + cut(LAMP, rays(132, 37, 24, 14, 56, 5, 6))
+    + cut(SEA, 'M54 104L78 90 132 80 208 75 286 78 340 88 370 101 348 116 290 128 210 134 128 129 74 118z')
+    + cut(PAPER, 'M284 90L318 89 346 96 312 95zM282 121L322 112 352 104 318 118zM150 128L200 126 236 129 194 131z')
+    + cut(LAMP, nib(86, 104, 48, 5) + nib(96, 111, 40, 4.6) + nib(88, 118, 46, 4)) + cut(HOT, nib(98, 104.4, 28, 3) + nib(106, 111.4, 20, 2.6))
+    // The rock she sits on, with the light along its near edge.
+    + cut(NIGHT, 'M130 119L143 105 156 107 176 92 236 92 254 91 262 99 276 101 296 119 252 124 176 124z')
+    + cut(COLZA, 'M135 117L144 107.5 156 109.5 170 101 160 113 146 112z') + cut(MID, 'M254 95L260 101 273 104 266 107 254 103zM216 112L236 106 246 113 230 116zM180 110L196 114 184 119z')
+    + `<g transform="translate(200 82) rotate(-7) scale(1.25)">${cut(NIGHT, 'M-64-21L-58-29-20-23 20-23 48-29 70-39 66-15 51 5 28 16-32 16-54 10z')}${cut(COLZA, 'M-56-22L-20-20 20-20 47-26 62-33 46-23 14-16-31-15z')}${cut(NIGHT, 'M-36-21H-28L-26-13H-38zM0-22H8L12-14H2zM30-26L38-27 44-18 36-16z')}${cut(PAPER, 'M-57-15L-31-9 14-9 45-15 63-26 58-12 45 3 26 11-31 11-50 6z')}${cut(NIGHT, 'M-55-8L-31-2 15-2 60-14 58-10 16 1-31 1-54-4zM-52 0L-31 5 20 5 50-3 47 0 20 7.6-31 7.6-51 3z')}${cut(NIGHT, 'M-57-20H-52V-33H-57zM-64-32H-45V-37H-64z')}${cut(HOT, 'M-60-37H-49V-48H-60z')}${cut(NIGHT, 'M-62-36L-61-49H-58.5V-36zM-48-36L-48-49H-51V-36zM-66-48L-58-56V-59H-51V-56L-43-48z')}${cut(RED, 'M-61-49.5L-56-54H-53L-48-49.5z')}</g>`;
+}
+
 export const LEAVES: Readonly<Record<StampId, string>> = {
   'first-light': firstLight(),
   'two-clocks': twoClocks(),
@@ -315,4 +346,5 @@ export const LEAVES: Readonly<Record<StampId, string>> = {
   'shifting-bar': shiftingBar(),
   equinox: equinox(),
   'long-gallery': longGallery(),
+  oxbow: oxbow(),
 };

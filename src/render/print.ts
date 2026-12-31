@@ -14,7 +14,7 @@ import type { Call } from './lay';
 import type { Name } from './names';
 import type { Pen } from './Pen';
 import type { LanePlan, PlannedLight, Rehearsal } from './plan';
-import type { Afloat, Effect, EffectLives, Effects, HandPose, HullLengths, Wake } from './sailing';
+import type { Afloat, Effect, EffectLives, Effects, HandPose, HullLengths, Rescue, Wake } from './sailing';
 import type { TrackMap } from './track';
 
 /** World to css pixels: scale, then offset. */
@@ -112,7 +112,7 @@ export interface Marks {
   clock(pen: Pen, x: number, y: number, spell: Spell, now: number | null): void;
   /** `glow` 0..1: how strongly it is throwing light right now; null where no lamp can ever strike it. */
   mirror(pen: Pen, x: number, y: number, facing: number, glow: number | null, alpha: number): void;
-  /** `earshot` is how far off it is heard now, and `awake` whether that is because light woke it. */
+  /** `earshot` is how far off it is heard now, nothing where it is silent, and `awake` whether that is because light woke it. */
   buoy(pen: Pen, x: number, y: number, time: number, moving: boolean, alpha: number, earshot: number, awake: boolean): void;
   harbour(pen: Pen, w: World, f: Field, time: number, night: boolean): void;
   /** How far the harbour's horn is heard, by day and by night, and its call on the way there. */
@@ -132,6 +132,8 @@ export interface Marks {
   course(pen: Pen, path: readonly number[], length: number, short: boolean): void;
   drift(pen: Pen, path: readonly number[], length: number): void;
   ship(pen: Pen, at: Afloat, n: Night, moving: boolean): void;
+  /** Boats coming for a ship that flat water keeps aground, and round her how long they still need. */
+  boats(pen: Pen, at: Afloat, rescue: Rescue, clock: number): void;
   hand(pen: Pen, pose: HandPose, clock: number): void;
   wreck(pen: Pen, x: number, y: number, scale: number, alpha: number): void;
   /** `t` runs 0 to 1 over its life, `out` the same but easing. */

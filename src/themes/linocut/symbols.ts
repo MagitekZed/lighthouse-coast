@@ -206,14 +206,14 @@ export function buoy(pen: Pen, x: number, y: number, time: number, moving: boole
     const a = (i / cuts) * TAU;
     pen.brush(arcPoints(x, y, earshot, a, a + (TAU / cuts) * 0.55), awake ? 2.4 : 1.4, awake ? 6 : 3.6, tint);
   }
-  if (moving) {
+  if (moving && earshot > 0) {
     for (const o of awake ? [0, 0.25, 0.5, 0.75] : [0, 0.5]) {
       const t = (time / 4 + o) % 1;
       const r = 22 + (earshot - 24) * t;
       for (const s of awake ? [-0.5, 1.07, 2.64, 4.21] : [-0.5, Math.PI - 0.5]) pen.brush(arcPoints(x, y, r, s, s + 1), 0.6, 4.6 * (1 - t), tint);
     }
   }
-  const lean = moving ? Math.sin(time * 1.7 + x) * 0.16 : 0.08;
+  const lean = moving ? Math.sin(time * 1.7 + x) * 0.16 : earshot > 0 ? 0.08 : 0;
   pen.stand(x, y + 9 * pen.stature, lean, 1.25);
   const body = [-12, 0, -9, -7, -5, -8, -3, -25, 3, -25, 5, -8, 9, -7, 12, 0, 7, 6, -7, 6];
   pen.path(body, 5, INK.clear, 1, 1, true);
@@ -383,23 +383,24 @@ const RIGS: Readonly<Record<ShipKind, Rig>> = {
 /** Rows of windows, each from one end to the other: how high it is, and how many. */
 const PORTS = [[-29, 24, -4.6, 9], [-23, 15, -13, 7], [-33, 35, 6, 11]] as const;
 
-export type Fate = 'sailing' | 'lost' | 'aground';
+export type Fate = 'sailing' | 'lost' | 'aground' | 'kept';
 
-/** Solid and pale while it knows its course; hollow and red once it does not. Without a `time` no smoke is up. */
+/** Solid and pale while it knows its course; hollow and red once it does not; hollow and dim where flat water has it. Without a `time` no smoke is up. */
 export function vessel(pen: Pen, kind: ShipKind, x: number, y: number, heading: number, tilt: number, fate: Fate, time: number | null = 0, size = SIZE): void {
   const rig = RIGS[kind];
   const flip = Math.cos(heading) < 0 ? -1 : 1;
   const rise = Math.asin(Math.sin(heading)) * 0.16;
   pen.stand(x, y, flip * rise + tilt, flip * size, size);
   const lost = fate !== 'sailing';
+  const tint = fate === 'kept' ? INK.quiet : INK.red;
   const all = [rig.hull, ...rig.sails];
   for (const p of all) pen.path(p, 8, INK.clear, 1, 1, true);
-  for (const p of all) pen.path(p, 4.4, lost ? INK.red : INK.key, 1, 1, true);
+  for (const p of all) pen.path(p, 4.4, lost ? tint : INK.key, 1, 1, true);
   for (const [n, [fx, fy, tall, wide]] of (rig.funnels ?? []).entries()) {
     const funnel = [fx - wide / 2, fy - tall, fx + wide / 2 - 1, fy - tall, fx + wide / 2, fy, fx - wide / 2 - 0.5, fy];
     pen.path(funnel, 7, INK.clear, 1, 1, true);
     pen.fill(funnel, lost ? INK.key : INK.red);
-    pen.path(funnel, 2.2, lost ? INK.red : INK.key, 1, 1, true);
+    pen.path(funnel, 2.2, lost ? tint : INK.key, 1, 1, true);
     // Where there are several the smoke of every other one is enough.
     if (!lost && time !== null && n % 2 === 0) for (let i = 0; i < 3; i++) {
       const t = (time * 0.35 + i / 3 + n * 0.21) % 1;
@@ -408,13 +409,13 @@ export function vessel(pen: Pen, kind: ShipKind, x: number, y: number, heading: 
   }
   if (kind === 'derelict') for (const spar of [[-23, -28, 3, -22], [9, -20, 20, -6]]) {
     pen.path(spar, 7, INK.clear);
-    pen.path(spar, 2.8, lost ? INK.red : INK.main);
+    pen.path(spar, 2.8, lost ? tint : INK.main);
   }
-  for (const [mx, a, b] of rig.masts) pen.path([mx, a, mx, b], 2.8, lost ? INK.red : INK.main);
-  pen.fill(rig.hull, lost ? INK.red : INK.main);
+  for (const [mx, a, b] of rig.masts) pen.path([mx, a, mx, b], 2.8, lost ? tint : INK.main);
+  pen.fill(rig.hull, lost ? tint : INK.main);
   for (const p of rig.sails) pen.fill(p, lost ? INK.key : INK.sail);
   if (lost) {
-    for (const p of rig.sails) pen.path(p, 2.8, INK.red, 1, 1, true);
+    for (const p of rig.sails) pen.path(p, 2.8, tint, 1, 1, true);
     return void pen.home();
   }
   if (kind === 'liner') {

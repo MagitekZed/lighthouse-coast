@@ -293,7 +293,28 @@ const LONG_GALLERY = plate(
   body('M20 101H46Q44 113 38 114H28Q22 113 20 101Z', PAPER, LINE, 1.2), pen('M36 101L49 85', 2.4, LAMP), pen('M23 105H43', 1, LIGHT), pen('M26 95Q23 91 27 88T27 80M33 94Q30 90 34 86T34 78', 1, PALE),
 );
 
+const PATCH = { x: 272, y: 103, rx: 132, ry: 25 };
+/** Water on the run, in broken lines that part round the still water and close again behind it. */
+const streams = Array.from({ length: 15 }, (_, i) => {
+  const from = 60 + i * 5 + i * i * 0.08;
+  const bent = (x: number): number => PATCH.y + Math.sign(from - PATCH.y) * Math.hypot(from - PATCH.y, (PATCH.ry + 5) / (1 + ((x - PATCH.x) / PATCH.rx) ** 4));
+  return `M${n(-40 * wild(i + 3))} ${n(bent(0))}L${Array.from({ length: 14 }, (_, k) => `${(k + 1) * 35} ${n(bent((k + 1) * 35) + 1.2 * Math.sin(k * 1.6 + i))}`).join(' ')}`;
+});
+const OXBOW = plate(
+  night(6, 54),
+  land('law', 'M-4 56C20 50 34 30 62 20S112 14 132 28S160 50 184 56Z', DARK, PALE, 1.3, ruled(7, [-60, 120], [5, 5], 0.8, PALE, SHORT, `opacity=".55" ${slope(52, 90, 40)}`, undefined, [-20, 220])),
+  pen(streams.filter((_, i) => i % 2 === 0).join(''), 1.1, PALE, 'stroke-dasharray="26 7 12 9 40 8 7 12"'), pen(streams.filter((_, i) => i % 2 === 1).join(''), 1.1, PALE, 'stroke-dasharray="9 8 32 10 16 7"'),
+  calm(4, PATCH.x, PATCH.y, PATCH.rx, PATCH.ry, LAMP, 0.4, LAMP),
+  [[74, 98, 1], [116, 74, 0.6]].map(([x = 0, y = 0, k = 1]) => at(x, y, k, body('M-22 6L-14-7L-3-13L9-8L22 6Z', DARK, PALE) + pen('M-32 7Q-24 0-16 5T0 7T18 7L40 10M-26 11Q-6 9 26 13', 1.4, LAMP))).join(''),
+  land('maid', 'M192 121L204 108L218 109L232 99L256 95H292L306 100L322 104L338 119Q300 125 262 124T192 121Z', DARK, LAMP, 1.3, ruled(9, [60, 180], [4.4, 4.4], 0.9, PALE, SHORT, slope(-46, 264, 110), undefined, [160, 370])),
+  glow(348, 42, 19),
+  at(270, 85, 1.3, body('M-60-18C-40-27 24-26 66-33C40-8-36-6-60-18Z', SEA, LAMP, 1.1) + pen('M-34-11.5L-30-21M-28-10.5L-24-21M2-10.5L6-22M8-11L12-22.5M36-18L36-27', 0.9, LAMP) + pen('M-46-15L44-27', 1.6, LAMP)
+    + body('M-60-18C-36-6 40-8 66-33C63-12 51 5 34 13Q0 18-38 13C-51 8-58-4-60-18Z', DARK, LAMP, 1.3) + pen('M-57.5-9C-32 1 30 0 62-20M-52 1C-28 8 26 8 54-5', 0.9, LAMP) + pen('M-28 4.5H-4M4 4.5H26M-34 10.5H-14M-8 11H14M-18-3.5H8M22-6H38', 0.7, PALE)
+    + pen('M-55-19V-34', 2, LAMP) + body('M-60.5-34H-49.5L-50.5-46H-59.5Z', LAMP, DARK, 1) + body('M-62-46H-48L-55-53Z', DARK, LAMP, 1.1) + pen('M-62-34H-48M-55-53V-56', 1.3, LAMP), 7, -1),
+  pen('M352 101H384M346 106H376M356 111H380', 1.6, LAMP),
+);
+
 export const LEAVES: Readonly<Record<StampId, string>> = {
   'first-light': FIRST_LIGHT, 'two-clocks': TWO_CLOCKS, 'blind-side': BLIND_SIDE, 'yellow-fields': YELLOW_FIELDS, 'stepping-stones': STEPPING_STONES,
-  haar: HAAR, 'old-station': OLD_STATION, 'shifting-bar': SHIFTING_BAR, equinox: EQUINOX, 'long-gallery': LONG_GALLERY,
+  haar: HAAR, 'old-station': OLD_STATION, 'shifting-bar': SHIFTING_BAR, equinox: EQUINOX, 'long-gallery': LONG_GALLERY, oxbow: OXBOW,
 };

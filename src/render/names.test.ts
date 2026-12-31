@@ -1,4 +1,4 @@
-import { newSession, place } from '../game/session';
+import { newSession, place, quoteAt, withOneMore } from '../game/session';
 import { CAMPAIGN, LONG_WATCH } from '../game/maps';
 import { FLIPS } from '../game/flip';
 import { drawLeg, RUN_LEGS, runCoast } from '../game/maps/run';
@@ -8,7 +8,7 @@ import type { MapLabel } from '../game/types';
 import { bakeField, sample } from './field';
 import { waysOut } from './landing';
 import { laneDistance } from './lay';
-import { boxOf, Names, type Lettering, type Name } from './names';
+import { boxOf, Names, townOf, type Lettering, type Name } from './names';
 
 /** About as wide as either print sets its names. */
 const cut = (least: number): Lettering => ({
@@ -44,7 +44,11 @@ describe.each([...CAMPAIGN, LONG_WATCH, ...TURNED])('names on $name', (map) => {
       expect(n.hidden, at).toBe(false);
       const land = rim(n).map(([x, y]) => sample(f.land, x, y));
       expect(land.every((d) => d < -4) || land.every((d) => d > 8), at).toBe(true);
-      if (n.label.kind === 'water') expect(Math.min(...land), at).toBeGreaterThan(8);
+      // One for water comes ashore only where its place is close under the shore, and then stays beside it.
+      if (n.label.kind === 'water' && land[0]! < 0) {
+        expect(sample(f.land, n.label.x, n.label.y), at).toBeLessThan(28);
+        expect(Math.hypot(n.x - n.label.x, n.y - n.label.y), at).toBeLessThan(100);
+      }
       for (const [x, y] of rim(n)) {
         expect(sample(f.ridge, x, y), at).toBeGreaterThan(8);
         expect(sample(f.reef, x, y), at).toBeGreaterThan(6);
@@ -117,6 +121,47 @@ describe('a chart the size of a phone', () => {
       for (const o of shown) {
         if (o === n || Math.abs(o.x - n.x) > boxOf(o).hw + boxOf(n).hw) continue;
         expect(Math.abs(o.y - n.y) - boxOf(o).hh - boxOf(n).hh, `${n.label.text} / ${o.label.text}`).toBeGreaterThan(0.6 * n.size);
+      }
+    }
+  });
+});
+
+describe('the rocks a note speaks of', () => {
+  const rocks = CAMPAIGN.find((m) => m.id === 'oxbow')!;
+  it.each([0.234, 0.244, 0.39, 0.66, 0.9])('are named on The Oxbow at %s of its size, or the note points at them', (scale) => {
+    const w = buildWorld(rocks);
+    const names = laid(w, scale).all;
+    for (const name of ['The Hurdles', 'The Milkmaids', 'The Goads', 'The Byre']) {
+      if (!names.find((n) => n.label.text === name)!.hidden) continue;
+      for (const h of rocks.hints) if (h.text.includes(name.slice(4))) expect(h.at, h.text).toBeDefined();
+      expect(name).toBe('The Hurdles');
+    }
+  });
+});
+
+describe('the name of a town', () => {
+  it.each(CAMPAIGN)('stays beside it on $name, whatever is built there', (map) => {
+    const s = newSession({ ...map, opensAtNight: false }, 3);
+    s.oil = 9999;
+    const town = townOf(s.world);
+    if (!town) return;
+    const { x, y } = s.world.harbour;
+    const f = bakeField(s.world);
+    for (const [col, row] of [-3, -1, 1, 3, 5].flatMap((c) => [-3, -2, -1, 0, 1, 2].map((r) => [map.harbour.col + c, map.harbour.row + r] as const))) {
+      const quote = quoteAt(s, 'lamp', { col, row });
+      if (quote.refusal) continue;
+      const names = new Names(cut(11));
+      names.lay(s.world, f, 0.9);
+      names.settle(s);
+      names.settle({ buildings: withOneMore(s, 'lamp', { col, row }, 0, quote), forecast: s.forecast });
+      const n = names.all.find((a) => a.label === town)!;
+      const { hw, hh } = boxOf(n);
+      const at = `${town.text} with a lamp at ${col},${row}`;
+      expect(n.hidden, at).toBe(false);
+      expect(Math.hypot(Math.max(0, Math.abs(n.x - x) - hw), Math.max(0, Math.abs(n.y - y) - hh)), at).toBeLessThanOrEqual(170);
+      for (const o of names.all) if (o !== n && !o.hidden) {
+        const b = boxOf(o);
+        expect(Math.abs(o.x - n.x) - b.hw - hw > 10 || Math.abs(o.y - n.y) - b.hh - hh > 6, `${at}: ${o.label.text}`).toBe(true);
       }
     }
   });

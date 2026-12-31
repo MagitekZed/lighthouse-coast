@@ -12,14 +12,16 @@ import { canFeed, type Phase, type Session } from '../game/session';
 import { earshotOf } from '../game/signals';
 import { CELL, DAWN_TIME, DUSK_TIME, LENS, PERIOD, SHELF, WORLD_H, WORLD_W } from '../game/tuning';
 import type { Building, Cell, SimEvent, Vec2 } from '../game/types';
+import { hushed } from '../game/flat';
 import { spinOf } from '../game/light';
 import { cellCentre, cellIndex, type World } from '../game/world';
 import type { Theme } from '../themes/theme';
+import { Calm } from './calm';
 import { DueCache, hersOf, type Due, type DueSize } from './due';
 import { clockSpot, isDue, spellsOf } from './failing';
 import { bakeField, bakeNoise, FIELD_H, FIELD_W, NOISE, packField, type Field } from './field';
 import { stature } from './fit';
-import { GHOST_FRAG, QUAD_VERT } from './glsl';
+import { GHOST_FRAG, LID_FRAG, QUAD_VERT } from './glsl';
 import { waysOut } from './landing';
 import { alongJetty, callAt } from './lay';
 import { Notes } from './Notes';
@@ -27,7 +29,7 @@ import type { Pen } from './Pen';
 import { buildSpots, hourShown, laneSlice, planInHand, PlanCache, ReachCache, rehearsal, standing, tonight, type Plan } from './plan';
 import type { Bench, Fit, Moment, Page, Print, Route, Tower } from './print';
 import { density, Quality } from './quality';
-import { afloat, courseLine, driftLine, Effects, handPose, Wakes } from './sailing';
+import { afloat, boatsFor, courseLine, driftLine, Effects, handPose, Wakes } from './sailing';
 import { ShareCache, type ShareNote } from './shares';
 import { freshTrack, trackMap } from './track';
 import { Water } from './water';
@@ -95,6 +97,8 @@ export class PixiRenderer implements IRenderer {
     uFine: { value: 1, type: 'f32' },
     uMoor: { value: 0, type: 'f32' },
     uShelf: { value: SHELF, type: 'f32' },
+    uFlat: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uBerth: { value: new Float32Array(4), type: 'vec4<f32>' },
   });
   private readonly mask = target(true);
   private ghosts: [RenderTexture, RenderTexture] = [target(), target()];
@@ -102,11 +106,14 @@ export class PixiRenderer implements IRenderer {
   // Pixi keeps buffers for ever for whatever is rendered as a root, so the roots outlive the prints.
   private readonly blank = new Container();
   private readonly lightRoot = new Container();
+  /** Takes the light off flat water. Hidden where there is none. */
+  private lid!: Mesh<Geometry, Shader>;
   private readonly pageRoot = new Container();
   private ghostShader!: Shader;
   private bench!: Bench;
 
   private readonly water = new Water();
+  private readonly calm = new Calm();
   private readonly wakes = new Wakes();
   private readonly reach = new ReachCache();
   private readonly plans = new PlanCache();
@@ -148,6 +155,12 @@ export class PixiRenderer implements IRenderer {
       glProgram: GlProgram.from({ name: 'ghost', vertex: QUAD_VERT, fragment: GHOST_FRAG, preferredFragmentPrecision: 'highp' }),
       resources: { frame: this.frame, uMask: this.mask.source, uGhost: this.ghosts[0].source },
     });
+    this.lid = new Mesh({ geometry: quad, shader: new Shader({
+      glProgram: GlProgram.from({ name: 'lid', vertex: QUAD_VERT, fragment: LID_FRAG, preferredFragmentPrecision: 'highp' }),
+      resources: { frame: this.frame, uField: this.fieldSource },
+    }) });
+    this.lid.blendMode = 'erase';
+    this.lightRoot.addChild(this.lid);
     this.ghostScene.addChild(new Mesh({ geometry: quad, shader: this.ghostShader }));
   }
 
@@ -161,7 +174,7 @@ export class PixiRenderer implements IRenderer {
     const old = this.setting;
     const print = theme.print(this.bench);
     const notes = new Notes(print.notes);
-    this.lightRoot.addChild(print.light);
+    this.lightRoot.addChildAt(print.light, 0);
     this.pageRoot.addChild(print.scene, notes.view);
     this.setting = { print, notes, effects: new Effects(print.marks.effectLife, print.marks.effectWords) };
     this.renderer.background.color = print.ground;
@@ -325,6 +338,10 @@ export class PixiRenderer implements IRenderer {
     u.uTurn = turn < 1 ? half * (2 * turn - 1) : BEYOND;
     u.uStorm = storm;
     (u.uAir as Float32Array).set([this.time, fog]);
+    this.calm.update(s, view, run, still);
+    (u.uFlat as Float32Array).set(this.calm.now);
+    (u.uBerth as Float32Array).set(this.calm.other);
+    this.lid.visible = this.calm.now[3]! > 0;
   }
 
   /** Everything on the chart, from the bottom up. Returns the forecast's shares, still to be lettered. */
@@ -429,6 +446,9 @@ export class PixiRenderer implements IRenderer {
     const n = s.phase === 'day' ? null : s.night;
     // The night stands still once it is over, but its ropes come off and its bells fall quiet.
     const watch = s.phase === 'night' ? s.night : null;
+    // As it is shown, for by day it is on its way too.
+    const [fx, fy, r, much] = this.calm.now as unknown as [number, number, number, number];
+    const calm = much > 0.5 ? { x: fx, y: fy, r } : null;
     const ways = waysOut(this.world!, this.field, s.buildings);
     marks.track(pen, trackMap([...s.buildings, ...ways]), false);
     for (const { shore } of ways) if (shore) marks.jetty(over(print, shore.y), this.field, shore.x, shore.y, 1);
@@ -457,7 +477,8 @@ export class PixiRenderer implements IRenderer {
       } else if (b.kind === 'mirror') marks.mirror(on, b.x, b.y, b.facing, flareOf(s, b, s.phase === 'day' ? 0.3 : n?.emitters.find((x) => x.id === b.id)?.glow ?? 0), 1);
       else if (b.kind === 'buoy') {
         const bell = watch?.bells.find((q) => q.x === b.x && q.y === b.y) ?? ASLEEP;
-        marks.buoy(on, b.x, b.y, s.clock, moving, 1, earshotOf(bell), bell.awake > 0);
+        const quiet = hushed(calm, b);
+        marks.buoy(on, b.x, b.y, s.clock, moving && !quiet, 1, quiet ? 0 : earshotOf(bell), bell.awake > 0);
       }
     }
   }
@@ -535,6 +556,10 @@ export class PixiRenderer implements IRenderer {
       else marks.drift(pen, driftLine(w, n, at), length);
     }
     for (const at of ships) if (at.ship.state !== 'foundered') marks.ship(pen, at, n, moving);
+    for (const at of ships) {
+      const rescue = boatsFor(w, this.field.land, at, (marks.hulls[at.ship.kind] / 2 + 34) * pen.stature, 64 * pen.stature);
+      if (rescue) marks.boats(pen, at, rescue, moving ? n.t : 0);
+    }
     const lamp = watching && n.minding && n.emitters.find((e) => e.id === n.minding!.emitter);
     const on = lamp && ships.find((at) => at.ship.id === n.minding!.ship);
     if (on) marks.minding(pen, lamp, on, marks.hulls[on.ship.kind] * pen.stature, n.minding!.left / n.rules.linger);

@@ -5,7 +5,7 @@ import { LASTS } from '../../game/twists';
 import type { Vec2 } from '../../game/types';
 import type { Pen } from '../../render/Pen';
 import type { Marks } from '../../render/print';
-import { plight, trimStart, type Afloat, type Effect, type EffectLives, type EffectWords, type HandPose, type Wake } from '../../render/sailing';
+import { plight, trimStart, type Afloat, type Effect, type EffectLives, type EffectWords, type HandPose, type Rescue, type Wake } from '../../render/sailing';
 import { chevrons } from './day';
 import { INK } from './palette';
 import { hull, HULL_LENGTH, lanternMark, wreck } from './symbols';
@@ -63,7 +63,7 @@ export function ship(pen: Pen, { ship, x, y, heading }: Afloat, n: Night, moving
   }
   const aground = ship.state === 'aground';
   const lost = Math.min(1, ship.lostFor / 0.8);
-  const yaw = moving && lost > 0 && !aground ? Math.sin(n.t * 2.1 + ship.id * 2) * 0.2 * lost : 0;
+  const yaw = moving && lost > 0 && !aground && !ship.flat ? Math.sin(n.t * 2.1 + ship.id * 2) * 0.2 * lost : 0;
   const h = heading + yaw + (aground ? 0.22 : 0);
   hull(pen, ship.kind, x, y, h, aground ? 0.7 : 0, aground ? 0.75 : 1 - lost * 0.9);
 
@@ -79,13 +79,28 @@ export function ship(pen: Pen, { ship, x, y, heading }: Afloat, n: Night, moving
   if (aground) {
     const r = length / 2 + 11;
     const { left, saved } = plight(ship);
+    // On flat water nothing works on her, and the ring counts how long the boats need. See `boats`.
+    const tint = ship.flat ? INK.quiet : INK.danger;
     pen.stand(x, y);
-    pen.disc(0, 0, r + 5, INK.danger, 0.09);
-    pen.ring(0, 0, r, 1.1, INK.danger, 0.45);
-    if (left > 0) pen.arc(0, 0, r, 3.8, -Math.PI / 2, -Math.PI / 2 + TAU * left, INK.danger);
-    if (saved > 0) pen.arc(0, 0, r - 6, 4.2, -Math.PI / 2, -Math.PI / 2 + TAU * saved, INK.lantern);
+    pen.disc(0, 0, r + 5, tint, 0.09);
+    pen.ring(0, 0, r, 1.1, tint, 0.45);
+    if (left > 0 && !ship.flat) pen.arc(0, 0, r, 3.8, -Math.PI / 2, -Math.PI / 2 + TAU * left, tint);
+    if (saved > 0 && !ship.flat) pen.arc(0, 0, r - 6, 4.2, -Math.PI / 2, -Math.PI / 2 + TAU * saved, INK.lantern);
     pen.home();
   }
+}
+
+/** Each is a small open hull with its oars out, seen from above, and the ring round her shortens as they come. */
+export function boats(pen: Pen, { ship, x, y }: Afloat, { boats: all, left }: Rescue, clock: number): void {
+  pen.stand(x, y);
+  pen.arc(0, 0, HULL_LENGTH[ship.kind] / 2 + 11, 3.8, -Math.PI / 2, -Math.PI / 2 + TAU * left, INK.lantern);
+  for (const [i, b] of all.entries()) {
+    const pull = Math.sin(clock * 4 + i * 1.3) * 2.6;
+    pen.stand(b.x, b.y, b.heading, 1.2);
+    for (const m of [-2.5, 3]) pen.path([m + pull, -8.5, m, 0, m + pull, 8.5], 1.4, INK.lantern);
+    pen.shape([9.5, 0, 4, -3.6, -6, -3.2, -8, 0, -6, 3.2, 4, 3.6], INK.shade, INK.lantern, 1.6);
+  }
+  pen.home();
 }
 
 /** Rain in fine slanted rules, each stroke somewhere else every time it falls. It keeps inside the neat line. */
